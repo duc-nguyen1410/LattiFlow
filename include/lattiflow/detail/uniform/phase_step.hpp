@@ -13,6 +13,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/cell/boundary_table.hpp"
+#include "lattiflow/detail/cell/cell_values.hpp"
 #include "lattiflow/detail/cell/equilibrium.hpp"
 #include "lattiflow/detail/cell/grid.hpp"
 #include "lattiflow/detail/cell/phase_field.hpp"
@@ -57,9 +58,10 @@ struct PhaseSum {
 
 // Streaming, walls and phase_cell() on every fluid cell: (g, h) at t -> t + 1.
 // Also stores p and u of the cell for the outputs. flags, own_ids: the ids of the
-// neighbours and of the cell itself (step_cells() in step_cells.hpp).
+// neighbours and of the cell itself (step_cells() in step_cells.hpp). Angles: some wall has a contact
+// angle other than 90 degrees; a kernel of its own, because one more read per link costs up to 4 % on a GPU.
 template <class S, class Real, class FView, class CView, class FlagView, class TableView,
-          class Model, class OwnIds = FlagView>
+          class Model, class OwnIds = FlagView, bool Angles = false>
 struct PhaseStreamCollide {
   using Layout = typename FView::array_layout;
   FView g_in, h_in, g_out, h_out;
@@ -71,6 +73,8 @@ struct PhaseStreamCollide {
   int nx, ny, nz;
   Model model;
   OwnIds own_ids = {};
+  // With Angles: phi at x + c_i where that cell is a wall (wall_phase()). At 90 degrees it is the cell's own.
+  CellValues<Real, typename FView::device_type> in_wall = {};
 
   KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -99,12 +103,21 @@ struct PhaseStreamCollide {
 
     // 3 - 5. interface, forces, collisions
     const Real phi_c = phi(x, y, z);
+    [[maybe_unused]] const auto wall = [&] {
+      if constexpr (Angles) return in_wall.links(idx, phi(x, y, z));
+      else return 0;
+    }();
     const auto out = phase_cell<S, Real>(
         pp, g, h, phi_c,
         [&](int i) {
           int xs, ys, zs;
           phase_nbr<S>(i, +1, x, y, z, nx, ny, nz, xs, ys, zs);
-          return is_boundary(flags(xs, ys, zs)) ? phi_c : Real(phi(xs, ys, zs));
+          if constexpr (Angles) {
+            const Real& beside = is_boundary(flags(xs, ys, zs)) ? wall[i] : phi(xs, ys, zs);
+            return beside;
+          } else {
+            return is_boundary(flags(xs, ys, zs)) ? phi_c : Real(phi(xs, ys, zs));
+          }
         },
         [&](int i, Real v) { g_out(x, y, z, i) = v; },
         [&](int i, Real v) { h_out(x, y, z, i) = v; }, model);

@@ -39,6 +39,10 @@ All notable changes to LattiFlow are listed here. The format follows
   or an array, and in a part of the domain (`region=`). Statistics: `pdf`, `joint_pdf`, `skewness`, `flatness`, `energy_spectrum`,
   `scalar_spectrum`, `time_rms`, `time_covariance`. Heat and mass: `thermal_dissipation`, `buoyancy_flux`, `sherwood`,
   `reynolds_number`. `lf.VtkSeries` still writes lattice units. C++: `VtkOptions::units`, a factor for each array of a file.
+- Contact angle of two fluids at a wall: `contact_angle=` (degrees, measured in the heavy fluid, default 90) in `set_boundary` and
+  `add_boundary`, and in `add_geometry(..., method="staircase")`, e.g. `sim.set_boundary("y-", "wall", contact_angle=60)`: water that
+  spreads on glass, drops on a coated surface. Regular grid in 2D and 3D, refined grid in 2D; `update_boundary` changes it during a
+  run. Without the argument every wall has 90 degrees, as before. Example: `examples/drop_on_a_wall.py`. C++: `Boundary::contact_angle`.
 - The phase of two fluids is a field by name on a regular grid too (`Solver.mean("phase")`, `extra=("phase",)` of `write_vtk`).
 - One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
   and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run

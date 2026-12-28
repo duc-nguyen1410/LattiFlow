@@ -71,11 +71,41 @@ KOKKOS_FORCEINLINE_FUNCTION void phase_properties(const PhaseParams<Real>& pp, R
   nu = (pp.rho_l * pp.nu_l + c * (pp.rho_h * pp.nu_h - pp.rho_l * pp.nu_l)) / rho;
 }
 
+// The phase behind a wall whose contact angle has the cosine wet, for a fluid cell with the
+// phase phi beside it. Half way between them, at the wall, the profile of the interface tilted
+// by that angle has the slope d phi/dn = -4 / W wet phi_w (1 - phi_w), n into the fluid
+// (Fakhari & Bolster 2017; Liang et al. 2019, eq. 39). With phi - phi_w = 1/2 d phi/dn this is a
+// quadratic equation for phi_w; its root in [0, 1] is taken. wet = 0 (90 degrees) gives phi
+// itself, a zero normal gradient. Needs W > 2 |wet|.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real phase_behind_wall(const PhaseParams<Real>& pp, Real phi, Real wet) {
+  if (wet == Real(0)) return phi;
+  const Real c = phi < Real(0) ? Real(0) : (phi > Real(1) ? Real(1) : phi);
+  const Real k = pp.four_over_w * wet, q = Real(2) - k;
+  const Real wall = Real(4) * c / (q + Kokkos::sqrt(q * q + Real(8) * k * c));
+  return phi + Real(2) * (wall - c);
+}
+
+// phi at x + c_i where that cell is a wall, for a cell with the phase phi. A diagonal link along a
+// wall starts from the fluid cell in front of the wall cell, so that all cells beside a flat wall
+// see the same value in it: with the cell's own phase in its place a drop at rest misses its angle
+// by up to 10 degrees. Where no such cell exists (a step of a staircase) it is the cell's own.
+// wall(dx, dy, dz), at(dx, dy, dz): whether the cell at that distance is a wall, and its phase.
+template <class S, class Real, class WallAt, class PhiAt>
+KOKKOS_FORCEINLINE_FUNCTION Real phase_in_wall(const PhaseParams<Real>& pp, int i, Real phi, Real wet,
+                                               const WallAt& wall, const PhiAt& at) {
+  if (wet == Real(0)) return phi;
+  const int cx = S::cx(i), cy = S::cy(i), cz = S::cz(i);
+  const int dx = cx != 0 && wall(cx, 0, 0) ? 0 : cx, dy = cy != 0 && wall(0, cy, 0) ? 0 : cy,
+            dz = cz != 0 && wall(0, 0, cz) ? 0 : cz;
+  return phase_behind_wall(pp, wall(dx, dy, dz) ? phi : Real(at(dx, dy, dz)), wet);
+}
+
 // Isotropic finite differences on the stencil S (c_s^2 = 1/3):
 //   grad phi = (1/c_s^2) sum_i w_i c_i phi(x + c_i),
 //   lap phi  = (2/c_s^2) sum_i w_i [phi(x + c_i) - phi(x)].
-// phi_nb(i): phi at x + c_i (the caller returns phi(x) for a wall
-// neighbour: zero normal gradient, a 90 degree contact angle).
+// phi_nb(i): phi at x + c_i (the caller returns phase_in_wall() for a wall
+// neighbour).
 template <class S, class Real, class PhiNb>
 KOKKOS_FORCEINLINE_FUNCTION void phase_gradients(const PhiNb& phi_nb, Real phi, Real* grad,
                                                  Real& lap) {
@@ -170,7 +200,7 @@ struct PhaseCellOut {
 // One time step of one fluid cell, after streaming and boundaries:
 //   g[], h[]  : pre-collision populations of this cell (pulled)
 //   phi       : sum_i h_i (the order parameter of this step)
-//   phi_nb(i) : phi at x + c_i (phi for a wall neighbour)
+//   phi_nb(i) : phi at x + c_i (phase_in_wall() for a wall neighbour)
 //   store_g(i, v), store_h(i, v): write the post-collision values.
 // Collision of g: BGK, or TRT / MRT through model.relax(); h: BGK.
 template <class S, class Real, class PhiNb, class StoreG, class StoreH, class Model = BgkOnly>

@@ -52,8 +52,9 @@ class Finding(NamedTuple):
     """One result of :func:`check`."""
 
     level: str      #: "warning" or "note"
-    check: str      #: "combination", "tau", "mach", "scalar", "memory", "updates", "grid" or "force"
-    value: float    #: the number that was checked (tau, Mach number, lattice diffusivity,
+    check: str      #: "combination", "tau", "contact_angle", "mach", "scalar", "memory", "updates", "grid"
+                    #: or "force"
+    value: float    #: the number that was checked (tau, angle, Mach number, lattice diffusivity,
                     #: bytes, updates, cells)
     message: str    #: what was found
     fix: str        #: what to change ("" if there is nothing to change)
@@ -118,6 +119,9 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       with the smallest tau (level 0) and the largest (finest level).
     - ``outlet``: a ``"pressure"`` boundary with tau (level 0) below 0.53: a
       warning, a cell-to-cell oscillation can grow there.
+    - ``contact_angle``: a wall with a contact angle but no two fluids (it has
+      no effect), or with an angle below 30 or above 150 degrees, outside the
+      tested range: a warning.
     - ``mach``: largest speed of the current velocity field divided by
       ``c_s = 1/sqrt(3)``. Boundary cells hold their boundary velocity once
       the geometry is set, so inlets and moving walls count. Above 0.3
@@ -211,6 +215,17 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             "oscillation can grow there until the run fails",
             "use \"pressure_extrapolated\" or \"outflow\"; the adjoint and set_brinkman() need "
             "\"pressure\": raise tau (more cells or a higher lattice velocity)")
+
+    # ---- contact angle of two fluids ----
+    for id, angle in sim._contact_angles.items():
+        if angle != 90 and not sim.has_phase_field:
+            add("warning", "contact_angle", angle,
+                f"boundary {id} has a contact angle of {angle:g} degrees, which has no effect without two fluids",
+                "call add_phase_field, or leave contact_angle out")
+        elif not 30 <= angle <= 150:
+            add("warning", "contact_angle", angle,
+                f"boundary {id}: the contact angle of {angle:g} degrees is outside the tested range, 30 to 150 degrees",
+                "measure the angle of a drop at rest first")
 
     # ---- Mach number ----
     if built:

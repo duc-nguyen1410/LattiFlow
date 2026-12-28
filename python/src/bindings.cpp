@@ -278,7 +278,7 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
                                   const std::vector<double>& scalar, double slip_length = 0.0,
                                   double amplitude = 1.0,
                                   const std::vector<double>& transfer = {},
-                                  std::array<double, 3> stress = {}) {
+                                  std::array<double, 3> stress = {}, double contact_angle = 90.0) {
   if (scalar_bc.size() > std::size_t(lattiflow::kMaxScalars))
     throw std::invalid_argument("at most " + std::to_string(lattiflow::kMaxScalars) +
                                 " scalar boundary entries");
@@ -296,6 +296,7 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
   b.slip_length = slip_length;
   b.amplitude = amplitude;
   b.stress = stress;
+  b.contact_angle = contact_angle;
   return b;
 }
 
@@ -541,10 +542,11 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
                                                          scalar, slip_length, amplitude, transfer,
-                                                         stress)));
+                                                         stress, contact_angle)));
            })
       .def("set_boundary_profile",
            [](PySolver& p, int id, const FlatIn<double>& u) {
@@ -638,11 +640,13 @@ NB_MODULE(_core, m) {
            [](PySolver& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer, stress));
+                                                 slip_length, amplitude, transfer, stress,
+                                                 contact_angle));
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
@@ -1139,10 +1143,11 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
                                                          scalar, slip_length, amplitude, transfer,
-                                                         stress)));
+                                                         stress, contact_angle)));
            })
       .def("set_boundary_profile",
            [](PyRefined& p, int id, nb::callable cb) {
@@ -1263,11 +1268,13 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer, stress));
+                                                 slip_length, amplitude, transfer, stress,
+                                                 contact_angle));
            })
       .def(
           "build",

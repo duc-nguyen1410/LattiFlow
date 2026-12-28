@@ -557,6 +557,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     IndexList near_cells;  // the list of these cells (step_cells() in step_cells.hpp)
     CellValues<Real, DeviceT> jump;  // porous_jump(); the list of its cells:
     bool jump_known = false;         // false for new cell ids
+    mutable CellValues<Real, DeviceT> wall_phi;  // the same for wall_phase(), on the finest level
+    mutable bool wall_phi_known = false;
     HaloView halo;  // halo cells fed by another level (same-level ones are read in place)
     NbrView nbr;    // same-level neighbour block per direction (3^dim), or -1
     // Cells whose moments feed the halo of another level, and their moments
@@ -1032,6 +1034,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // What the surfaces of the porous zones add to the populations that are pulled from g, for the step and the
   // records (cell_values.hpp). output: with the force of the stored populations, as in sources().
   void porous_jump(int L, const FView& g, const ScalarsT& sc, bool output = false);
+  // Two fluids: phi in the walls of the finest level, from their contact angles.
+  template <class Cells>
+  void wall_phase(int L, const PhaseParams<Real>& pp, const Cells& in) const;
+  bool any_contact_angle() const {  // one that is not 90 degrees
+    for (int id = 1; id < next_id_; ++id)
+      if (table_host_(id).wet != Real(0)) return true;
+    return false;
+  }
 
  private:
 

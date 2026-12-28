@@ -70,6 +70,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Two-phase flow** | | | | |
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
 | Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--adaptive`: small cells only around the interface, on blocks that move with it |
+| Contact angle of two fluids at a wall | [drop_on_a_wall.py](drop_on_a_wall.py) | `Simulation`, SI units | 27 s | drops at rest on plates of 60, 90 and 120 degrees: 58.8, 88.8 and 119.6 degrees measured (printed) |
 | **Refined grids** | | | | |
 | Refinement, 2 to 4 levels, in fixed boxes or (`--adaptive`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 10 s on 8 cores of a server | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `Simulation`, dimensionless | 55 s | as above |
@@ -147,6 +148,7 @@ python examples/salt_fingers.py --cells 128                     # 512 x 128 cell
 python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cells
 python examples/rising_bubble.py --case 2 --cells 128 --device gpu    # density ratio 1000, 256 x 512 cells
 python examples/rising_bubble.py --cells 128 --adaptive --device gpu    # small cells only around the interface
+python examples/drop_on_a_wall.py --gif drop_on_a_wall.gif         # the drops on the way to rest
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
 python examples/kelvin_helmholtz.py --cells 18 --device gpu     # 36 cells per unit length in the layer
@@ -166,7 +168,7 @@ an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
 `kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
-`gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

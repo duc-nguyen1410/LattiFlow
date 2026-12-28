@@ -221,6 +221,9 @@ struct Boundary {
   // FreeSlip on a flat face of the regular grid: force on the fluid per area of the face
   // (lattice units), along the face, e.g. a wind stress (docs/source-sponge-guide.md section 8).
   std::array<double, 3> stress{0.0, 0.0, 0.0};
+  // Wall with two fluids (add_phase_field): the angle in degrees at which the interface meets
+  // it, measured in the heavy fluid. Below 90 the heavy fluid spreads on the wall.
+  double contact_angle = 90.0;
 };
 
 // How a body added with add_geometry() acts on the flow.
@@ -823,7 +826,7 @@ class Solver {
   //   - set_gravity(g) applies the force rho(phi) g, set_body_force() adds a
   //     uniform force per volume (e.g. -rho_mean g in a periodic direction);
   //   - walls (Wall / Velocity boundaries, also moving) are supported, with
-  //     a 90 degree contact angle; Pressure boundaries, porous zones, scalars,
+  //     the angle Boundary::contact_angle; Pressure boundaries, porous zones, scalars,
   //     immersed or interpolated bodies, LES and probes are not;
   //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK;
   //   - boundary_force(), nusselt() and the derived fields that need one viscosity

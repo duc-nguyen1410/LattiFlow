@@ -10,10 +10,10 @@ import numpy as _np
 from . import _core
 from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
-from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
+from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _check_wetted, _damping_parts,
                      _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
-                     _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast,
+                     _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
                      initialize, load_stl)
 
 
@@ -138,6 +138,7 @@ class RefinedSolver:
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._kinds = {}  # boundary id -> kind: the inlets and outlets, for lattiflow.ecs
+        self._contact_angles = {}  # as Solver
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
@@ -329,7 +330,7 @@ class RefinedSolver:
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
                      slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                     stress=(0.0, 0.0, 0.0)) -> int:
+                     stress=(0.0, 0.0, 0.0), contact_angle: float = 90.0) -> int:
         """Register a boundary behaviour (see :meth:`Solver.add_boundary`).
         ``slip_length`` is in level-0 cells; an inlet profile is a function
         ``f(x, y[, z])`` of the cell centres in level-0 units, evaluated on
@@ -338,10 +339,12 @@ class RefinedSolver:
         cell that holds its centre (no interpolation, so values of cells
         that are not inlet cells never mix in). ``stress`` (a force per area
         of a "free_slip" face, in level-0 lattice units) acts on the cells of
-        every level next to the face: ``rho nu du_t/dn = stress`` there."""
+        every level next to the face: ``rho nu du_t/dn = stress`` there.
+        ``contact_angle`` (degrees, in the heavy fluid; "wall" only) is the
+        angle at which the interface of two fluids meets the wall."""
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
                            slip_length, amplitude, scalar_transfer,
-                           (0.0, 0.0, 0.0) if stress is None else stress)
+                           (0.0, 0.0, 0.0) if stress is None else stress, contact_angle)
         self._kinds[id] = kind.lower()
         return id
 
@@ -349,9 +352,10 @@ class RefinedSolver:
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                        stress=(0.0, 0.0, 0.0)) -> None:
+                        stress=(0.0, 0.0, 0.0), contact_angle: float = 90.0) -> None:
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
-                      amplitude, scalar_transfer, (0.0, 0.0, 0.0) if stress is None else stress)
+                      amplitude, scalar_transfer, (0.0, 0.0, 0.0) if stress is None else stress,
+                      contact_angle)
         self._kinds[int(id)] = kind.lower()
 
     def _set_profile(self, id, profile):
@@ -395,7 +399,8 @@ class RefinedSolver:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None, max_level: int | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None,
+                     contact_angle: float = 90.0) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -463,7 +468,10 @@ class RefinedSolver:
         between the cells, a staircase at the local resolution), where its
         ``geometry`` gives fluid or a porous zone. Returns the boundary id,
         for :meth:`boundary_force`. Call before :meth:`build`.
+        contact_angle: with two fluids, for "staircase" only, as in
+        :meth:`Solver.add_geometry`.
         """
+        _check_wetted(contact_angle, method, porosity)
         key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
         _combinations.adding(self, *[key] * (key is not None))
         kind = self._wall_method(method, velocity, angular_velocity, porosity, spring)
@@ -482,9 +490,10 @@ class RefinedSolver:
             self._regrid("add_geometry with a shape marked on the cells")
         elif self._follow:  # the blocks around the body are made at the start
             self._regrid("add_geometry with adaptive refinement")
-        return self._call(RefinedSolver._add_geometry,
-                          (shape, scale, offset, method, velocity, angular_velocity, porosity,
-                           permeability, forchheimer, spring, max_level), {})
+        id = self._call(RefinedSolver._add_geometry,
+                        (shape, scale, offset, method, velocity, angular_velocity, porosity,
+                         permeability, forchheimer, spring, max_level), {})
+        return _wetted(self, id, contact_angle)
 
     def _wall_method(self, method, velocity, angular_velocity, porosity=None, spring=None):
         """``method`` of :meth:`add_geometry` in lower case, with "auto" as on

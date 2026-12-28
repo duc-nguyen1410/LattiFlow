@@ -165,7 +165,7 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Two-phase flow at rest or steady (phase field) | uniform, refined (2D) | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py`, `test_refined_two_fluids.py` | Static drops and layered flow. Contact angle 90 degrees. On a refined grid the finest level holds the interface, with fixed boxes or with `set_adaptive_refinement` (row in the next table). Not with scalars, porous zones, pressure, outflow or zero-gradient boundaries, slip walls, velocity profiles, bodies (a staircase wall works), LES or probes. A velocity boundary of `Solver` lets in volume without its phase; `Simulation` refuses it. |
+| Two-phase flow at rest or steady (phase field) | uniform, refined (2D) | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_contact_angle.py`, `test_units_two_phase.py`, `test_refined_two_fluids.py` | Static drops and layered flow. Drops at rest on a flat wall with a contact angle from 30 to 150 degrees (`test_contact_angle.py`); one angle per wall, no difference between an advancing and a receding edge. A moving edge, measured on liquid that is drawn into a gap of 20 cells: the pull is within 2 % of theory, the friction at the edge and the two ends equals 43 more cells of gap. On a refined grid the finest level holds the interface, with fixed boxes or with `set_adaptive_refinement` (row in the next table). Not with scalars, porous zones, pressure, outflow or zero-gradient boundaries, slip walls, velocity profiles, bodies (a staircase wall works), LES or probes. A velocity boundary of `Solver` lets in volume without its phase; `Simulation` refuses it. |
 
 ### Refined solver
 
@@ -281,7 +281,6 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Adaptive refinement with time averages | Boxes that stay during the run (`refine=`). |
 | Free rotation of a body | Prescribed rotation. |
 | Phase field on the refined solver in 3D | The uniform solver. |
-| Phase field with contact angles other than 90 degrees | Not available. |
 | On the refined solver: `device=True`, `method="moments"`, averages of a derived field | The default method, NumPy results. |
 | Adjoint with MRT, HRR, LES, a phase field or convective outflow; unsteady adjoint with scalars | BGK or TRT; the steady adjoint for scalars. |
 | Detection of bifurcations and branch switching in `lattiflow.ecs` | Continuation of a known branch, around folds with `arclength=True`; bifurcations are read from the stability of the points. |

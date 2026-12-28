@@ -1050,6 +1050,13 @@ class KokkosSolver final
   void find_near();
   // What the surfaces of the porous zones add to the populations of the next step (cell_values.hpp).
   void porous_jump(const ForcingT& F);
+  // Two fluids: phi in the walls beside each fluid cell, from their contact angles (cell_values.hpp).
+  void wall_phase();
+  bool any_contact_angle() const {  // one that is not 90 degrees
+    for (int id = 1; id < next_id_; ++id)
+      if (table_host_(id).wet != Real(0)) return true;
+    return false;
+  }
 
   // Step 3: add the mass that the links carried in the last flow step (f_next_ holds
   // the populations that were streamed) to fv_js_.
@@ -1134,6 +1141,7 @@ class KokkosSolver final
 
   // The two-phase time loop (docs/algorithms/phase_step.md). One step:
   //   1. phi = sum_i h_i after streaming                PhaseSum
+  //      and in the walls with a contact angle          wall_phase()
   //   2. stream g and h, interface forces, collisions   PhaseStreamCollide
   //   3. swap the buffers of g and h
   // Defined in solver_advance.hpp, compiled in units of their own.
@@ -1338,6 +1346,8 @@ class KokkosSolver final
   PhaseField phase_;
   FView ph_h_, ph_h_next_;
   CView ph_phi_, ph_p_, ph_u_[3];  // phi, p and u of the last step
+  CellValues<Real, DeviceT> ph_wall_;  // wall_phase(); the list of its cells:
+  bool ph_wall_known_ = false;         // false after a change of the cell ids
   // Output buffers of device_density() / device_velocity() / device_scalar().
   ScalarView out_rho_;
   VectorView out_u_;

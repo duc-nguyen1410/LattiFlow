@@ -146,25 +146,34 @@ struct PhaseCells {
         gi, hi);
   }
 
-  // A cell of the finest level, as PhaseStreamCollide.
-  template <class CView, class StoreG, class StoreH>
+  // A cell of the finest level, as PhaseStreamCollide. wall[i]: phi at x + c_i where that is a wall.
+  template <class CView, class Wall, class StoreG, class StoreH>
   KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> interface_cell(
-      const PhaseParams<Real>& pp, const PhaseCollision<Real>& model, const CView& phi, int x, int y,
-      int b, const StoreG& store_g, const StoreH& store_h) const {
+      const PhaseParams<Real>& pp, const PhaseCollision<Real>& model, const CView& phi, const Wall& wall,
+      int x, int y, int b, const StoreG& store_g, const StoreH& store_h) const {
     const int p = Shape::index(x, y, 0);
     Real gi[S::Q], hi[S::Q];
     pull<true>(x, y, b, gi, hi);
     return phase_cell<S, Real>(
-        pp, gi, hi, Real(phi(p, b)), [&](int i) { return phi_beside(phi, x, y, b, i); }, store_g,
-        store_h, model);
+        pp, gi, hi, Real(phi(p, b)),
+        [&](int i) {
+          if (is_boundary(up(p, b, S::opp(i)))) return Real(wall[i]);
+          return phi_up(phi, x, y, b, S::opp(i));
+        },
+        store_g, store_h, model);
   }
-  // phi at x + c_i; that of the cell itself for a wall.
+  // phi at x - c_k.
   template <class CView>
-  KOKKOS_FORCEINLINE_FUNCTION Real phi_beside(const CView& phi, int x, int y, int b, int i) const {
-    const int p = Shape::index(x, y, 0);
-    if (is_boundary(up(p, b, S::opp(i)))) return phi(p, b);
-    return read_at<S, B>([&](int q, int, int n) { return Real(phi(q, n)); }, nbr, x, y, 0, b,
-                         S::opp(i), 0);
+  KOKKOS_FORCEINLINE_FUNCTION Real phi_up(const CView& phi, int x, int y, int b, int k) const {
+    return read_at<S, B>([&](int q, int, int n) { return Real(phi(q, n)); }, nbr, x, y, 0, b, k, 0);
+  }
+  // phase_in_wall() for the wall at x + c_i of padded cell p.
+  template <class PhiAt>
+  KOKKOS_FORCEINLINE_FUNCTION Real in_wall(const PhaseParams<Real>& pp, int p, int b, int i, Real here,
+                                           const PhiAt& at) const {
+    return phase_in_wall<S, Real>(
+        pp, i, here, table(up(p, b, S::opp(i))).wet,
+        [&](int dx, int dy, int) { return is_boundary(flags(p - Shape::up(dx, dy, 0), b)); }, at);
   }
 
   // A cell of a coarser level, in fluid q.
@@ -216,14 +225,15 @@ struct PhaseInterfaceStep {
   typename T::CView phi;
   PhaseParams<Real> pp;
   PhaseCollision<Real> model;
+  CellValues<Real, typename T::DeviceT> walls;  // phi in the walls (wall_phase()), or empty: the cell's own
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
     int x, y, z;
     Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
     if (is_boundary(in.flags(p, b))) return;
-    in.interface_cell(pp, model, phi, x, y, b, [&](int i, Real v) { g(p, i, b) = v; },
-                      [&](int i, Real v) { h(p, i, b) = v; });
+    in.interface_cell(pp, model, phi, walls.links(idx, phi(p, b)), x, y, b,
+                      [&](int i, Real v) { g(p, i, b) = v; }, [&](int i, Real v) { h(p, i, b) = v; });
   }
 };
 
@@ -372,8 +382,9 @@ struct PhaseStart {
     const Real ps = Real(3) * pres(p, b) / rho;
     phase_gradients<S>(
         [&](int i) {  // phi is set in the halo cells too
-          return is_boundary(to.up(p, b, S::opp(i))) ? here
-                                                     : Real(phi(p - Shape::up(S::cx(i), S::cy(i), 0), b));
+          const auto at = [&](int dx, int dy, int) { return Real(phi(p - Shape::up(dx, dy, 0), b)); };
+          return is_boundary(to.up(p, b, S::opp(i))) ? to.in_wall(pp, p, b, i, here, at)
+                                                     : at(S::cx(i), S::cy(i), 0);
         },
         here, grad, lap);
     const Real mu = chemical_potential(pp, here, lap), rho_m = mean_density(pp, here, lap);
@@ -436,6 +447,7 @@ struct PhaseValues {
   bool finest, fresh;
   int what;
   typename T::ValuesView out;
+  CellValues<Real, typename T::DeviceT> in_wall;  // phi in the walls, as in the last step
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior, r = idx - index_t(b) * Shape::interior;
     int x, y, z;
@@ -452,7 +464,7 @@ struct PhaseValues {
     } else {
       f = finest ? Real(phi(p, b)) : Real(fluid(b));
       if (!fresh) {
-        c = finest ? in.interface_cell(pp, model, phi, x, y, b, none, none)
+        c = finest ? in.interface_cell(pp, model, phi, in_wall.links(idx, phi(p, b)), x, y, b, none, none)
                    : in.bulk_cell(bulk[fluid(b)], x, y, b, none);
       } else {
         Real nu;
@@ -784,9 +796,14 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_step(int L, Real w, double t) 
     if (finest) {
       Kokkos::parallel_for("lattiflow::phase_sum_blocks", cells,
                            PhaseSumBlocks<S, Real, B, T>{in, l.phase.phi});
+      CellValues<Real, DeviceT> walls;  // none: 90 degrees everywhere
+      if (any_contact_angle()) {
+        wall_phase(L, phase_params(L, end), in);
+        walls = l.wall_phi;
+      }
       Kokkos::parallel_for("lattiflow::phase_interface_step", cells,
                            PhaseInterfaceStep<S, Real, B, T>{in, l.old, l.phase.h_old, l.phase.phi,
-                                                             phase_params(L, end), {phase_model()}});
+                                                             phase_params(L, end), {phase_model()}, walls});
       std::swap(l.phase.h, l.phase.h_old);
     } else {
       Kokkos::parallel_for("lattiflow::phase_bulk_step", cells,
@@ -802,6 +819,46 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_step(int L, Real w, double t) 
       phase_step(L + 1, Real(0), t);
       phase_step(L + 1, Real(0.5), t + std::ldexp(0.5, -L));
     }
+  }
+}
+
+template <class S, class Exec, class Real, int B>
+template <class Cells>
+void RefinedKokkosSolver<S, Exec, Real, B>::wall_phase(int L, const PhaseParams<Real>& pp, const Cells& in) const {
+  if constexpr (D == 2) {
+    const Level& l = levels_[L];
+    if (!l.wall_phi_known) {  // the fluid cells beside a boundary cell
+      l.wall_phi = list_cell_values<S::Q, Exec, Real, DeviceT>(
+          Shape::interior * index_t(l.nblocks), KOKKOS_LAMBDA(const index_t idx) {
+            const int b = idx / Shape::interior;
+            int x, y, z;
+            Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
+            const int p = Shape::index(x, y, z);
+            if (is_boundary(in.flags(p, b))) return false;
+            for (int i = 1; i < S::Q; ++i)
+              if (is_boundary(in.up(p, b, i))) return true;
+            return false;
+          });
+      l.wall_phi_known = true;
+    }
+    const auto cells = l.wall_phi.cells;
+    const auto value = l.wall_phi.value;
+    const CView phi = l.phase.phi;
+    Kokkos::parallel_for(
+        "lattiflow::wall_phase", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+          const int b = cells(k) / Shape::interior;
+          int x, y, z;
+          Shape::coords(cells(k) - index_t(b) * Shape::interior, x, y, z);
+          const int p = Shape::index(x, y, z);
+          for (int i = 1; i < S::Q; ++i) {
+            if (!is_boundary(in.up(p, b, S::opp(i)))) continue;
+            value(k, i) = in.in_wall(pp, p, b, i, phi(p, b), [&](int dx, int dy, int) {
+              int c = 0;
+              while (S::cx(c) != -dx || S::cy(c) != -dy) ++c;
+              return in.phi_up(phi, x, y, b, c);
+            });
+          }
+        });
   }
 }
 
@@ -825,12 +882,15 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_values(int L, int what, const 
     const Level& l = levels_[L];
     const bool fresh = two_.fresh;
     const double t = what == 0 ? 1.0 : 0.0;  // the density is that of the fluids set now
+    const bool finest = L + 1 == num_levels();
+    const PhaseCells<S, Real, B, RefinedKokkosSolver> in{
+        fresh ? l.cur : l.old, fresh ? l.phase.h : l.phase.h_old, l.flags, two_.table, l.nbr};
+    if (finest && !fresh) wall_phase(L, phase_params(L, t), in);
     Kokkos::parallel_for(
         "lattiflow::phase_values", Policy(0, Shape::interior * index_t(l.nblocks)),
         PhaseValues<S, Real, B, RefinedKokkosSolver>{
-            {fresh ? l.cur : l.old, fresh ? l.phase.h : l.phase.h_old, l.flags, two_.table, l.nbr},
-            l.phase.phi, l.phase.fluid, phase_params(L, t), {phase_bulk(L, 0, t), phase_bulk(L, 1, t)},
-            {phase_model()}, table_, L + 1 == num_levels(), fresh, what, d});
+            in, l.phase.phi, l.phase.fluid, phase_params(L, t), {phase_bulk(L, 0, t), phase_bulk(L, 1, t)},
+            {phase_model()}, table_, finest, fresh, what, d, l.wall_phi});
   }
 }
 

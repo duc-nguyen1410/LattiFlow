@@ -93,18 +93,30 @@ void KokkosSolver<S, Exec, Real>::run_phase_steps(int steps, const Model& model)
   const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> cells(0, cells_);
   using Sum = PhaseSum<S, Real, FView, CView, FlagView>;
   if (has_boundaries_ && kOnCpu<Exec>) find_near();
+  const bool angles = any_contact_angle();
+  CellValues<Real, DeviceT> walls;  // none: 90 degrees everywhere
   for (int step = 0; step < steps; ++step) {
     Kokkos::parallel_for("lattiflow::phase_sum", cells,
                          Sum{ph_h_, flags_, ph_phi_, cfg_.nx, cfg_.ny, cfg_.nz});
-    const auto make = [&](auto, auto, const auto& ids, const auto& own_ids) {
-      using Ids = std::decay_t<decltype(ids)>;
-      using OwnIds = std::decay_t<decltype(own_ids)>;
-      return PhaseStreamCollide<S, Real, FView, CView, Ids, TableView, Model, OwnIds>{
-          f_,       ph_h_,    f_next_,  ph_h_next_, ph_phi_, ids,     table_, pp,     ph_p_,
-          ph_u_[0], ph_u_[1], ph_u_[2], cfg_.nx,    cfg_.ny, cfg_.nz, model,  own_ids};
+    if (angles) {
+      wall_phase();
+      walls = ph_wall_;
+    }
+    const auto phase_cells = [&](auto with_angles) {
+      const auto make = [&](auto, auto, const auto& ids, const auto& own_ids) {
+        using Ids = std::decay_t<decltype(ids)>;
+        using OwnIds = std::decay_t<decltype(own_ids)>;
+        return PhaseStreamCollide<S, Real, FView, CView, Ids, TableView, Model, OwnIds,
+                                  decltype(with_angles)::value>{
+            f_,       ph_h_,    f_next_,  ph_h_next_, ph_phi_, ids,     table_, pp,     ph_p_,
+            ph_u_[0], ph_u_[1], ph_u_[2], cfg_.nx,    cfg_.ny, cfg_.nz, model,  own_ids,
+            walls};
+      };
+      step_cells<Exec, true, false>("lattiflow::phase_stream_collide", cells_, make, flags_,
+                                    inner_ids_, near_cells_, has_boundaries_, true);
     };
-    step_cells<Exec, true, false>("lattiflow::phase_stream_collide", cells_, make, flags_,
-                                  inner_ids_, near_cells_, has_boundaries_, true);
+    if (angles) phase_cells(std::true_type{});
+    else phase_cells(std::false_type{});
     std::swap(f_, f_next_);
     std::swap(ph_h_, ph_h_next_);
   }

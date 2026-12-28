@@ -7,6 +7,46 @@
 namespace lattiflow::detail {
 
 template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::wall_phase() {
+  const FlagView flags = flags_;
+  const TableView table = table_;
+  const CView phi = ph_phi_;
+  const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  if (!ph_wall_known_) {  // the fluid cells beside a boundary cell
+    ph_wall_ = list_cell_values<S::Q, Exec, Real, DeviceT>(cells_, KOKKOS_LAMBDA(const index_t idx) {
+      int x, y, z, xs, ys, zs;
+      cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+      if (is_boundary(flags(x, y, z))) return false;
+      for (int i = 1; i < S::Q; ++i) {
+        phase_nbr<S>(i, +1, x, y, z, nx, ny, nz, xs, ys, zs);
+        if (is_boundary(flags(xs, ys, zs))) return true;
+      }
+      return false;
+    });
+    ph_wall_known_ = true;
+  }
+  const PhaseParams<Real> pp = phase_params();
+  const auto cells = ph_wall_.cells;
+  const auto value = ph_wall_.value;
+  Kokkos::parallel_for(
+      "lattiflow::wall_phase", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+        int x, y, z;
+        cell_coords<Layout>(cells(k), nx, ny, nz, x, y, z);
+        const auto at = [&](const auto& view, int dx, int dy, int dz) {
+          return view(wrap(x + dx, nx), wrap(y + dy, ny), S::dim == 3 ? wrap(z + dz, nz) : 0);
+        };
+        for (int i = 1; i < S::Q; ++i) {
+          const CellId id = at(flags, S::cx(i), S::cy(i), S::cz(i));
+          if (!is_boundary(id)) continue;
+          value(k, i) = phase_in_wall<S, Real>(
+              pp, i, phi(x, y, z), table(id).wet,
+              [&](int dx, int dy, int dz) { return is_boundary(at(flags, dx, dy, dz)); },
+              [&](int dx, int dy, int dz) { return at(phi, dx, dy, dz); });
+        }
+      });
+}
+
+template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::add_phase_field(const PhaseField& p) {
   if (kCorrectedEquilibrium<S>)
     throw std::invalid_argument("lattiflow::add_phase_field: two-phase flow does not support the "

@@ -375,7 +375,7 @@ def _scalar_args(kind, scalar, scalar_bc):
 
 
 def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_length, amplitude,
-                  scalar_transfer, stress=None):
+                  scalar_transfer, stress, contact_angle):
     """add_boundary (id None) and update_boundary of both solvers; returns the id.
 
     A velocity field (Solver: shape (dim, *shape)) or a callable of the cell
@@ -394,21 +394,34 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
     a0 = amplitude(sim.time_step) if callable(amplitude) else amplitude
     args = [kind.lower(), _vec3(velocity, sim.dim), float(density), sbc, sval,
             float(slip_length), float(a0), transfer]
-    if stress is not None:
-        if not _np.isfinite(stress).all():
-            raise ValueError(f"the stress must be finite, got {stress!r}")
-        args.append(_vec3(stress, sim.dim))
+    if not _np.isfinite(stress).all():
+        raise ValueError(f"the stress must be finite, got {stress!r}")
+    args += [_vec3(stress, sim.dim), float(contact_angle)]
     if id is None:
         id = sim._c.add_boundary(*args)
     else:
         sim._c.update_boundary(int(id), *args)
     id = int(id)
+    sim._contact_angles[id] = args[-1]
     sim._amplitudes.pop(id, None)
     if callable(amplitude):
         sim._amplitudes[id] = (amplitude, args)
     if profile is not None:
         sim._set_profile(id, profile)
         sim._in_use.add("profile")
+    return id
+
+
+def _check_wetted(contact_angle, method, porosity):
+    if contact_angle != 90 and (method.lower() != "staircase" or porosity is not None):
+        raise ValueError('add_geometry: contact_angle is for a solid body with method="staircase", '
+                         "the only one that works with two fluids")
+
+
+def _wetted(sim, id, contact_angle):
+    """The body ``id`` of add_geometry with its contact angle."""
+    if contact_angle != 90:
+        sim.update_boundary(id, contact_angle=contact_angle)
     return id
 
 
@@ -723,6 +736,7 @@ class Solver:
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
         self._kinds = {}        # boundary id -> kind
+        self._contact_angles = {}  # boundary id -> contact angle of two fluids
         self._in_use = set()    # features that leave no other trace here (combinations.py)
         self._force_field = False  # a force per cell is set
         self._run_seconds, self._mlups = 0.0, None  # of the last run()
@@ -799,7 +813,7 @@ class Solver:
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
                      slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                     stress=(0.0, 0.0, 0.0)) -> int:
+                     stress=(0.0, 0.0, 0.0), contact_angle: float = 90.0) -> int:
         """Register a boundary behaviour and return its cell id (1..127).
 
         kind: "wall" (no-slip; give ``velocity`` for a moving wall),
@@ -842,24 +856,28 @@ class Solver:
               edge cell of a wall the fluid lacks half of the component that
               points at the wall, and the total mass can drift
               (docs/source-sponge-guide.md section 8.1).
+        contact_angle: only for "wall", with two fluids
+              (:meth:`add_phase_field`): the angle in degrees, between 0 and
+              180, at which the interface meets the wall at rest, measured in
+              the heavy fluid. Below 90 the heavy fluid spreads on the wall.
         """
         self._check_velocity(velocity)
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc, slip_length,
-                           amplitude, scalar_transfer, stress)
+                           amplitude, scalar_transfer, stress, contact_angle)
         self._note_kind(id, kind)
         return id
 
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                        stress=(0.0, 0.0, 0.0)) -> None:
+                        stress=(0.0, 0.0, 0.0), contact_angle: float = 90.0) -> None:
         """Change a registered boundary (e.g. ramp an inlet) between runs. The
         arguments are those of :meth:`add_boundary`; what is not given goes back
-        to its default, also ``stress``. An inlet profile stays until a new one
+        to its default, also ``stress`` and ``contact_angle``. An inlet profile stays until a new one
         is given."""
         self._check_velocity(velocity)
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
-                      amplitude, scalar_transfer, stress)
+                      amplitude, scalar_transfer, stress, contact_angle)
         self._note_kind(id, kind)
         self._reference_runs = {}
 
@@ -890,7 +908,8 @@ class Solver:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None, max_level: int | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None,
+                     contact_angle: float = 90.0) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -959,6 +978,10 @@ class Solver:
             :meth:`RefinedSolver.add_geometry`). This grid is regular: giving
             it is an error.
 
+        contact_angle: with two fluids (:meth:`add_phase_field`), as in
+            :meth:`add_boundary`; only for ``method="staircase"``, the bodies
+            that work with them.
+
         Call after setting ``geometry`` (which replaces bodies too).
         """
         if max_level is not None:
@@ -966,6 +989,7 @@ class Solver:
                              "adaptive refinement, and this solver has a regular grid: give refine=[] "
                              "to Solver and call set_adaptive_refinement() "
                              '(lattiflow.Simulation: refine="adaptive")')
+        _check_wetted(contact_angle, method, porosity)
         key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
         _combinations.adding(self, *[key] * (key is not None))
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
@@ -1009,7 +1033,7 @@ class Solver:
             if spring is not None:
                 _experimental("A spring-mounted body in 3D")
             self._in_use |= {key} - {None}
-            return id
+            return _wetted(self, id, contact_angle)
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
@@ -1017,7 +1041,7 @@ class Solver:
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                           off, method, v, w, sp, dof)
         self._in_use |= {key} - {None}
-        return id
+        return _wetted(self, id, contact_angle)
 
     def _motion(self, velocity, angular_velocity):
         v = _vec3(velocity if velocity is not None else [0.0] * self.dim, self.dim)
@@ -1536,8 +1560,9 @@ class Solver:
         :meth:`density` is ``rho(phi)``, :meth:`velocity` the fluid velocity,
         :meth:`pressure` the hydrodynamic pressure. :attr:`gravity` gives the
         force ``rho(phi) g`` and :attr:`body_force` adds a uniform force (e.g.
-        ``-rho_mean g`` for a periodic direction). Walls (also moving) act
-        with a 90 degree contact angle. Not combinable with scalars, porous
+        ``-rho_mean g`` for a periodic direction). The interface meets a wall
+        (also a moving one) at the ``contact_angle`` of :meth:`add_boundary`,
+        default 90 degrees. Not combinable with scalars, porous
         zones, pressure boundaries, immersed or interpolated bodies, LES or
         probes. Calling it again changes the parameters and keeps the state.
 

@@ -1807,7 +1807,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     has_boundaries_ = ids;
     for (Level& l : levels_) {
       if (has_boundaries_ && kOnCpu<Exec>) find_near(l);
-      l.jump_known = false;
+      l.jump_known = l.wall_phi_known = false;
       if constexpr (kOnCpu<Exec>) sort_records(l);
     }
     ibm_.built(coords, nb_);

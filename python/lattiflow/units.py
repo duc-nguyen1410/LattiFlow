@@ -1106,7 +1106,8 @@ class Simulation:
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
                      pressure: float = 0.0, slip_length: float = 0.0,
                      scalar=None, scalar_bc="auto", scalar_transfer=None,
-                     every: float | None = None, stress=None, total: bool = True) -> int:
+                     every: float | None = None, stress=None, total: bool = True,
+                     contact_angle: float = 90.0) -> int:
         """Set what one face of the box does; returns the boundary id.
 
         ``velocity``, ``pressure`` and the values in ``scalar`` can be
@@ -1212,6 +1213,12 @@ class Simulation:
             False (only a wall of a simulation with ``background_velocity``):
             the wall moves with the background velocity (below). Default True:
             ``velocity`` is the whole velocity of the wall.
+        contact_angle : float
+            Only for "wall", with two fluids (:meth:`add_phase_field`): the
+            angle in degrees, between 0 and 180, at which the interface meets
+            the wall at rest, measured in the heavy fluid. Below 90 (default)
+            the heavy fluid spreads on the wall, as water on clean glass;
+            above 90 it draws together into drops.
 
         Conversion of "flux" and "robin": the solver adds the lattice flux
         ``q_l`` to a cell next to the face in every step, per face of the
@@ -1231,7 +1238,8 @@ class Simulation:
         """
         given = _copied(dict(kind=kind, velocity=velocity, pressure=pressure, slip_length=slip_length,
                              scalar=scalar, scalar_bc=scalar_bc, scalar_transfer=scalar_transfer,
-                             every=every, stress=stress, total=total))
+                             every=every, stress=stress, total=total,
+                             contact_angle=contact_angle))
         axis, _ = self._face(face)
         if self._fluids is not None and kind.lower() != "wall":
             raise NotImplementedError(_FLUID_FACES.format(kind, face))
@@ -1306,7 +1314,8 @@ class Simulation:
                 # the solver keeps an inlet's profile until it gets a new one
                 v = (lambda *pts, c=tuple(v): c)
             args = dict(kind=kind, velocity=v, density=float(u.lattice_density(at(pressure))),
-                        slip_length=slip_length / u.dx, scalar=values, scalar_bc=bcs)
+                        slip_length=slip_length / u.dx, scalar=values, scalar_bc=bcs,
+                        contact_angle=contact_angle)
             if slip:
                 args["stress"] = self._face_stress(face, stress)
             return args if transfer is None else dict(args, scalar_transfer=transfer)
@@ -1354,7 +1363,7 @@ class Simulation:
 
     def add_boundary(self, kind: str = "wall", velocity=None, pressure: float = 0.0,
                      slip_length: float = 0.0, scalar=None, scalar_bc="auto",
-                     scalar_transfer=None) -> int:
+                     scalar_transfer=None, contact_angle: float = 90.0) -> int:
         """Define a boundary for cells inside the domain and return its id;
         :meth:`set_geometry` marks the cells. For the faces of the box use
         :meth:`set_boundary`, for a shape :meth:`add_geometry`. The values are
@@ -1362,7 +1371,7 @@ class Simulation:
 
         Parameters
         ----------
-        kind, slip_length (m), scalar, scalar_bc, scalar_transfer
+        kind, slip_length (m), scalar, scalar_bc, scalar_transfer, contact_angle
             As in :meth:`set_boundary`.
         velocity : sequence of float or function of position, optional
             Velocity (m/s) of a moving wall or an inlet; for an inlet also a
@@ -1371,12 +1380,14 @@ class Simulation:
             Pressure (Pa) of an outlet.
         """
         given = _copied(dict(kind=kind, velocity=velocity, pressure=pressure, slip_length=slip_length,
-                             scalar=scalar, scalar_bc=scalar_bc, scalar_transfer=scalar_transfer))
+                             scalar=scalar, scalar_bc=scalar_bc, scalar_transfer=scalar_transfer,
+                             contact_angle=contact_angle))
         id = self.solver.add_boundary(**self._inner_boundary(**given))
         self._given[id] = (None, given)
         return id
 
-    def _inner_boundary(self, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer):
+    def _inner_boundary(self, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer,
+                        contact_angle):
         """The arguments of :meth:`add_boundary` for the solver."""
         u = self.units
         if callable(velocity) and self._only_time(velocity) or callable(pressure):
@@ -1395,7 +1406,7 @@ class Simulation:
         scalar_bc = self._per_scalar(scalar_bc, "auto")
         scalar_transfer = self._per_scalar(scalar_transfer)
         args = dict(kind=kind, velocity=v, density=float(u.lattice_density(pressure)),
-                    slip_length=slip_length / u.dx)
+                    slip_length=slip_length / u.dx, contact_angle=contact_angle)
         if scalar_transfer is not None or not set(
                 [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(("flux", "robin")):
             scalar, scalar_bc, args["scalar_transfer"] = self._flux_robin(scalar, scalar_bc,
@@ -1798,9 +1809,10 @@ class Simulation:
         Notes
         -----
         A time step that is too long for the surface tension, or a viscosity
-        too small for the density ratio, gives a :class:`UnitsWarning`. Walls
-        (resting or moving) meet the interface at 90 degrees. A second call
-        changes the parameters and keeps the state. Not with scalars, porous
+        too small for the density ratio, gives a :class:`UnitsWarning`. The
+        interface meets a wall (resting or moving) at the ``contact_angle`` of
+        :meth:`set_boundary`, default 90 degrees. A second call changes the
+        parameters and keeps the state. Not with scalars, porous
         zones, bodies other than method="staircase", faces other than walls
         and periodic ones, a sponge or a large-eddy model.
 
@@ -2081,7 +2093,8 @@ class Simulation:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None, max_level: int | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None,
+                     contact_angle: float = 90.0) -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
         moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
         spring and moves under the force of the fluid (``spring``). With
@@ -2188,8 +2201,12 @@ class Simulation:
             box that is finer than a ``max_level`` given here is an error at
             the start of the run, and so is ``max_level`` without adaptive
             refinement.
+        contact_angle : float
+            With two fluids (:meth:`add_phase_field`), as in
+            :meth:`set_boundary`; only for ``method="staircase"``, the bodies
+            that work with them.
         """
-        if self._refined and self._fluids is not None:
+        if self._refined and (self._fluids is not None or contact_angle != 90):
             raise NotImplementedError(_FLUID_BODIES)
         if max_level is not None and not self._refined:
             raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
@@ -2204,6 +2221,8 @@ class Simulation:
                      method=method)
         if max_level is not None:
             place["max_level"] = max_level
+        if contact_angle != 90:
+            place["contact_angle"] = contact_angle
         if porosity is not None or permeability is not None or forchheimer is not None:
             if porosity is not None and permeability is None:
                 raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "

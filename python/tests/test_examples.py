@@ -156,6 +156,13 @@ def test_rayleigh_taylor(tmp_path):
     assert bubble > 0.1 and spike < -0.1                   # measured +0.381 and -0.497
 
 
+def test_drop_on_a_wall(tmp_path):
+    out = run(tmp_path, "drop_on_a_wall.py", "--cells", "12", "--angles", "60", "--time", "0.003")
+    (angle,) = numbers(rf"the drop at rest has {NUM} degrees", out)
+    assert 55 < angle < 65                                 # measured 57.8 (58.8 with 24 cells per radius)
+    picture(tmp_path / "drop_on_a_wall.png")
+
+
 def test_rising_bubble(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--cells", "16", "--time", "1")
     speed, _, _, _, height, _, round_start = numbers(

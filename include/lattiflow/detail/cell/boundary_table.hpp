@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 #include "lattiflow/lattiflow.hpp"
 
@@ -39,6 +40,8 @@ struct BcEntry {
   Real amp = 1;
   // free slip: force on the fluid per area, along the face (slip_link)
   Real sx = 0, sy = 0, sz = 0;
+  // two fluids: cosine of the contact angle (phase_behind_wall)
+  Real wet = 0;
 };
 constexpr int kMaxBoundaryIds = 256;
 
@@ -75,6 +78,14 @@ BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
   e.sx = Real(b.stress[0]);
   e.sy = Real(b.stress[1]);
   e.sz = Real(dim == 3 ? b.stress[2] : 0.0);
+  if (!(b.contact_angle > 0.0 && b.contact_angle < 180.0))
+    throw std::invalid_argument("lattiflow: contact_angle must be between 0 and 180 degrees (got " +
+                                std::to_string(b.contact_angle) + ")");
+  if (b.contact_angle != 90.0) {  // 90: exactly 0, the wall value is the cell's own
+    if (b.type != BoundaryType::Wall)
+      throw std::invalid_argument("lattiflow: a contact angle is for a Wall boundary");
+    e.wet = Real(std::cos(b.contact_angle * (3.14159265358979323846 / 180.0)));
+  }
   // a velocity inlet imposes amplitude * velocity (or * its cell profile, see e.amp)
   const double a = b.type == BoundaryType::Velocity ? b.amplitude : 1.0;
   e.amp = Real(a);
