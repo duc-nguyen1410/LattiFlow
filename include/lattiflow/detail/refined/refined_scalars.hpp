@@ -198,6 +198,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::init_scalar_moments(int s) {
   for (int L = 0; L < num_levels(); ++L) {
     Level& l = levels_[L];
     if (l.mom_cells.extent(0) == 0) continue;
+    porous_jump(L, l.old, scalars_for(L, false));
     const MView both[2] = {l.mom_new, l.mom_old};  // a plain array: nvcc rejects a braced list here
     for (const MView& out : both) {
       with_sources(L, [&](const auto& src) { store_moments(L, l.old, scalars_for(L, false), out, s, src); });

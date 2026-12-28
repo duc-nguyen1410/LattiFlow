@@ -836,6 +836,7 @@ class KokkosSolver final
       if (!ibm_.empty()) ibm_forcing(F);
       if (pm_.active())  // moving porous shapes: their drag into the same force field
         pm_.forcing(f_, flags_, F, ib_field_, !ibm_.empty(), viscosity(), cfg_.nx, cfg_.ny, cfg_.nz);
+      if (next_porous_ > kFirstPorousId) porous_jump(F);
       if constexpr (Sources && S::dim == 3) {
         if (rot_.data() != nullptr)  // a rotation per plane: its own kernels
           stream_collide<General, Scalars, Sources>(ForcingRotT(F, rot_), model);
@@ -1047,6 +1048,8 @@ class KokkosSolver final
   // boundary cells. Only they need the rules for boundaries, in the time step and in
   // link_flux(), where these cost a GPU 14 times the short form.
   void find_near();
+  // What the surfaces of the porous zones add to the populations of the next step (cell_values.hpp).
+  void porous_jump(const ForcingT& F);
 
   // Step 3: add the mass that the links carried in the last flow step (f_next_ holds
   // the populations that were streamed) to fv_js_.
@@ -1277,6 +1280,8 @@ class KokkosSolver final
   using IndexList = Kokkos::View<index_t*, DeviceT>;
   IndexList near_cells_;     // the list of these cells
   bool near_known_ = false;  // false after a change of the cell ids
+  CellValues<Real, DeviceT> jump_;  // porous_jump(); the list of its cells:
+  bool jump_known_ = false;         // false after a change of the cell ids
   FlagView fv_marks_;        // find_rule_cells(): 1 in the boundary cells and those of the list
   IndexList fv_rule_list_;   // the fluid cells where a scalar needs the rules for boundaries
   bool fv_rules_known_ = false;

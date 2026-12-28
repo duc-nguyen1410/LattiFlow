@@ -14,6 +14,7 @@
 
 #include "lattiflow/detail/refined/refined_blocks.hpp"
 #include "lattiflow/detail/refined/refined_links.hpp"
+#include "lattiflow/detail/cell/cell_values.hpp"
 #include "lattiflow/detail/cell/flow_cell.hpp"
 #include "lattiflow/detail/cell/step_cells.hpp"
 
@@ -219,6 +220,7 @@ struct StoreMoments {
   Real second = 1;           // 0 with ForceTerm::FirstOrder: a force adds nothing to the second moments
   // Wall fractions of interpolated bounce-back, as in BlockStreamCollide.
   BlockLinks<typename FView::device_type> links = {};
+  CellValues<Real, typename FView::device_type> jump = {};  // Src::planes: the surfaces of porous zones, or empty
 
   // Pre-collision populations of the flow at fluid cell p of block b.
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
@@ -249,9 +251,8 @@ struct StoreMoments {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
               for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
             },
-            [&](int i, Real* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); },
-            Real(1) / rate - Real(0.5), Real(1) / omega - Real(0.5), lev),
-        flags(p, b));
+            [&](Real* f) { jump.template add_to<S>(p + index_t(b) * Shape::cells, f); },
+            Real(1) / rate - Real(0.5), lev));
   }
 
   // The record of fluid cell p with a sponge or scalar sources (see above).

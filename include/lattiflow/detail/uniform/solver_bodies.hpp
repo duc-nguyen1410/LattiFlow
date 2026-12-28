@@ -67,6 +67,63 @@ void KokkosSolver<S, Exec, Real>::mark_porous(CellId id, const std::vector<CellI
 }
 
 template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::porous_jump(const ForcingT& F) {
+  const FView f = f_;
+  const FlagView flags = flags_;
+  const TableView table = table_;
+  const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  if (!jump_known_) {
+    jump_ = list_cell_values<S::Q, Exec, Real, DeviceT>(cells_, KOKKOS_LAMBDA(const index_t idx) {
+      int x, y, z;
+      cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+      const Upstream<S> up(x, y, z, nx, ny, nz);
+      const auto id = [&](int i) {
+        int xs, ys, zs;
+        up(i, xs, ys, zs);
+        return flags(xs, ys, zs);
+      };
+      return at_porous_surface<S>(id, flags(x, y, z));
+    });
+    jump_known_ = true;
+  }
+  const auto cells = jump_.cells;
+  const auto add = jump_.value;
+  const Real nu3 = Real(1) / omega_ - Real(0.5);
+  Kokkos::Array<FView, kMaxScalars> h;
+  for (int s = 0; s < F.n; ++s) h[s] = scalars_[s].h;
+  Kokkos::parallel_for(
+      "lattiflow::porous_jump", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+        int x, y, z;
+        cell_coords<Layout>(cells(k), nx, ny, nz, x, y, z);
+        const Upstream<S> up(x, y, z, nx, ny, nz);
+        const auto id = [&](int i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          return flags(xs, ys, zs);
+        };
+        const auto pop = [&](int i, int j) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          return Real(f(xs, ys, zs, j));
+        };
+        // C comes from the input populations, as in the step: F.c can hold the value before a set_scalar()
+        const auto given = [&](int i, Real* G) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          F.given(xs, ys, zs, G, [&](int s) {
+            Real c = 0;
+            for (int j = 0; j < SS::Q; ++j) c += Real(h[s](xs, ys, zs, j));
+            return c;
+          });
+        };
+        Real g[S::Q] = {};
+        porous_surface<S, Real>(table, id, [&](int j) { return Real(f(x, y, z, j)); }, flags(x, y, z), pop,
+                                given, nu3, Real(1), g);
+        for (int i = 1; i < S::Q; ++i) add(k, i) = g[i];
+      });
+}
+
+template <class S, class Exec, class Real>
 auto KokkosSolver<S, Exec, Real>::add_geometry(const Mesh& mesh, const GeometryOptions& o) -> CellId {
   if (S::dim != 3)
     throw std::invalid_argument("lattiflow::add_geometry: a Mesh needs a 3D lattice (use a "

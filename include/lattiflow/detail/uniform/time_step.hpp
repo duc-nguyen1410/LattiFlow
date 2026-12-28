@@ -5,6 +5,7 @@
 
 #include <type_traits>
 
+#include "lattiflow/detail/cell/cell_values.hpp"
 #include "lattiflow/detail/cell/flow_cell.hpp"
 #include "lattiflow/detail/cell/step_cells.hpp"
 #include "lattiflow/detail/formula/viscosity.hpp"
@@ -44,6 +45,7 @@ struct StreamCollide {
   Model model;  // BgkOnly (default collision), CollisionModel, EddyModel or ViscosityModel
   FView bc_u = {};  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
+  CellValues<Real, typename FView::device_type> jump = {};  // Sources: the surfaces of porous zones, or empty
 
   KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -90,20 +92,7 @@ struct StreamCollide {
           up(i, xs, ys, zs);
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
         },
-        [&](int i, Real* F) {  // given force and buoyancy at x - c_i, from what this pass does not write
-          for (int a = 0; a < 3; ++a) F[a] = 0;
-          if constexpr (kForce) {
-            int xs, ys, zs;
-            up(i, xs, ys, zs);
-            forcing.given(xs, ys, zs, F, [&](int s) {
-              if constexpr (Scalars)
-                return scalars.value_in(s, xs, ys, zs);
-              else
-                return Real(0);
-            });
-          }
-        },
-        Real(1) / rate - Real(0.5), Real(1) / omega - Real(0.5), Real(1));
+        [&](Real* f) { jump.template add_to<S>(idx, f); }, Real(1) / rate - Real(0.5), Real(1));
     Real rho, ux, uy, uz;
     [[maybe_unused]] Real nu_t = 0;  // EddyModel: eddy viscosity; ViscosityModel: shear rate
     flow_cell<S, Real, General, kForce>(
@@ -182,6 +171,7 @@ struct HrrStreamCollide {
   Model model;  // HrrModel
   FView bc_u = {};  // inlet profile velocities, as in StreamCollide
   OwnIds own_ids = {};
+  CellValues<Real, typename FView::device_type> jump = {};  // Sources: the surfaces of porous zones, or empty
 
   KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -261,20 +251,7 @@ struct HrrStreamCollide {
           up(i, xs, ys, zs);
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
         },
-        [&](int i, Real* F) {  // given force and buoyancy at x - c_i, from what this pass does not write
-          for (int a = 0; a < 3; ++a) F[a] = 0;
-          if constexpr (kForce) {
-            int xs, ys, zs;
-            up(i, xs, ys, zs);
-            forcing.given(xs, ys, zs, F, [&](int s) {
-              if constexpr (Scalars)
-                return scalars.value_in(s, xs, ys, zs);
-              else
-                return Real(0);
-            });
-          }
-        },
-        Real(1) / omega - Real(0.5), Real(1) / omega - Real(0.5), Real(1));
+        [&](Real* f) { jump.template add_to<S>(idx, f); }, Real(1) / omega - Real(0.5), Real(1));
     flow_cell<S, Real, General, kForce>(
         table,
         [&](int i) {

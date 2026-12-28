@@ -569,37 +569,36 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
               return !is_boundary(flags(xs, ys, zs));
             });
         Real fi[S::Q];
+        const auto id = [&](int i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          return flags(xs, ys, zs);
+        };
+        const auto pop = [&](int k, int j) {
+          int xs, ys, zs;
+          up(k, xs, ys, zs);
+          return Real(f(xs, ys, zs, j));
+        };
+        const auto own_f = [&](int i) { return Real(f(x, y, z, i)); };
+        const auto given = [&](int i, Real* F) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          forcing.given(xs, ys, zs, F, [&](int s) { return Real(forcing.c[s](xs, ys, zs)); });
+        };
         pull_cell<S, Real, true>(
-            table,
-            [&](int i) {
-              int xs, ys, zs;
-              up(i, xs, ys, zs);
-              return flags(xs, ys, zs);
-            },
-            [&](int i) {
-              int xs, ys, zs;
-              up(i, xs, ys, zs);
-              return Real(f(xs, ys, zs, i));
-            },
-            [&](int i) { return Real(f(x, y, z, i)); }, fi, links, NoGhost{},
+            table, id, [&](int i) { return pop(i, i); }, own_f, fi, links, NoGhost{},
             make_bc_extra<Real, true>(
-                [&](int k, int j) {
-                  int xs, ys, zs;
-                  up(k, xs, ys, zs);
-                  return Real(f(xs, ys, zs, j));
-                },
+                pop,
                 [&](int i, Real* u) {
                   int xs, ys, zs;
                   up(i, xs, ys, zs);
                   for (int a = 0; a < 3; ++a) u[a] = a < D ? Real(bc_u(xs, ys, zs, a)) : Real(0);
                 },
-                [&](int i, Real* F) {
-                  int xs, ys, zs;
-                  up(i, xs, ys, zs);
-                  forcing.given(xs, ys, zs, F, [&](int s) { return Real(forcing.c[s](xs, ys, zs)); });
+                [&](Real* g) {
+                  if (at_porous_surface<S>(id, own))
+                    porous_surface<S, Real>(table, id, own_f, own, pop, given, Real(tau) - Real(0.5), Real(1), g);
                 },
-                Real(tau) - Real(0.5), Real(tau) - Real(0.5), Real(1)),
-            own);
+                Real(tau) - Real(0.5), Real(1)));
         Real rho, jx, jy, jz, ux, uy, uz, fx, fy, fz;
         forcing.at(x, y, z, fx, fy, fz);
         const Real sig = forcing.template sigma<Real>(x, y, z);  // sponge layer

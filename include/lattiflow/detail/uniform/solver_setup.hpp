@@ -146,7 +146,7 @@ void KokkosSolver<S, Exec, Real>::upload_ids() {
   HostCells h(ids_host_.data(), cfg_.nx, cfg_.ny, cfg_.nz);
   auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);  // C order on the device
   copy_cells<Exec>(flags_, d);                             // -> device layout
-  near_known_ = fv_rules_known_ = false;
+  near_known_ = fv_rules_known_ = jump_known_ = false;
   Kokkos::fence();
 }
 

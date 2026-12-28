@@ -17,6 +17,42 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_porous(const PorousZone& z) -> C
 }
 
 template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::porous_jump(int L, const FView& g, const ScalarsT& sc, bool output) {
+  if (next_porous_ == kFirstPorousId) return;
+  Level& l = levels_[L];
+  const FlagView flags = l.flags;
+  const TableView table = table_;
+  const NbrView nbr = l.nbr;
+  if (!l.jump_known) {
+    l.jump = list_cell_values<S::Q, Exec, Real, DeviceT>(
+        index_t(Shape::cells) * l.nblocks, KOKKOS_LAMBDA(const index_t q) {
+          const int b = q / Shape::cells, p = q - index_t(b) * Shape::cells;
+          const int x = p % kP - 1, y = (p / kP) % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
+          if (x < 0 || x >= B || y < 0 || y >= B || z < 0 || z >= B) return false;  // the halo
+          return at_porous_surface<S>(
+              [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, flags(p, b));
+        });
+    l.jump_known = true;
+  }
+  const auto cells = l.jump.cells;
+  const auto add = l.jump.value;
+  const auto src = plane_sources(L, output);
+  const Real nu3 = Real(1) / l.omega - Real(0.5), lev = Real(std::ldexp(1.0, -L));
+  Kokkos::parallel_for(
+      "lattiflow::porous_jump", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+        const int b = cells(k) / Shape::cells, p = cells(k) - index_t(b) * Shape::cells;
+        const int x = p % kP - 1, y = (p / kP) % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
+        Real f[S::Q] = {};
+        porous_surface<S, Real>(
+            table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
+            [&](int j) { return Real(g(p, j, b)); }, flags(p, b),
+            [&](int i, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, i, j)); },
+            [&](int i, Real* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); }, nu3, lev, f);
+        for (int i = 1; i < S::Q; ++i) add(k, i) = f[i];
+      });
+}
+
+template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::update_porous(CellId id, const PorousZone& z) {
   if (id < kFirstPorousId || id >= next_porous_)
     throw std::invalid_argument("lattiflow::update_porous: id " + std::to_string(int(id)) +

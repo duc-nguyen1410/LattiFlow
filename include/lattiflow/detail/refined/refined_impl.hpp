@@ -555,6 +555,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     FlagView flags;
     FlagView inner_ids;  // flags, the cells beside a boundary marked as boundary cells
     IndexList near_cells;  // the list of these cells (step_cells() in step_cells.hpp)
+    CellValues<Real, DeviceT> jump;  // porous_jump(); the list of its cells:
+    bool jump_known = false;         // false for new cell ids
     HaloView halo;  // halo cells fed by another level (same-level ones are read in place)
     NbrView nbr;    // same-level neighbour block per direction (3^dim), or -1
     // Cells whose moments feed the halo of another level, and their moments
@@ -1027,6 +1029,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   double fv_largest_flux(int L) const;
   // The cells of a level beside a boundary cell, as in KokkosSolver::find_near().
   void find_near(Level& l);
+  // What the surfaces of the porous zones add to the populations that are pulled from g, for the step and the
+  // records (cell_values.hpp). output: with the force of the stored populations, as in sources().
+  void porous_jump(int L, const FView& g, const ScalarsT& sc, bool output = false);
 
  private:
 
@@ -1132,6 +1137,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (!nu_fixed_) update_viscosity(L, l.rate);
     if (any_fv() && fv_.levels[L].done == 0) fv_.start_eddy(L);
     if (ibm_.on(L)) ibm_forcing(L);
+    porous_jump(L, l.cur, scalars_for(L, true));
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);

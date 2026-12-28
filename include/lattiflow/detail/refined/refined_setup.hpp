@@ -262,6 +262,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_levels(const std::vector<StateV
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::init_moments() {
   for (int L = 0; L < num_levels(); ++L) {
+    porous_jump(L, levels_[L].old, scalars_for(L, false));
     store_moments(L, levels_[L].old, scalars_for(L, false));
     Kokkos::deep_copy(levels_[L].mom_old, levels_[L].mom_new);
   }

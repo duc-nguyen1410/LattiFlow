@@ -68,6 +68,7 @@ struct BlockStreamCollide {
   // Wall fractions of interpolated bounce-back (refined_links.hpp), or empty.
   BlockLinks<typename FView::device_type> links = {};
   OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
+  CellValues<Real, typename FView::device_type> jump = {};  // Src::planes: the surfaces of porous zones, or empty
 
   // Velocity at time t of the cell at offset o (one axis, up to 2 cells) from
   // cell (x, y, z) of block b, from its post-collision populations, for the
@@ -197,8 +198,8 @@ struct BlockStreamCollide {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
         },
-        [&](int i, Real* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); },
-        Real(1) / rate - Real(0.5), Real(1) / omega - Real(0.5), lev);
+        [&](Real* f) { jump.template add_to<S>(p + index_t(b) * Shape::cells, f); }, Real(1) / rate - Real(0.5),
+        lev);
     const int row = General ? links.at(p, b) : -1;
     const auto link_fns = make_link_fns(
         [&](int k) { return links.frac(row, k); },

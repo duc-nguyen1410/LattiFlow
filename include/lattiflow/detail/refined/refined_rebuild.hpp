@@ -1561,6 +1561,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     for (const Lists& l : lists) moves.push_back({l.from, l.mean, l.refine, l.blocks, l.cells, l.before, l.mom});
     if (two) phase_transfer(plan, moves, kept.phase, next);
     for (int L = 0; L < old_levels && !two; ++L) {
+      if (levels_[L].nblocks > 0) porous_jump(L, levels_[L].old, scalars_for(L, false, true), true);
       // before the collision; record: in the form of the records of the step, else as they are
       const auto moments = [&](const CellList& cells, const MView& out, bool record) {
         if (levels_[L].nblocks == 0 || cells.extent(0) == 0) return;
@@ -1806,6 +1807,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     has_boundaries_ = ids;
     for (Level& l : levels_) {
       if (has_boundaries_ && kOnCpu<Exec>) find_near(l);
+      l.jump_known = false;
       if constexpr (kOnCpu<Exec>) sort_records(l);
     }
     ibm_.built(coords, nb_);

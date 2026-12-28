@@ -110,17 +110,15 @@ KOKKOS_INLINE_FUNCTION void porous_surface(const TableView& table, const NbrId& 
             (a.eps + b.eps);
   }
 }
-// The same as a function call, on a copy of f. Few cells need it, and inlined it makes the step of
-// every other cell slower.
-template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
-#if defined(_MSC_VER)
-__declspec(noinline)
-#else
-__attribute__((noinline))
-#endif
-KOKKOS_FUNCTION void porous_surface_call(const TableView& table, const NbrId& nbr_id, const OwnF& own_f,
-                                         CellId own, const Extra& extra, Real* f) {
-  porous_surface<S, Real>(table, nbr_id, own_f, own, extra.f_at, extra.given, extra.nu3_level, extra.lev, f);
+// Whether the cell with the id `own` is at the surface of a porous zone: fluid beside another porosity.
+template <class S, class NbrId>
+KOKKOS_INLINE_FUNCTION bool at_porous_surface(const NbrId& nbr_id, CellId own) {
+  if (is_boundary(own)) return false;
+  for (int i = 1; i < S::Q; ++i) {
+    const CellId id = nbr_id(i);
+    if (id != own && !is_boundary(id) && (id >= kFirstPorousId || own >= kFirstPorousId)) return true;
+  }
+  return false;
 }
 // The force of that pressure on the solid part of the zone `own` at one of its cells, per link i:
 // add(i, k) gets the force k c_i, which acts at x - c_i / 2.
@@ -147,33 +145,18 @@ inline constexpr bool has_porous = Extra::porous;
 template <>
 inline constexpr bool has_porous<NoBcExtra> = false;
 
-// Steps 1 + 2: the pre-collision populations f of one fluid cell; own_id: its id.
+// Steps 1 + 2: the pre-collision populations f of one fluid cell.
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
           class OwnF, class Links = NoLinks, class Ghost = NoGhost, class Extra = NoBcExtra>
 KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f, Real* f,
                                            const Links& links = Links{},
                                            const Ghost& ghost = Ghost{},
-                                           const Extra& extra = Extra{},
-                                           [[maybe_unused]] CellId own_id = kFluid) {
+                                           const Extra& extra = Extra{}) {
   stream<S, Real, General>(nbr_id, nbr_f, f);
   if constexpr (General) {
     apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra);
-    if constexpr (has_porous<Extra>) {
-      bool surface = false;
-      LATTIFLOW_UNROLL
-      for (int i = 1; i < S::Q; ++i) {
-        const CellId id = nbr_id(i);
-        surface = surface || (id != own_id && (id >= kFirstPorousId || own_id >= kFirstPorousId));
-      }
-      if (surface) {
-        Real g[S::Q];  // a copy: the address of f itself would keep it out of the registers
-        for (int i = 0; i < S::Q; ++i) g[i] = f[i];
-        porous_surface_call<S, Real>(table, nbr_id, own_f, own_id, extra, g);
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < S::Q; ++i) f[i] = g[i];
-      }
-    }
+    if constexpr (has_porous<Extra>) extra.surface(f);
   }
 }
 
@@ -214,7 +197,7 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
                                            [[maybe_unused]] const Sponge& sponge = Sponge{}) {
   // 1 + 2. streaming and boundaries
   Real f[S::Q];
-  pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra, own_id);
+  pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra);
 
   // 3. moments
   Real jx, jy, jz;

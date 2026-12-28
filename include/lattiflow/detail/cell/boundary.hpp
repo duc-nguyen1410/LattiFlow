@@ -99,12 +99,11 @@ struct NoGhost {
   KOKKOS_FORCEINLINE_FUNCTION void operator()(int, Real) const {}
 };
 
-// Neighbour data for the slip walls and the inlet profiles (apply_boundaries):
+// Neighbour data for the slip walls and the inlet profiles (apply_boundaries), and porous zones:
 //   f_at(k, j)   : f*_j of the cell x - c_k
 //   wall_u(i, u) : the profile velocity u[0..2] of the boundary cell x - c_i
-//   given(i, F)  : the force per volume F[0..2] given at x - c_i (surface of a porous zone)
+//   surface(f)   : adds to the f_i what the surface of a porous zone changes (pull_cell)
 //   nu3          : 3 nu = tau - 1/2 of this level (partial slip)
-//   nu3_level    : the same without a viscosity per cell (surface of a porous zone, flow_cell.hpp)
 //   lev          : 2^-L (the slip length in this level's cells is slip / lev)
 //   Stress       : whether the kernel has the stress of a free-slip face (stress_term). It makes
 //                  the step of every cell longer, so only the kernels with sources have it.
@@ -113,20 +112,18 @@ struct NoGhost {
 // NoBcExtra: no such data, for passes that never meet these boundaries (the
 // adjoint rejects them); there slip walls bounce back and profiles are 0.
 struct NoBcExtra {};
-template <class Real, bool Stress, bool Porous, class FAt, class WallU, class Given>
+template <class Real, bool Stress, bool Porous, class FAt, class WallU, class Surface>
 struct BcExtra {
   static constexpr bool stress = Stress, porous = Porous;
   FAt f_at;
   WallU wall_u;
-  Given given;
-  Real nu3, nu3_level, lev;
+  Surface surface;
+  Real nu3, lev;
 };
-template <class Real, bool Stress, bool Porous = true, class FAt, class WallU, class Given>
-KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, Stress, Porous, FAt, WallU, Given> make_bc_extra(FAt f_at, WallU wall_u,
-                                                                            Given given,
-                                                                            Real nu3, Real nu3_level,
-                                                                            Real lev) {
-  return {f_at, wall_u, given, nu3, nu3_level, lev};
+template <class Real, bool Stress, bool Porous = true, class FAt, class WallU, class Surface>
+KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, Stress, Porous, FAt, WallU, Surface> make_bc_extra(
+    FAt f_at, WallU wall_u, Surface surface, Real nu3, Real lev) {
+  return {f_at, wall_u, surface, nu3, lev};
 }
 
 // Index of the lattice velocity (cx, cy, cz), -1 if it is not one.

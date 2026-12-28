@@ -61,7 +61,7 @@ void KokkosSolver<S, Exec, Real>::stream_collide_set(const Force& F, const Model
         StreamCollide<S, Real, FView, Ids, TableView, FKernel, SK, LinkIdx, LinkQ, kGeneral,
                       Scalars, Model, Sources, OwnIds>>;
     return Kernel{f_,     f_next_, ids,     table_,  FKernel(F), sk,    link_row_, link_q_,
-                  omega_, cfg_.nx, cfg_.ny, cfg_.nz, model,      bc_u_, own_ids};
+                  omega_, cfg_.nx, cfg_.ny, cfg_.nz, model,      bc_u_, own_ids,   jump_};
   };
   // not for D3Q27 on a GPU, where one more kernel compiles for ten minutes
   constexpr bool kMayBePlain = !Scalars && !Sources && (S::Q < 27 || kOnCpu<Exec>);

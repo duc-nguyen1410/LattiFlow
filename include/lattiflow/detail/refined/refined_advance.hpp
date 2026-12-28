@@ -98,6 +98,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& m
     kernel.src = src;
     kernel.links = l.links;
     kernel.own_ids = own_ids;
+    kernel.jump = l.jump;
     return kernel;
   };
   constexpr bool kMayBePlain = !Scalars && std::is_same_v<Src, NoBlockSources>;
@@ -148,6 +149,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::moments_kernel(int L, const FView& g
   st.src = src;
   st.second = Real(first_order() ? 0 : 1);
   st.links = l.links;
+  st.jump = l.jump;
   return st;
 }
 
