@@ -324,12 +324,10 @@ struct HaloFill {
     for (int a = 0; a < S::dim; ++a) ft[a] -= sp.sig * wq[a];
   }
 
-  KOKKOS_FORCEINLINE_FUNCTION Real coarse(int r, int j) const {
-    return w == Real(0) ? coarse_old(r, j) : (Real(1) - w) * coarse_old(r, j) + w * coarse_new(r, j);
-  }
   KOKKOS_FORCEINLINE_FUNCTION void coarse_at(int r, Real* m) const {
-    for (int j = 0; j < nm(); ++j) m[j] = coarse(r, j);
-    if constexpr (kNu) m[KR - 1] = coarse(r, KR - 1);
+    for (int j = 0; j < nm(); ++j)
+      m[j] = (Real(1) - w) * coarse_old(r, j) + w * coarse_new(r, j);
+    if constexpr (kNu) m[KR - 1] = (Real(1) - w) * coarse_old(r, KR - 1) + w * coarse_new(r, KR - 1);
   }
   // Difference of a moment per coarse cell: mc at a coarse record, mm and mp at its two
   // neighbours, as far as there are any (hm, hp).
@@ -538,52 +536,21 @@ struct HaloFill {
     }
   }
 
-  // Moments at the place of halo cell e, between the records of the coarser level.
-  KOKKOS_FORCEINLINE_FUNCTION void between_coarse(const HaloEntry& e, Real* m) const {
-    constexpr int D = S::dim;
-    const int r = e.m[0];
-    int at[2 * D];  // the neighbours of r, -1: none
-    bool fine_neighbour = false;
-    LATTIFLOW_UNROLL
-    for (int n = 0; n < 2 * D; ++n) {
-      const int kind = stencil(r, 9 * n);
-      at[n] = kind == 1 ? stencil(r, 9 * n + 1) : -1;
-      fine_neighbour = fine_neighbour || kind == 2;
-    }
-    if (!fine_neighbour) {  // moment by moment: arrays of moments would be in the slow memory of a GPU
-      const auto one = [&](int j) {
-        const Real c = coarse(r, j);
-        Real v = c;
-        LATTIFLOW_UNROLL
-        for (int d = 0; d < D; ++d) {
-          const int lo = at[2 * d], hi = at[2 * d + 1];
-          const Real a = lo >= 0 ? coarse(lo, j) : Real(0), b = hi >= 0 ? coarse(hi, j) : Real(0);
-          v += (((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25)) * slope(lo >= 0, hi >= 0, a, c, b);
-        }
-        m[j] = v;
-      };
-      for (int j = 0; j < nm(); ++j) one(j);
-      if constexpr (kNu) one(KR - 1);
-      return;
-    }
-    Real mc[KR];
-    coarse_at(r, mc);
-    for (int j = 0; j < nm(); ++j) m[j] = mc[j];
-    if constexpr (kNu) m[KR - 1] = mc[KR - 1];
-    for (int d = 0; d < D; ++d) {
-      Real mm[KR], mp[KR];
-      const bool hm = neighbour(r, 2 * d, mm), hp = neighbour(r, 2 * d + 1, mp);
-      const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
-      for (int j = 0; j < nm(); ++j) m[j] += off * slope(hm, hp, mm[j], mc[j], mp[j]);
-      if constexpr (kNu) m[KR - 1] += off * slope(hm, hp, mm[KR - 1], mc[KR - 1], mp[KR - 1]);
-    }
-  }
-
   KOKKOS_FUNCTION void operator()(const int k) const {
     const HaloEntry& e = entries(k);
     Real m[KR], out[S::Q], fs[3], ft[3], nu = 0;
     if (e.kind == kHaloFromCoarse) {
-      between_coarse(e, m);
+      Real mc[KR];
+      coarse_at(e.m[0], mc);
+      for (int j = 0; j < nm(); ++j) m[j] = mc[j];
+      if constexpr (kNu) m[KR - 1] = mc[KR - 1];
+      for (int d = 0; d < S::dim; ++d) {
+        Real mm[KR], mp[KR];
+        const bool hm = neighbour(e.m[0], 2 * d, mm), hp = neighbour(e.m[0], 2 * d + 1, mp);
+        const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
+        for (int j = 0; j < nm(); ++j) m[j] += off * slope(hm, hp, mm[j], mc[j], mp[j]);
+        if constexpr (kNu) m[KR - 1] += off * slope(hm, hp, mm[KR - 1], mc[KR - 1], mp[KR - 1]);
+      }
       buoy.template from_record<S::dim>(m, lev_c, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);

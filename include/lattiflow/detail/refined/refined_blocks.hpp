@@ -36,8 +36,14 @@ struct BlockShape {
   static_assert(B % 2 == 0, "block edge must be even (a coarse cell maps into one fine block)");
   static constexpr int b = B;      // interior cells per edge
   static constexpr int p = B + 2;  // padded edge
-  static constexpr int first = 32 / sizeof(Real);  // cell x = 0 of a row; x = -1 is before it and
-  static constexpr int row = B + first;            // x = B in the unused start of the next row
+  // Cell x = 0 of a row; x = -1 is before it and x = B in the unused start of the next row. On a GPU it
+  // is at a 32-byte place of the memory; on a CPU the longer rows cost more than they give.
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
+  static constexpr int first = 32 / sizeof(Real);
+#else
+  static constexpr int first = 2;
+#endif
+  static constexpr int row = B + first;
   static constexpr int rows = Dim == 2 ? p : p * p;
   static constexpr int cells = row * rows + first;  // places of the padded block
   static constexpr int interior = Dim == 2 ? B * B : B * B * B;
