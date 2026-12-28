@@ -88,6 +88,19 @@ Blood is thinner where it is sheared. Three viscosity laws against exact profile
 :::
 ::::
 
+::::{grid-item-card} Blood in a branching artery
+:link: branching_vessel
+:link-type: doc
+:img-top: ../branching_vessel.png
+:img-alt: The speed of the blood in an artery that branches twice, and the shear stress on its wall
+:class-card: lf-short
+
+Blood beats through a vessel that branches twice. The vessel is a closed surface, as from a scan, with the flow inside and an opening at each end.
+:::{card-footer}
+`branching_vessel.py` · XX s
+:::
+::::
+
 ::::{grid-item-card} A pulse of a drug in a capillary
 :link: capillary_pulse
 :link-type: doc
@@ -837,14 +850,14 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 
 | Feature | Example | Not shown by an example yet |
 |---|---|---|
-| Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py`; an inlet profile in `river_outfall.py` and `smoke_plume.py` | partial slip (scripts in `docs/boundaries/`) |
-| Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D) | a body that rotates |
+| Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py`; an inlet profile in `river_outfall.py` and `smoke_plume.py`; openings in any direction in `branching_vessel.py` | partial slip (scripts in `docs/boundaries/`) |
+| Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D), `branching_vessel.py` (flow inside a surface, 3D) | a body that rotates |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)) |
-| Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
+| Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `branching_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py`, `room_air.py` and `river_outfall.py` (a source in one place) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` | drops at rest, layered channel flow (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` (two fluids, the finest level moves with the interface) | refinement in 3D |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` (two fluids, the finest level moves with the interface), `branching_vessel.py` (3D, only blocks with fluid are stored) | finer levels in 3D |
 | Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py`; HDF5: `long_run.py` | NumPy snapshots ([running a simulation](../user-guide/running.md)) |
@@ -873,9 +886,9 @@ its subfolder `build/`.
 The times on the cards are for the default settings on 8 CPU threads of a
 workstation that was running other jobs at the same time (`stokes_ekman.py`:
 one thread; `room_air.py`, `river_outfall.py`, `heart_waves.py`,
-`wind_farm.py`, `capillary_pulse.py` and `planet_core.py`: 16 threads). The
-docstring of each script states the equations it solves and names a longer or
-finer run.
+`wind_farm.py`, `capillary_pulse.py` and `planet_core.py`: 16 threads;
+`branching_vessel.py`: 20 threads). The docstring of each script states the
+equations it solves and names a longer or finer run.
 
 **How the inputs are given.** The scripts set the flow up with
 `lattiflow.Simulation` ([units guide](../units-guide.md)): they give lengths,
@@ -909,6 +922,7 @@ with `Simulation` and reach the feature itself through `sim.solver`, because
 :caption: Health and biology
 
 blood_vessel
+branching_vessel
 capillary_pulse
 heart_waves
 ```

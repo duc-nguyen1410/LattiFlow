@@ -2463,6 +2463,55 @@ def adaptive_refinement():
     say(x, 0.36, "before and after a change")
 
 
+@picture(5.30)
+def vessel_steps():
+    """The set-up of examples/branching_vessel.py: surface, openings, blocks (vessel_blocks.txt; the one solid block
+    that is stored for all blocks without fluid is left out)."""
+    band(0.15, 5.15, "A vessel in three steps: its surface, its ends, its grid")
+    rows = np.loadtxt(HERE / "vessel_blocks.txt")
+    blocks, line, cuts = (rows[rows[:, 0] == k, 1:] for k in range(3))
+    blocks = blocks[1:]
+    s, y0, solid = 0.0735, 1.12, tint(SLATE, 0.30)                 # inches per mm; lower edge; colour of the solid
+
+    def vessel(k, colour, **more):
+        x0 = 0.42 + 3.84 * k + s * 3.75
+        ax.fill(x0 + s * line[:, 0], y0 + s * (line[:, 1] + 20.05), fc=colour, ec=INK, lw=1.2, **more)
+        return lambda x, y: (x0 + s * x, y0 + s * (y + 20.05))
+
+    for k, title, code, below in (
+            (0, "1  The surface", 'add_geometry(vessel, fluid="inside")', ("a closed surface of triangles, for", "example an STL file from a scan")),
+            (1, "2  The ends", "add_opening(centre, normal, radius, ...)", ("a flat cut in any direction; the normal", "points into the vessel")),
+            (2, "3  The grid", "lf.Simulation(..., refine=[])", ("only the blocks at the vessel are stored:", "112 of 624, each with 16 × 16 × 16 cells"))):
+        x = 0.42 + 3.84 * k
+        say(x, 4.52, title, fs=13, weight="bold")
+        say(x, 4.22, code, BLUE, 10.5, **MONO)
+        ax.add_patch(Rectangle((x, y0), 48 * s, 39 * s, fc="white" if k == 2 else solid, ec=tint(SLATE, 0.6), lw=0.8, zorder=1))
+        say(x, 0.80, below[0])
+        say(x, 0.54, below[1])
+
+    at = vessel(0, tint(BLUE, 0.30), zorder=3)
+    say(*at(1.0, 0), "fluid", fs=11, zorder=5)
+    say(*at(1.0, 12.5), "solid", fs=11, zorder=5)
+
+    at = vessel(1, tint(BLUE, 0.30), zorder=3)
+    for x, y, r, p, q in cuts:
+        behind = np.array([(0, 1.5 * r), (0, -1.5 * r), (-3.5, -1.5 * r), (-3.5, 1.5 * r)]) @ np.array([(p, q), (-q, p)])
+        ax.fill(*at(x + behind[:, 0], y + behind[:, 1]), fc=solid, ec="none", zorder=4)
+        ax.plot(*at(x + np.array([-1.5, 1.5]) * r * -q, y + np.array([-1.5, 1.5]) * r * p), color=RED, lw=2.4, zorder=6)
+        arrow(at(x, y), at(x + 5 * p, y + 5 * q), RED, lw=1.6)
+    say(*at(-2.6, -4.4), "velocity=", BLUE, 10.5, zorder=8, **MONO)
+    say(*at(43.6, -1.3), "pressure=", BLUE, 10.5, ha="right", zorder=8, **MONO)
+    say(*at(1.0, 3.6), "normal", RED, 11, zorder=8)
+
+    at = vessel(2, tint(BLUE, 0.45), zorder=4)
+    for i in range(16):
+        for j in range(13):
+            ax.add_patch(Rectangle(at(3 * i - 3.75, 3 * j - 20.05), 3 * s, 3 * s, fc="none", ec=tint(SLATE, 0.28), lw=0.6, zorder=2))
+    for x, y, e, *_ in blocks:
+        ax.add_patch(Rectangle(at(x, y), e * s, e * s, fc=tint(GREEN, 0.20), ec=GREEN, lw=1.0, zorder=3))
+    say(*at(-2.6, 12.5), "not stored", GREY, 11, zorder=5)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]
