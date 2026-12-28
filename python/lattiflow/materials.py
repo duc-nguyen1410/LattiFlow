@@ -60,7 +60,8 @@ def _kelvin(T, low, high, what):
 
 def water(temperature: float) -> Fluid:
     """Liquid water at 0.1 MPa, 273.15 to 372.7 K. Source: IAPWS, Revised Supplementary Release on
-    Properties of Liquid Water at 0.1 MPa, SR6-08 (2011), equations 2, 7 and 8 and table 2."""
+    Properties of Liquid Water at 0.1 MPa, SR6-08 (2011), equations 2, 7 and 8 and table 2. ``temperature`` in
+    K."""
     T = _kelvin(temperature, 273.15, 372.7, "water")
     R, TR = 461.51805, 10.0
     a, b = TR / (593.0 - T), TR / (T - 232.0)
@@ -83,7 +84,7 @@ def air(temperature: float, pressure: float = 101325.0) -> Fluid:
     """Dry air at ``pressure`` (Pa), 200 to 600 K: an ideal gas with two atoms per molecule
     (density p / (R T) with R = 287.05 J/(kg K), heat capacity 7/2 R, expansion 1 / T) with the
     viscosity and the conductivity of Sutherland's law (1.716e-5 Pa s, 111 K; 0.0241 W/(m K), 194 K,
-    both at 273 K). Slow flow: the solver takes the density as constant."""
+    both at 273 K). Slow flow: the solver takes the density as constant. ``temperature`` in K."""
     T = _kelvin(temperature, 200.0, 600.0, "air")
     R = 287.05
     rho = _number("pressure", pressure, True) / (R * T)
@@ -96,7 +97,8 @@ def air(temperature: float, pressure: float = 101325.0) -> Fluid:
 def glycerine(temperature: float) -> Fluid:
     """Pure glycerine (glycerol), 273.15 to 373.15 K. Viscosity: N.-S. Cheng, Ind. Eng. Chem. Res. 47,
     3285 (2008), equation 22; density 1273 - 0.612 (T - 273.15): A. Volk, C. J. Kähler, Exp. Fluids 59,
-    75 (2018). A little water lowers the viscosity much: measure it for a real sample."""
+    75 (2018). A little water lowers the viscosity much: measure it for a real sample. ``temperature`` in
+    K."""
     T = _kelvin(temperature, 273.15, 373.15, "glycerine")
     c = T - 273.15
     rho = 1273.0 - 0.612 * c
@@ -107,7 +109,8 @@ def glycerine(temperature: float) -> Fluid:
 def oil(temperature: float, viscosity_40: float, viscosity_100: float, density: float) -> Fluid:
     """An oil from its data sheet: the kinematic viscosities at 40 and 100 °C in mm²/s (the same number
     as centistokes) and the density (kg/m³). Between and near them Walther's equation holds, as in the
-    standard ASTM D341: ``log10(log10(nu + 0.7)) = A - B log10(T)``, nu in mm²/s."""
+    standard ASTM D341: ``log10(log10(nu + 0.7)) = A - B log10(T)``, nu in mm²/s. ``viscosity_40`` and
+    ``viscosity_100`` are these two, ``temperature`` in K."""
     T = _kelvin(temperature, 253.15, 423.15, "oil")
     v1, v2 = _number("viscosity_40", viscosity_40, True), _number("viscosity_100", viscosity_100, True)
     if not v1 > v2 > 0.3:

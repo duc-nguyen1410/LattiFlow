@@ -22,7 +22,8 @@ def carreau(mu_zero: float = 0.056, mu_inf: float = 0.00345, time: float = 3.313
             density: float = 1060.0):
     """Viscosity of blood by the Carreau law, for :meth:`lattiflow.Simulation.set_viscosity`:
     :func:`lattiflow.rheology.carreau` with the constants of Y. I. Cho, K. R. Kensey, Biorheology 28,
-    241 (1991): mu_zero and mu_inf in Pa s, ``time`` in s. Density in kg/m³."""
+    241 (1991): mu_zero and mu_inf in Pa s, ``time`` in s. Density in kg/m³. ``n`` is the exponent,
+    ``density`` in kg/m³."""
     return _rheology.carreau(mu_zero, mu_inf, time, n, density)
 
 
@@ -31,7 +32,8 @@ def casson(yield_stress: float = 0.00747, viscosity: float = 0.0032022, density:
     """Viscosity of blood by the Casson law, for :meth:`lattiflow.Simulation.set_viscosity`:
     :func:`lattiflow.rheology.casson` with the yield stress (Pa) and the Casson viscosity (Pa s) of one
     healthy donor with a hematocrit of 41.6 % (donor I of Farrington et al., Rheologica Acta 2023, doi
-    10.1007/s00397-023-01402-2). ``smallest_shear`` (1/s): about 1 % of the shear rate of the flow."""
+    10.1007/s00397-023-01402-2). ``smallest_shear`` (1/s): about 1 % of the shear rate of the flow. The first
+    is ``yield_stress``; ``density`` in kg/m³."""
     return _rheology.casson(yield_stress, viscosity, density, smallest_shear)
 
 

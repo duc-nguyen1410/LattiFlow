@@ -593,7 +593,13 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
                   up(i, xs, ys, zs);
                   for (int a = 0; a < 3; ++a) u[a] = a < D ? Real(bc_u(xs, ys, zs, a)) : Real(0);
                 },
-                Real(tau) - Real(0.5), Real(1)));
+                [&](int i, Real* F) {
+                  int xs, ys, zs;
+                  up(i, xs, ys, zs);
+                  forcing.given(xs, ys, zs, F, [&](int s) { return Real(forcing.c[s](xs, ys, zs)); });
+                },
+                Real(tau) - Real(0.5), Real(tau) - Real(0.5), Real(1)),
+            own);
         Real rho, jx, jy, jz, ux, uy, uz, fx, fy, fz;
         forcing.at(x, y, z, fx, fy, fz);
         const Real sig = forcing.template sigma<Real>(x, y, z);  // sponge layer

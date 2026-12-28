@@ -1,4 +1,8 @@
-"""Reactions that make patterns and fronts, for :meth:`lattiflow.Simulation.set_reaction`::
+"""Reactions that make patterns and fronts, for :meth:`lattiflow.Simulation.set_reaction`.
+
+The dictionary has one reaction per scalar name.
+
+::
 
     from lattiflow import patterns
     for name, rate in patterns.gray_scott(feed=0.02, kill=0.059).items():

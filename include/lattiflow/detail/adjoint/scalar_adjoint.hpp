@@ -45,21 +45,21 @@ KOKKOS_INLINE_FUNCTION R scalar_omega(const R& D) {
   return R(1.0) / (D / R(SS::cs2) + R(0.5));
 }
 
-// Scalar collision of one cell (ScalarSet::update): out = h - w (h - h_eq(c, j)).
+// Scalar collision of one cell (ScalarSet::update): out = h - w (h - h_eq(c, j)). ref: scalar_feq().
 template <class SS, class R>
-KOKKOS_INLINE_FUNCTION void scalar_collide(const R* h, const R& w, const R* j, R* out) {
+KOKKOS_INLINE_FUNCTION void scalar_collide(const R* h, const R& w, const R* j, const R& ref, R* out) {
   R c = R(0);
   LATTIFLOW_UNROLL
   for (int i = 0; i < SS::Q; ++i) c += h[i];
   LATTIFLOW_UNROLL
   for (int i = 0; i < SS::Q; ++i)
-    out[i] = h[i] - w * (h[i] - scalar_feq<SS, R>(i, c, j[0], j[1], j[2]));
+    out[i] = h[i] - w * (h[i] - scalar_feq<SS, R>(i, c, j[0], j[1], j[2], ref));
 }
 
 // Transpose of scalar_collide: hbar = (dout/dh)^T eta, jbar += (dout/dj)^T eta;
 // returns (dout/dw)^T eta.
 template <class SS>
-KOKKOS_INLINE_FUNCTION double scalar_collide_adjoint(const double* h, double w, const double* j,
+KOKKOS_INLINE_FUNCTION double scalar_collide_adjoint(const double* h, double w, const double* j, double ref,
                                                      const double* eta, double* hbar,
                                                      double* jbar) {
   double c = 0;
@@ -70,10 +70,10 @@ KOKKOS_INLINE_FUNCTION double scalar_collide_adjoint(const double* h, double w, 
   for (int k = 0; k < SS::Q; ++k) {
     const double ck[3] = {double(SS::cx(k)), double(SS::cy(k)), double(SS::cz(k))};
     const double cj = ck[0] * j[0] + ck[1] * j[1] + ck[2] * j[2];
-    const double wk = SS::w(k), feq = wk * c * (1.0 + ics2 * cj);
+    const double wk = SS::w(k), feq = wk * (c + (c - ref) * ics2 * cj);
     const double e = w * eta[k];  // adjoint of h_eq,k
     cb += e * wk * (1.0 + ics2 * cj);
-    for (int a = 0; a < 3; ++a) jbar[a] += e * wk * c * ics2 * ck[a];
+    for (int a = 0; a < 3; ++a) jbar[a] += e * wk * (c - ref) * ics2 * ck[a];
     wb -= eta[k] * (h[k] - feq);
   }
   for (int i = 0; i < SS::Q; ++i) hbar[i] = (1.0 - w) * eta[i] + cb;
@@ -101,6 +101,7 @@ struct ScalarForce {
   double fb[3] = {0, 0, 0};          // body force - sum_s b_s C0_s
   double b[kMaxScalars][3] = {};     // F += b_s C_s
   int nb = 0;                        // scalars 0..nb-1 act on the flow
+  double ref[kMaxScalars] = {};      // reference values (scalar_feq())
 };
 
 // ---- forward -------------------------------------------------------------------------
@@ -194,7 +195,7 @@ struct CoupledStep {
       // the rate from D in the view's number type (double as add_scalar(), or Dual)
       using DT = std::remove_cv_t<std::remove_reference_t<decltype(diff[s](x, y, z))>>;
       R ho[SS::Q];
-      scalar_collide<SS, R>(h[s], R(scalar_omega<SS, DT>(diff[s](x, y, z))), j, ho);
+      scalar_collide<SS, R>(h[s], R(scalar_omega<SS, DT>(diff[s](x, y, z))), j, R(buoy.ref[s]), ho);
       for (int i = 0; i < SS::Q; ++i) h_out[s](x, y, z, i) = ho[i];
       if constexpr (!std::is_same_v<R, Dual>) {
         if (c_out[s].data()) {
@@ -258,7 +259,7 @@ struct CoupledAdjointCollide {
         e[i] = eta[s](x, y, z, i);
       }
       const double w = scalar_omega<SS, double>(diff[s](x, y, z));
-      const double wb = scalar_collide_adjoint<SS>(h, w, j, e, hb, jbar);
+      const double wb = scalar_collide_adjoint<SS>(h, w, j, buoy.ref[s], e, hb, jbar);
       for (int i = 0; i < SS::Q; ++i)
         nuh[s](x, y, z, i) = hb[i] + (ghpre[s].data() ? ghpre[s](x, y, z, i) : 0.0);
       if (gdiff[s].data()) gdiff[s](x, y, z) = -wb * w * w / SS::cs2;  // dw/dD = -w^2 / cs2
@@ -392,7 +393,7 @@ struct CoupledObjectiveSum {
       if (sobj.q[s].data()) {
         const double w = scalar_omega<SS, double>(diff[s](x, y, z));
         for (int a = 0; a < SS::dim; ++a)
-          J += sobj.q[s](a, x, y, z) * ((1.0 - 0.5 * w) * m1[a] + 0.5 * w * c * j[a]);
+          J += sobj.q[s](a, x, y, z) * ((1.0 - 0.5 * w) * (m1[a] + buoy.ref[s] * j[a]) + 0.5 * w * c * j[a]);
       }
     }
     if (sobj.flux_id == 0) return;
@@ -466,8 +467,8 @@ struct CoupledObjectiveSeed {
         for (int a = 0; a < SS::dim; ++a) {
           const double qa = sobj.q[s](a, x, y, z);
           qj += qa * j[a];
-          qm += qa * m1[a];
-          jbar[a] += 0.5 * w * c * qa;
+          qm += qa * (m1[a] + buoy.ref[s] * j[a]);
+          jbar[a] += (0.5 * w * c + (1.0 - 0.5 * w) * buoy.ref[s]) * qa;
         }
         for (int k = 0; k < SS::Q; ++k) {
           double qc = 0;

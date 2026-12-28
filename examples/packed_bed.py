@@ -7,14 +7,12 @@ Water with a dissolved substance flows through a bed of spheres that is 20 cm lo
 resolved: permeability and quadratic drag come from their diameter by the equation of Ergun. In the bed the
 substance reacts with the rate k c. The flow is the same over the whole height, so two results are known:
 
-    slope of the pressure in the bed    mu / K u + F rho / sqrt(K) u^2        (Ergun)
+    pressure drop / length of the bed   mu / K u + F rho / sqrt(K) u^2        (Ergun)
     c behind the bed     4 a e^(P/2) / ((1 + a)^2 e^(a P/2) - (1 - a)^2 e^(-a P/2)),
                          P = u L / D,  a = sqrt(1 + 4 k D / u^2)
 
 with the spreading D = 1e-4 m^2/s of the substance between the grains. In the bed sim.pressure() returns
-porosity x pressure, so the script divides it by the porosity. The step of the pressure at both ends of the
-bed in the picture is not physical: the total drop between inlet and outlet comes out too small by the factor
-of the porosity (known issue 48). The pressure drop is some hundred times rho u^2, so the script takes a small
+porosity x pressure, so the script divides it by the porosity. The pressure drop is some hundred times rho u^2, so the script takes a small
 time step (lattice_velocity) to keep the density constant. --cells is the number of cells along the box (0.5 m), --time the length
 of the run in the time that the flow needs for the box. Prints both next to the exact values and saves
 build/packed_bed.png.
@@ -57,11 +55,13 @@ pressure[inside] /= args.porosity
 K, F, L = bed["permeability"], bed["forchheimer"], x1 - x0
 deep = (x > x0 + 0.02) & (x < x1 - 0.02)
 slope = -np.polyfit(x[deep], pressure[deep], 1)[0]
+clear = pressure[np.abs(x - x0 + 0.02) < h].mean() - pressure[np.abs(x - x1 - 0.02) < h].mean()
 exact = water.density * (water.viscosity / K * u + F / K**0.5 * u**2)
 P, a = u * L / D, (1 + 4 * k * D / u**2) ** 0.5
 behind = 4 * a * np.exp(P / 2 * (1 - a)) / ((1 + a) ** 2 - (1 - a) ** 2 * np.exp(-a * P))
 print(f"permeability {K:.3e} m2, Reynolds number of a grain {u * args.grain / water.viscosity:.0f}")
 print(f"slope of the pressure in the bed {slope:.3f} Pa/m (exact {exact:.3f})")
+print(f"pressure drop over the bed {clear:.2f} Pa (exact {exact * L:.2f})")
 print(f"c behind the bed {c[int(0.45 / h)]:.4f} (exact {behind:.4f})")
 
 try:

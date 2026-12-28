@@ -65,7 +65,7 @@ sim = box(args.ras[0])
 dt = sim.units.dt                          # time step in H^2 / kappa
 steps = sim.units.steps(0.2)               # flow map over 0.2 H^2 / kappa ...
 steps -= 1 - steps % 2                     # ... odd (odd-even LB modes)
-log.info(f"H = {H}, box {nx} x {H} cells, tau {args.tau}, kappa = nu = {sim.solver.viscosity:.4f} cells^2 per step, "
+log.info(f"H = {H}, box {nx} x {H} cells, tau {args.tau}, kappa = nu = {(args.tau - 0.5) / 3:.4f} cells^2 per step, "
          f"diffusive time {1 / dt:.0f} steps, flow map {steps} steps")
 res = {"H": H, "tau": args.tau, "steps": steps, "onset": []}
 
@@ -74,7 +74,7 @@ x = None
 for ra in args.ras:
     sim = box(ra)
     sim.run(steps=steps)
-    fmap = ecs.FlowMap(sim.solver)
+    fmap = ecs.FlowMap(sim)
     x0 = fmap.state() if x is None else x
     t = time.time()
     r = ecs.newton(fmap, x0, steps, tol=1e-11 * np.linalg.norm(x0), krylov_dim=40)
@@ -106,7 +106,7 @@ log.info(f"Ra_c (linear interpolation of the leading growth rate) = {ra_c:.1f}  
 ra = args.ra_roll
 sim = box(ra)
 runner.Runner(sim, stop_time=30).run()     # prints the progress lines
-fmap = ecs.FlowMap(sim.solver)
+fmap = ecs.FlowMap(sim)
 x_a, nu_a, T_a = fmap.state(), nusselt(sim), sim["T"]
 sim.run(steps=1)
 x_dns = 0.5 * (x_a + fmap.state())  # 2-step mean removes the odd-even part
@@ -114,7 +114,7 @@ nu_dns, T_dns = 0.5 * (nu_a + nusselt(sim)), 0.5 * (T_a + sim["T"])
 dns_res = np.linalg.norm(fmap(x_dns, steps) - x_dns) / np.linalg.norm(x_dns)
 sim2 = box(ra)
 runner.Runner(sim2, stop_time=1.5).run()
-fmap2 = ecs.FlowMap(sim2.solver)
+fmap2 = ecs.FlowMap(sim2)
 x0 = fmap2.state()
 t = time.time()
 r = ecs.newton(fmap2, x0, steps, tol=1e-11 * np.linalg.norm(x0), krylov_dim=40, max_iter=20)

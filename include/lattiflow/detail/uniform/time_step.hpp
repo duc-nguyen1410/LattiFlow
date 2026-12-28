@@ -90,7 +90,20 @@ struct StreamCollide {
           up(i, xs, ys, zs);
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
         },
-        Real(1) / rate - Real(0.5), Real(1));
+        [&](int i, Real* F) {  // given force and buoyancy at x - c_i, from what this pass does not write
+          for (int a = 0; a < 3; ++a) F[a] = 0;
+          if constexpr (kForce) {
+            int xs, ys, zs;
+            up(i, xs, ys, zs);
+            forcing.given(xs, ys, zs, F, [&](int s) {
+              if constexpr (Scalars)
+                return scalars.value_in(s, xs, ys, zs);
+              else
+                return Real(0);
+            });
+          }
+        },
+        Real(1) / rate - Real(0.5), Real(1) / omega - Real(0.5), Real(1));
     Real rho, ux, uy, uz;
     [[maybe_unused]] Real nu_t = 0;  // EddyModel: eddy viscosity; ViscosityModel: shear rate
     flow_cell<S, Real, General, kForce>(
@@ -248,7 +261,20 @@ struct HrrStreamCollide {
           up(i, xs, ys, zs);
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
         },
-        Real(1) / omega - Real(0.5), Real(1));
+        [&](int i, Real* F) {  // given force and buoyancy at x - c_i, from what this pass does not write
+          for (int a = 0; a < 3; ++a) F[a] = 0;
+          if constexpr (kForce) {
+            int xs, ys, zs;
+            up(i, xs, ys, zs);
+            forcing.given(xs, ys, zs, F, [&](int s) {
+              if constexpr (Scalars)
+                return scalars.value_in(s, xs, ys, zs);
+              else
+                return Real(0);
+            });
+          }
+        },
+        Real(1) / omega - Real(0.5), Real(1) / omega - Real(0.5), Real(1));
     flow_cell<S, Real, General, kForce>(
         table,
         [&](int i) {

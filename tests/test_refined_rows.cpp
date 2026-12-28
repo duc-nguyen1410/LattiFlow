@@ -72,7 +72,7 @@ struct Blocks {
   NbrView nbr{"nbr", 27, nb};
   TableView table{"table", kMaxBoundaryIds};  // one boundary id per type, and a porous zone
   FlagView flags{"flags", Shape::cells, nb};  // the ids, those of the halo as in the next block
-  FlagView marks{"marks", Shape::cells, nb};  // a boundary id in the cells beside a boundary too
+  FlagView marks{"marks", Shape::cells, nb};  // a boundary id in the cells beside a boundary or a porous zone too
 
   explicit Blocks(bool boundaries) {
     const auto block = [&](int x, int y, int z) { return (x & 1) + 2 * (y & 1) + (D == 3 ? 4 * (z & 1) : 0); };
@@ -109,7 +109,8 @@ struct Blocks {
             const int X = x + B * (b & 1), Y = y + B * ((b >> 1) & 1), Z = z + B * (b >> 2), p = Shape::index(x, y, z);
             flags(p, b) = marks(p, b) = id(X, Y, Z);
             for (int d = 0; d < 27; ++d)
-              if ((D == 3 || d / 9 == 1) && is_boundary(id(X + d % 3 - 1, Y + (d / 3) % 3 - 1, Z + d / 9 - 1)))
+              if (const CellId near = id(X + d % 3 - 1, Y + (d / 3) % 3 - 1, Z + d / 9 - 1);
+                  (D == 3 || d / 9 == 1) && (is_boundary(near) || near >= lattiflow::kFirstPorousId))
                 marks(p, b) = 1;
           }
   }

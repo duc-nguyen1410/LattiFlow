@@ -232,6 +232,17 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     for i in range(sim.num_scalars):
         if i in getattr(sim, "_weno_scalars", ()):  # finite volumes: no relaxation time
             continue
+        if built:
+            c = _np.asarray(sim.scalar(i))
+            c = c[_np.isfinite(c)]
+            ref = getattr(sim, "_references", {}).get(i, 0.0)
+            off, spread = (abs(float(c.mean()) - ref), float(_np.ptp(c))) if c.size else (0.0, 0.0)
+            if spread > 0 and off > 20 * spread:
+                add("warning", "scalar", off,
+                    f"scalar {i}: its values are {off:.4g} away from its reference value {ref:.4g}, but differ by "
+                    f"only {spread:.3g} from each other: small changes of the density act on this constant part "
+                    "and can hide the differences",
+                    "give the constant part to add_scalar(reference=...)")
         d = sim.scalar_diffusivity(i)
         ts, ts_max = 0.5 + d / cs2, 0.5 + 2 ** finest * d / cs2
         on_finest = f" on the finest level ({finest})" if finest else ""

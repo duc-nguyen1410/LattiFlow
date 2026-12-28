@@ -6,9 +6,9 @@
 //
 // Per step of the level, after the moments and the forces of the markers
 // (RefinedIbm::forcing()):
-//   BlockPorousMoments  v = u0 + (F_ib + C) / (2 rho) from the moments u0 of
+//   BlockPorousMoments  v = u0 + (F_ib + C + P) / (2 rho) from the moments u0 of
 //                       BlockIbmMoments, phi; the sums for a body on springs
-//   BlockPorousApply    drag D and C into the force field; force and torque
+//   BlockPorousApply    drag D, C and P into the force field; force and torque
 // and after the collision of the level (RefinedIbm::advect()):
 //   BlockPorousFlux     the momentum flux of the pores into the populations.
 // The cells that BlockPorousFlux changes are covered cells: at least 3 cells of the
@@ -29,7 +29,7 @@ namespace lattiflow::detail {
 // As PorousBodyMoments. mom(p, 0 .. 3, b): rho and u0 = (j + F_0 / 2) / rho with the
 // body force, the buoyancy and the force per cell (src) F_0; f0, f1, f2: the force field
 // with the forces of the markers of this step.
-template <int Dim, class Loc, class MomV, class CV, class ScalarsT, class Src, class BufView,
+template <class S, class Loc, class MomV, class CV, class ScalarsT, class Src, class BufView,
           class CovView>
 struct BlockPorousMoments {
   using value_type = double[];
@@ -65,7 +65,7 @@ struct BlockPorousMoments {
       return;
     }
     if (!(rho > 0.0)) return;  // a wall
-    const double phi = porous_coverage(b, cov, r, Dim);
+    const double phi = porous_coverage(b, cov, r, S::dim);
     if (!(phi > 0.0)) return;
     double F[3] = {fx, fy, fz};
     if (sc.n_buoyant > 0) {
@@ -77,15 +77,22 @@ struct BlockPorousMoments {
     }
     src.sponge.add_field(p, blk, 0, F[0], F[1], F[2]);
     const double ib[3] = {double(f0(p, blk)), double(f1(p, blk)), double(f2(p, blk))};
-    double wxr[3], wwr[3], v[3];
+    double wxr[3], wwr[3], v[3], P[3];
+    porous_pressure<S>(b, phi, rho, [&](int i) {
+      int bn, pn;
+      loc.find(wrap(x + S::cx(i), box.nx), wrap(y + S::cy(i), box.ny),
+               S::dim == 3 ? wrap(z + S::cz(i), box.nz) : 0, bn, pn);
+      return double(mom(pn, 0, bn));
+    }, P);
     cross3(b.W, r, wxr);
     cross3(b.W, wxr, wwr);
     double speed = 0;
     for (int a = 0; a < 3; ++a) {
       const double corr = phi * (1.0 - b.eps) * (rho * (b.A[a] + wwr[a]) - F[a] - ib[a]);
-      v[a] = double(mom(p, 1 + a, blk)) + 0.5 * (ib[a] + corr) / rho;
+      v[a] = double(mom(p, 1 + a, blk)) + 0.5 * (ib[a] + corr + P[a]) / rho;
       buf(idx, 1 + a) = v[a];
       buf(idx, 5 + a) = corr;
+      buf(idx, 8 + a) = P[a];
       const double vr = v[a] - wxr[a] - b.V[a];
       speed += vr * vr;
     }
@@ -94,7 +101,7 @@ struct BlockPorousMoments {
     speed = Kokkos::sqrt(speed);
     const double s = porous_relative(b, phi, speed);
     const double d = rho * phi * b.eps * (b.nuk + b.fe * s * speed) * s;
-    for (int a = 0; a < 3; ++a) acc[a] += d * (v[a] - wxr[a]);
+    for (int a = 0; a < 3; ++a) acc[a] += d * (v[a] - wxr[a]) - P[a];
     acc[3] += d;
   }
 };
@@ -136,7 +143,7 @@ struct BlockPorousApply {
     const double s = porous_relative(b, phi, speed);
     const double d = rho * phi * b.eps * (b.nuk + b.fe * s * speed) * s;
     for (int a = 0; a < 3; ++a) {
-      D[a] = -d * w[a];
+      D[a] = buf(idx, 8 + a) - d * w[a];
       acc[a] -= D[a];
       buf(idx, 1 + a) = s * w[a];
     }

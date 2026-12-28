@@ -671,7 +671,8 @@ class RefinedSolver:
         level-0 step. An IBM body: minus the marker forces plus the inertia
         of the enclosed fluid, averaged over the steps of its level in the
         last level-0 step. A porous shape or zone: the drag that the medium
-        takes from the fluid at the end of the last level-0 step, summed over
+        takes from the fluid and the pressure on its solid part at the end of
+        the last level-0 step, summed over
         its cells on every level with their volume. Level-0 units per level-0
         step (2D: per level-0
         cell of length). Returns ``(force, torque)``: torque is a number in
@@ -1163,7 +1164,7 @@ class RefinedSolver:
     def set_reaction(self, i: int, reaction) -> None:
         """Reaction of scalar ``i`` on every level (after :meth:`build`), as :meth:`Solver.set_reaction`:
         per level-0 time step, with the cell centre ``x``, ``y``, ``z`` in level-0 units. New blocks of a
-        grid that changes react too."""
+        grid that changes react too. ``reaction``: a formula or a law of :mod:`lattiflow.reactions`."""
         def index(j):
             if isinstance(j, str) and j[:1] == "c" and j[1:].isdigit():
                 return int(j[1:])
@@ -1185,7 +1186,8 @@ class RefinedSolver:
     def set_viscosity(self, viscosity, lowest: float | None = None, highest: float | None = None) -> None:
         """Viscosity of each cell from a formula on every level (after :meth:`build`), as
         :meth:`Solver.set_viscosity`: in level-0 lattice units, with the cell centre ``x``, ``y``, ``z`` in
-        level-0 units. By default the highest viscosity is that with tau = 2 on the finest level."""
+        level-0 units. By default the highest viscosity is that with tau = 2 on the finest level. ``lowest``
+        and ``highest`` limit the values."""
         def index(j):
             return int(j[1:])
 
@@ -1421,15 +1423,14 @@ class RefinedSolver:
             self._c.set_scalar_bounds(i, *bounds)
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
-        if expansion != 0.0:
-            if self.dim == 3:
-                _experimental("Buoyant convection in 3D")
+        if expansion != 0.0 or reference != 0.0:
             self.set_buoyancy(i, expansion, reference)
         return i
 
     @_setup()
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        self._references = {**getattr(self, "_references", {}), int(i): float(reference)}  # for lf.check
         if self.dim == 3 and expansion != 0.0:
             _experimental("Buoyant convection in 3D")
 

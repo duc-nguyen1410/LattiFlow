@@ -380,7 +380,7 @@ struct MomentumShown {
       else
         for (int i = 0; i < SS::Q; ++i) c += double(sc.h_in[s](p, i, b));
       mom(k, at) = Real(c);
-      for (int a = 0; a < D; ++a) mom(k, at + 1 + a) -= sum * rc[a];
+      for (int a = 0; a < D; ++a) mom(k, at + 1 + a) -= (sum - sc.ref[s]) * rc[a];
     }
   }
 };
@@ -647,10 +647,11 @@ struct FillBlocks {
 };
 
 // The records in the blocks that were not there before. With a force: in the form of the level,
-// j = rho u - F_L / 2. Of a lattice scalar: C and the flux J = N + C rho u.
+// j = rho u - F_L / 2. Of a lattice scalar: C and the flux J = N + (C - C_ref) rho u.
 struct RecordScalars {
   int n = 0;
   bool lattice[kMaxScalars] = {};
+  double ref[kMaxScalars] = {};
 };
 template <int D, int B, class CellList, class MView, class List, class Force = NoLevelForce>
 struct FillRecords {
@@ -683,7 +684,8 @@ struct FillRecords {
       if (!sc.lattice[s]) continue;
       const int at = kMoments<D> + s * kScalarMoments<D>;
       out(k, at) = mom(row, at);
-      for (int a = 0; a < D; ++a) out(k, at + 1 + a) = mom(row, at + 1 + a) + mom(row, at) * mom(row, 1 + a);
+      const auto c = mom(row, at) - typename MView::non_const_value_type(sc.ref[s]);
+      for (int a = 0; a < D; ++a) out(k, at + 1 + a) = mom(row, at + 1 + a) + c * mom(row, 1 + a);
     }
   }
 };
@@ -708,6 +710,7 @@ struct FillScalars {
   CollisionModel<Real> model;
   Real tau;
   React react;  // the reactions on the new level
+  Real ref;     // reference value (scalar_feq())
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     constexpr int K = kMoments<S::dim>;
     constexpr Real inv_cs2 = Real(1.0 / SS::cs2);
@@ -748,7 +751,7 @@ struct FillScalars {
       const Real cx = Real(SS::cx(i)), cy = Real(SS::cy(i)), cz = Real(SS::cz(i));
       const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
       const Real cn = cx * n[0] + cy * n[1] + cz * n[2];
-      to(p, i, b) = Real(SS::w(i)) * (ce + ce * inv_cs2 * cru + kn * inv_cs2 * cn);
+      to(p, i, b) = Real(SS::w(i)) * (ce + (ce - ref) * inv_cs2 * cru + kn * inv_cs2 * cn);
     }
     c_to(p, b) = c;
   }
@@ -1037,17 +1040,22 @@ void RefinedKokkosSolver<S, Exec, Real, B>::new_force(int L, const Level& old, L
   k.mom = mom;
   k.flow = force_reads_flow();
   for (int a = 0; a < D; ++a) {
-    const CView was = (any_fv() ? old.given : old.force).f[a], before = old.prev.f[a];
+    const CView was = (any_fv() ? old.given : old.force).f[a], before = old.prev.f[a], before2 = old.prev2.f[a];
     const CView now("lattiflow::refined_force_formula", Shape::cells, l.nblocks);
     given_force(l).f[a] = k.force[a] = now;
-    if (k.flow) l.prev.f[a] = k.prev[a] = CView("lattiflow::refined_force_prev", Shape::cells, l.nblocks);
+    if (k.flow) {
+      l.prev.f[a] = k.prev[a] = CView("lattiflow::refined_force_prev", Shape::cells, l.nblocks);
+      l.prev2.f[a] = k.prev2[a] = CView("lattiflow::refined_force_prev", Shape::cells, l.nblocks);
+    }
     k.base[a] = l.base.f[a];
     for (int s = 0; s < int(l.sc.size()); ++s) k.b[s][a] = l.sc[s].b[a];
     const Policy cells(0, index_t(Shape::cells) * l.nblocks);
     using Keep = KeepBlocks<CView, BlockList>;
     if (was.data() != nullptr) Kokkos::parallel_for("lattiflow::rebuild_force", cells, Keep{blocks, was, now});
-    if (k.flow && before.data() != nullptr)
+    if (k.flow && before.data() != nullptr) {
       Kokkos::parallel_for("lattiflow::rebuild_force", cells, Keep{blocks, before, k.prev[a]});
+      Kokkos::parallel_for("lattiflow::rebuild_force", cells, Keep{blocks, before2, k.prev2[a]});
+    }
   }
   Kokkos::parallel_for("lattiflow::rebuild_new_force", Policy(0, index_t(Shape::interior) * l.nblocks), k);
 }
@@ -1058,8 +1066,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::halo_force(int L, const BlockList& b
   if (l.halo.extent(0) == 0) return;
   const bool coarser = L > 0, finer = L + 1 < num_levels();
   for (int a = 0; a < D; ++a)
-    for (const bool prev : {false, true}) {
-      const auto of = [&](Level& m) { return prev ? m.prev.f[a] : given_force(m).f[a]; };
+    for (const int back : {0, 1, 2}) {
+      const auto of = [&](Level& m) { return back == 0 ? given_force(m).f[a] : back == 1 ? m.prev.f[a] : m.prev2.f[a]; };
       Kokkos::parallel_for(
           "lattiflow::rebuild_halo_force", Policy(0, l.halo.extent(0)),
           HaloValue<D, B, CView, HaloView, CellList, BlockList, NbrView>{
@@ -1520,7 +1528,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     };
     RecordScalars record_scalars;
     record_scalars.n = nsc;
-    for (int s = 0; s < nsc; ++s) record_scalars.lattice[s] = !scalars_[s].fv;
+    for (int s = 0; s < nsc; ++s) {
+      record_scalars.lattice[s] = !scalars_[s].fv;
+      record_scalars.ref[s] = scalars_[s].reference;
+    }
     const bool general = cfg_.collision != Collision::HRR &&
                          (viscous || cfg_.collision != Collision::BGK || cfg_.smagorinsky != 0.0 || second == Real(0));
     const auto model = [&](int L) {
@@ -1709,7 +1720,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
               FillScalars<S, Real, B, FView, CView, MView, Rows<DeviceT, 2>, SrcT, ReactionsT>{
                   lists[L].blocks, lists[L].mom, s, was.h, now.h, was.c, now.c, Real(1.0 / tau_s(s, L)), src,
                   scalars(L, L).per_nu[s], model(L), Real(tau_at(L)),
-                  {pack_reactions<Real>(scalars_), places(l, L), CView()}});
+                  {pack_reactions<Real>(scalars_), places(l, L), CView()}, Real(scalars_[s].reference)});
         if (scalar_room[at] > 0) now.h_old = renew_scalar(L, s, 1, was.h, now.h);
       }
       if (outflow)
@@ -1819,6 +1830,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     if (later) set_body_force_field(force_later);  // for the steps to come, now on the new blocks
     for (int L = 0; L < nlev && viscous; ++L) {
       store_viscosity(L, levels_[L].mom_new);
+      store_viscosity(L, levels_[L].mom_old);  // init_moments() swaps the two
       if (nu_fixed_) update_viscosity(L, levels_[L].rate);  // of the new cells, not a mean of the old ones
     }
     if (formula && !two_.on) {  // in the new halo cells

@@ -7,11 +7,13 @@ Blood is thinner where it is sheared. Two runs in SI units, in 2D and with rigid
 1. A straight vessel with a steady flow. The velocity profile for the Carreau law, the Casson law and a
    constant viscosity is compared with the solution of the steady equation for each law.
 2. A vessel of the diameter 2 mm that is narrowed on both sides, with a flow that beats at the inlet:
-   mean (1 + sin(2 pi t / period)), mean 0.1 m/s, period 0.9 s.
+   mean (1 + sin(2 pi t / period)), mean 0.1 m/s, period 0.9 s. The blood that enters carries a drug
+   (concentration 1) that breaks down at the rate 2 per second. Its diffusivity is a tenth of the
+   viscosity, far more than that of a real drug, which needs a much finer grid.
 
 --cells is the number of cells across the vessel, --beats the length of the second run in periods and
---narrowing the part of the diameter that is closed. Prints the largest error of the profiles and the
-largest speed of the second run, and saves build/blood_vessel.png.
+--narrowing the part of the diameter that is closed. Prints the largest error of the profiles, the
+largest speed of the second run and the drug that is left at the outlet, and saves build/blood_vessel.png.
 """
 import argparse
 import pathlib
@@ -19,7 +21,7 @@ import pathlib
 import numpy as np
 
 import lattiflow as lf
-from lattiflow import bio, rheology, runner
+from lattiflow import bio, chemistry, rheology, runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -53,8 +55,11 @@ for name, law in laws.items():
 length, bump = 8 * D, 0.5 * args.narrowing * D
 sim = lf.Simulation((length, D), ref_length=D, cells=n, ref_velocity=3 * mean / (1 - args.narrowing),
                     viscosity=nu, periodic=(False, False), device=args.device)
+sim.add_scalar(0.1 * nu, name="drug")
+sim.set_reaction("drug", chemistry.decay(2.0))
 beat = bio.pulse(mean, period)
-sim.set_boundary("x-", "velocity", velocity=lambda x, y, t: (6 * beat(t) * y * (D - y) / D**2, 0 * y))
+sim.set_boundary("x-", "velocity", velocity=lambda x, y, t: (6 * beat(t) * y * (D - y) / D**2, 0 * y),
+                 scalar=1.0)
 sim.set_boundary("x+", "pressure_extrapolated")
 sim.set_boundary("y-", "wall")
 sim.set_boundary("y+", "wall")
@@ -71,6 +76,7 @@ run.add_callback(lambda run: largest.append((sim.time, float(np.hypot(*sim.veloc
 run.run()
 print(f"Womersley number {bio.womersley(D / 2, period, nu):.2f}, largest speed {max(v for _, v in largest):.3f} m/s "
       f"in the narrowed vessel (inlet: {3 * mean:.3f} m/s)")
+print(f"drug near the outlet: {sim['drug'][-n:-1].mean():.3f} of the inlet value")
 
 try:
     import matplotlib

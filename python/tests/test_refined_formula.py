@@ -1,5 +1,8 @@
 """Formulas (lattiflow.formula) on refined grids: the same as on a uniform grid."""
 import math
+import os
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -186,18 +189,23 @@ def test_blocks_that_stay_change_nothing(device):
 
 
 def test_new_blocks_keep_uniform_fields(device):
-    """The ODE of the drag goes on through a change of the grid."""
-    r = lf.RefinedSolver((64, 64), tau=0.8, device=device)
-    r.build(refine=BOX)
-    r.set_uniform(1.0, (0.02, -0.01))
-    r.set_body_force_field(lf.formula(lambda u, v: (-0.02 * u, -0.02 * v)))
-    r.run(20)
-    before = r.velocity()
-    assert rebuild(r, [((0, 0), (32, 32), 1)])["changed"]
-    for a in range(2):  # a new cell gets a mean of cells there
-        assert np.abs(r.velocity()[a] - before[a]).max() <= np.ptp(before[a])
-    r.run(20)
-    np.testing.assert_allclose(r.velocity()[0], 0.02 * math.exp(-0.8), rtol=1e-3)
+    """The ODE of the drag goes on through a change of the grid. The force of a new cell has no values of
+    the steps before: an error of dt^2 in each of its first two steps."""
+    errors = []
+    for steps in (20, 40):
+        a = 0.4 / steps
+        r = lf.RefinedSolver((64, 64), tau=0.8, device=device)
+        r.build(refine=BOX)
+        r.set_uniform(1.0, (0.02, -0.01))
+        r.set_body_force_field(lf.formula(lambda u, v: (-a * u, -a * v)))
+        r.run(steps)
+        before = r.velocity()
+        assert rebuild(r, [((0, 0), (32, 32), 1)])["changed"]
+        for k in range(2):  # a new cell gets a mean of cells there
+            assert np.abs(r.velocity()[k] - before[k]).max() <= np.ptp(before[k])
+        r.run(steps)
+        errors.append(np.abs(r.velocity()[0] / (0.02 * math.exp(-0.8)) - 1).max())
+    assert errors[1] < 1e-3 and math.log2(errors[0] / errors[1]) > 1.45  # single cells: see second_order()
 
 
 def test_two_levels_against_the_fine_grid(device):
@@ -563,6 +571,29 @@ def test_3d_one_viscosity_is_the_viscosity_of_tau(device, lattice):
         out.append((r.velocity(), r.scalar()))
     for a, b in zip(*out):
         np.testing.assert_allclose(b, a, rtol=0, atol=1e-13)
+
+
+UNSET = """
+import hashlib, warnings
+import numpy as np, lattiflow as lf
+warnings.simplefilter("ignore")
+sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=128, ref_velocity=0.1, viscosity=1e-3, periodic=(True, True),
+                    device="cpu", refine=[])
+sim.set_adaptive_refinement(vorticity=0.05, max_level=1, every=10 * sim.units.dt)
+sim.set_velocity(lambda x, y: (0.05 * np.where(y < 0.5, np.tanh((y - 0.3125) / 0.04), np.tanh((0.6875 - y) / 0.04)),
+                               0.005 * np.sin(2 * np.pi * x)))
+sim.set_viscosity(lambda shear_rate: 1e-3 / (1 + shear_rate))
+sim.run(steps=30)
+print(sim.num_cells, hashlib.md5(np.asarray(sim.velocity()).tobytes()).hexdigest())
+"""
+
+
+def test_no_memory_is_read_before_it_is_written():
+    """A viscosity and blocks that follow the flow: glibc fills new memory with a byte, the result must not
+    depend on it. The records of the interface had a column without values after a change of the grid."""
+    out = [subprocess.run([sys.executable, "-c", UNSET], env={**os.environ, "MALLOC_PERTURB_": fill}, check=True,
+                          capture_output=True, text=True).stdout for fill in ("128", "255")]
+    assert out[0] and out[0] == out[1]
 
 
 def test_formulas_with_adaptive_refinement(device):

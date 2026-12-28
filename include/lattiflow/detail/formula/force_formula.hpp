@@ -8,8 +8,8 @@
 //   u = (sum_i c_i f_i + F / 2) / rho,   C = sum_i h_i + Q / 2
 // a run is second order in time when F and Q are those of n + 1:
 //   position and time alone:  F, Q = formula at n + 1;
-//   velocity or scalars:      F = 2 G_n - G_(n-1), G_n the formula with the values of the step before
-//                             (the first step from a new state: G_n).
+//   velocity or scalars:      F = G_n + G_(n-1) - G_(n-2), G_n the formula with the values of the step
+//                             before (the first step from a new state: G_n; why: formula_fill.hpp).
 #pragma once
 
 #include <Kokkos_Core.hpp>

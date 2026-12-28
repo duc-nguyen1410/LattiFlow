@@ -133,8 +133,8 @@ def test_3d_on_level_one_the_two_frames_and_the_zone_at_rest():
     rest, zero, moving = (moving_sphere(boxes, motion, u) for motion, u in (
         ({}, U), (dict(velocity=(0.0, 0.0, 0.0)), U), (dict(velocity=(-U, 0.0, 0.0)), 0.0)))
     assert moving[0].body_level(moving[1]) == 1 and rest[2][0] > 1e-3
-    # measured 1.3e-3 and 4e-4; with an edge as wide as a cell of level 0 the first is 1.0e-2
-    np.testing.assert_allclose(zero[2][0], rest[2][0], rtol=0.005)
+    # measured 1.5e-2 (the edge of the moving shape is a cell wide) and 4e-4
+    np.testing.assert_allclose(zero[2][0], rest[2][0], rtol=0.02)
     np.testing.assert_allclose(moving[2][0], zero[2][0], rtol=0.005)
 
 

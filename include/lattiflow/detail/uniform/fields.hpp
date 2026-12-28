@@ -284,12 +284,13 @@ void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int
 // value c_out used by the buoyancy force. With a source term (src.on[s]) the
 // populations get C + Q/2, as after a collision whose value was C. alpha: the Brinkman
 // field of the stored flow, or an empty view; its velocity is that of cell_moments
-// divided by 1 - alpha/2 (adjoint_solver.hpp fix_velocity).
+// divided by 1 - alpha/2 (adjoint_solver.hpp fix_velocity). ref: scalar_feq().
 template <class S, class SS, class Exec, class FView, class COut, class CView, class FlagView,
           class TableView, class ForcingT, class Src, class AView>
 void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView& f,
                  const FlagView& flags, const TableView& table, const ForcingT& forcing, double nu,
-                 const CView& cvals, double uniform, const Src& src, int s, const AView& alpha) {
+                 const CView& cvals, double uniform, const Src& src, int s, const AView& alpha,
+                 double ref) {
   using Layout = typename FView::array_layout;
   using Real = typename FView::non_const_value_type;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
@@ -309,7 +310,7 @@ void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView
           c += 0.5 * double(src.source(s, x, y, z, Real(jx), Real(jy), Real(jz), Real(c)));
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i) {
-          const Real v = Real(scalar_feq<SS, double>(i, c, jx, jy, jz));
+          const Real v = Real(scalar_feq<SS, double>(i, c, jx, jy, jz, ref));
           h(x, y, z, i) = v;
           h2(x, y, z, i) = v;
         }

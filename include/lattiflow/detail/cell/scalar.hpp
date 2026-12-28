@@ -35,11 +35,16 @@
 
 namespace lattiflow::detail {
 
-// Equilibrium of scalar population i for value c and mass flux (jx, jy, jz).
+// Equilibrium of scalar population i for value c and mass flux (jx, jy, jz). The flux carries
+// c - ref: the density changes a little in time, so div(rho u) is not zero, and a large constant
+// part of c (300 K) would turn these changes into values that do not belong to the scalar.
+// ref: the reference value of add_scalar(); every shift of c and ref together gives the same run.
 template <class SS, class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real scalar_feq(int i, Real c, Real jx, Real jy, Real jz) {
+KOKKOS_FORCEINLINE_FUNCTION Real scalar_feq(int i, Real c, Real jx, Real jy, Real jz,
+                                            Real ref = Real(0)) {
   const Real cj = Real(SS::cx(i)) * jx + Real(SS::cy(i)) * jy + Real(SS::cz(i)) * jz;
-  return Real(SS::w(i)) * c * (Real(1) + Real(1.0 / SS::cs2) * cj);
+  return Real(SS::w(i)) * c * (Real(1) + Real(1.0 / SS::cs2) * cj) -
+         Real(SS::w(i) / SS::cs2) * cj * ref;
 }
 
 // Incoming scalar population i at a fluid cell whose upstream neighbour is
@@ -129,6 +134,7 @@ struct ScalarSetBase {
   FView h_out[kMaxScalars];
   CView c_out[kMaxScalars];  // C per cell for the buoyancy force, or empty
   Real omega[kMaxScalars] = {};
+  Real ref[kMaxScalars] = {};  // reference value (scalar_feq())
 
   // C of scalar s at cell (x, y, z) at the start of this step, from the input
   // populations. Without a source the collision conserves C, so this is the value
@@ -166,7 +172,7 @@ struct ScalarSetBase {
     // collision
     LATTIFLOW_UNROLL
     for (int i = 0; i < SS::Q; ++i)
-      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz));
+      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz, ref[s]));
   }
 };
 
@@ -241,7 +247,7 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
     const Real half = Real(1) - Real(0.5) * om;
     LATTIFLOW_UNROLL
     for (int i = 0; i < SS::Q; ++i)
-      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz)) +
+      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz, this->ref[s])) +
                              half * scalar_feq<SS>(i, Q, jx, jy, jz);
   }
 

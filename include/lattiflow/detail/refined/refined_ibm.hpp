@@ -846,12 +846,12 @@ class RefinedIbm {
       size[a] = std::min(n[a], int(std::ceil(b.s.c[a] + b.radius)) + 4 - lo[a]);
     }
     const PorousBox box{lo[0], lo[1], lo[2], size[0], size[1], size[2], n[0], n[1], n[2], D};
-    if (int(b.buf.extent(0)) < box.cells()) b.buf = BufView("lattiflow::porous_moments", box.cells(), 8);
+    if (int(b.buf.extent(0)) < box.cells()) b.buf = BufView("lattiflow::porous_moments", box.cells(), 11);
     const Kokkos::RangePolicy<Exec> cells(0, box.cells());
     double lin[4] = {0, 0, 0, 0};
     Kokkos::parallel_reduce(
         "lattiflow::refined_porous_moments", cells,
-        BlockPorousMoments<D, Loc, FView, CView, ScalarsT, Src, BufView, CovView>{
+        BlockPorousMoments<S, Loc, FView, CView, ScalarsT, Src, BufView, CovView>{
             4, l.mom, l.field[0], l.field[1], l.field[2], sc, double(fl[0]), double(fl[1]),
             double(fl[2]), src, loc, b.buf, b.cov, d, box},
         lin);

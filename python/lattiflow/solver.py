@@ -1042,7 +1042,8 @@ class Solver:
         ``porosity=``, or of :meth:`add_porous`): the drag that the medium
         took from the fluid in the last step, the sum over its cells of
         ``rho eps (nu / K + F_eps |u| / sqrt(K)) u`` (Darcy and Forchheimer
-        part) with the velocity ``u`` that :meth:`velocity` returns. Not
+        part) with the velocity ``u`` that :meth:`velocity` returns, and the
+        pressure on the solid part, 1 - eps. Not
         available with a phase field or with shape links. Returns ``(force,
         torque)``: force has ``dim`` components; torque is a number in 2D, a
         3-vector in 3D."""
@@ -1089,6 +1090,9 @@ class Solver:
         the flow feels the force ``-gravity * expansion * (C - reference)``:
         expansion > 0 for temperature (warm fluid rises), < 0 for salinity.
         0 (default) keeps the scalar passive.
+        Give ``reference`` for a passive scalar too when it has a large
+        constant part (300 K, 35 g/kg): the scheme then carries the difference
+        to it, and small changes of the density do not act on the constant.
 
         scheme: ``"lattice"`` (default), ``"fv"``, ``"weno5"`` or a
         :class:`lattiflow.FiniteVolume`. All but ``"lattice"`` store one
@@ -1157,15 +1161,14 @@ class Solver:
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)
-        if expansion != 0.0:
-            if self.dim == 3:
-                _experimental("Buoyant convection in 3D")
+        if expansion != 0.0 or reference != 0.0:
             self.set_buoyancy(i, expansion, reference)
         return i
 
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         """Change how scalar ``i`` acts on the flow (see :meth:`add_scalar`)."""
         self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        self._references = {**getattr(self, "_references", {}), int(i): float(reference)}  # for lf.check
         if self.dim == 3 and expansion != 0.0:
             _experimental("Buoyant convection in 3D")
 

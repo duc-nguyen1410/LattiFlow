@@ -31,6 +31,42 @@ def test_drag_is_second_order_in_time(device):
     assert math.log2(errors[0] / errors[1]) > 1.8 and math.log2(errors[1] / errors[2]) > 1.9
 
 
+@pytest.mark.parametrize("dim,refined", [(2, False), (3, False), (2, True)])
+def test_a_drag_damps_noise(device, dim, refined):
+    """The momentum of a lattice can change its sign every step, and viscosity does not damp it: a drag
+    formula has to. With a force extrapolated from the last two steps this noise grew with three times
+    the rate of the drag, to NaN."""
+    shape, a, noise = (16,) * dim, 0.01, 1e-8
+    r = np.random.default_rng(1)
+    u = noise * r.standard_normal((dim, *shape))
+    if refined:
+        s = lf.RefinedSolver(shape, tau=0.6, device=device)
+        s.build(refine=[((0,) * dim, (8,) * dim, 1)])
+        cell = lambda *x: tuple(np.floor(v).astype(int) % 16 for v in np.broadcast_arrays(*x))
+        s.set_fields(1.0, lambda *x: tuple(u[k][cell(*x)] for k in range(dim)))
+    else:
+        s = lf.Solver(shape, tau=0.6, device=device)
+        s.set_fields(np.ones(shape), u)
+    drag = {2: lambda u, v: (-a * u, -a * v), 3: lambda u, v, w: (-a * u, -a * v, -a * w)}[dim]
+    s.set_body_force_field(lf.formula(drag))
+    s.run(1000)                                           # exp(-10) of the noise, before exp(+30)
+    assert np.abs(s.velocity()).max() < 1e-3 * noise
+
+
+def test_a_force_across_the_flow_and_a_quadratic_drag_stay_bounded(device):
+    shape, r = (16, 16), np.random.default_rng(2)
+    for force, bound in ((lambda u, v: (1e-3 * v, -1e-3 * u), 1.0),
+                         (lambda u, v: (-0.2 * (u * u + v * v)**0.5 * u, -0.2 * (u * u + v * v)**0.5 * v), 1.0)):
+        s = lf.Solver(shape, tau=0.6, device=device)
+        s.set_fields(np.ones(shape), 0.02 + 1e-4 * r.standard_normal((2, *shape)))
+        start = np.abs(s.velocity()).max()
+        s.set_body_force_field(lf.formula(force))
+        s.run(5000)
+        u = s.velocity()
+        assert np.abs(u).max() < 1.5 * bound * start
+        assert np.abs(u - u.mean(axis=(1, 2), keepdims=True)).max() < 1e-4
+
+
 def test_order_of_the_calls(device):
     out = []
     for first in (True, False):

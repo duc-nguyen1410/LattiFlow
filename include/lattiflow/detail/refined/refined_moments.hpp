@@ -163,6 +163,25 @@ struct BlockSources {
   }
 };
 
+// The given force and the buoyancy at the cell x - c_i of a cell in block b, without immersed bodies, for
+// the surface of a porous zone (flow_cell.hpp). C comes from the scalar's input populations, which the
+// time step does not write.
+template <class S, class SS, int B, class ScalarsT, class Src, class NbrView, class T>
+KOKKOS_FORCEINLINE_FUNCTION void block_given_force(const ScalarsT& sc, const Src& src, const NbrView& nbr,
+                                                   int x, int y, int z, int b, int i, T* F) {
+  using Shape = BlockShape<S::dim, B>;
+  for (int a = 0; a < 3; ++a) F[a] = T(sc.buoy.f0[a]);
+  for (int s = 0; s < sc.n_buoyant; ++s) {
+    if (sc.h_in[s].data() == nullptr) continue;  // finite volumes: in the force per cell
+    T c = 0;
+    for (int k = 0; k < SS::Q; ++k) c += T(read_at<S, B>(sc.h_in[s], nbr, x, y, z, b, i, k));
+    for (int a = 0; a < 3; ++a) F[a] += T(sc.buoy.b[s][a]) * c;
+  }
+  if constexpr (!std::is_same_v<Src, NoBlockSources>)
+    src.sponge.add_field(Shape::index(x, y, z) + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b, 0, F[0], F[1],
+                         F[2]);
+}
+
 // Store the pre-collision moments of the listed cells, flow and scalars:
 // pull from the post-collision values of the previous time (halo included),
 // i.e. exactly the state the stream-collide kernel just relaxed.
@@ -230,7 +249,9 @@ struct StoreMoments {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
               for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
             },
-            Real(1) / rate - Real(0.5), lev));
+            [&](int i, Real* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); },
+            Real(1) / rate - Real(0.5), Real(1) / omega - Real(0.5), lev),
+        flags(p, b));
   }
 
   // The record of fluid cell p with a sponge or scalar sources (see above).

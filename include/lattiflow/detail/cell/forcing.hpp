@@ -52,6 +52,16 @@ struct ForcingBase {
     }
   }
 
+  // The uniform force and the buoyancy without the immersed bodies (surface of a porous zone, flow_cell.hpp).
+  template <class T, class COf>
+  KOKKOS_FORCEINLINE_FUNCTION void given(int, int, int, T* F, const COf& c_of) const {
+    for (int a = 0; a < 3; ++a) F[a] = T(f[a]);
+    for (int s = 0; s < n; ++s) {
+      const T cs = T(c_of(s));
+      for (int a = 0; a < 3; ++a) F[a] += T(b[s][a]) * cs;
+    }
+  }
+
   // at() with the scalar values C_s from c_of(s) instead of the stored c[s]:
   // for reading the force of another cell inside the time-step kernel, which
   // writes c[s] in the same pass (HrrStreamCollide, time_step.hpp).
@@ -108,6 +118,12 @@ struct Forcing : ForcingBase<Real, CView> {
                                       const COf& c_of) const {
     ForcingBase<Real, CView>::at(x, y, z, fx, fy, fz, c_of);
     add_field(x, y, z, fx, fy, fz);
+  }
+
+  template <class T, class COf>
+  KOKKOS_FORCEINLINE_FUNCTION void given(int x, int y, int z, T* F, const COf& c_of) const {
+    ForcingBase<Real, CView>::given(x, y, z, F, c_of);
+    add_field(x, y, z, F[0], F[1], F[2]);
   }
 
   // Sponge rate at a cell (0: no sponge there) and its target velocity.

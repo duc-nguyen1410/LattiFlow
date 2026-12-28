@@ -97,13 +97,13 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Simulation`, feature on `sim.solver` | 3 min on 8 cores of a server | adjoint gradient against a finite difference; drag before and after |
 | Unsteady adjoint, scalar adjoint | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
 | **Exact coherent structures** | | | | |
-| Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Simulation`, feature on `sim.solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
-| The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Simulation`, feature on `sim.solver` | 20 s, 40 s | critical Rayleigh number |
-| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Simulation`, feature on `sim.solver` (`ecs_cylinder.py --refine`: a refined grid) | GPU | |
-| Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Simulation`, feature on `sim.solver` | GPU | period against a reference code |
+| Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Simulation` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
+| The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Simulation` | 20 s, 40 s | critical Rayleigh number |
+| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Simulation` (`ecs_cylinder.py --refine`: a refined grid) | GPU | |
+| Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Simulation` | GPU | period against a reference code |
 | Continuation in a parameter | none yet (script [docs/ecs/cylinder_branches.py](../docs/ecs/cylinder_branches.py)) | | | |
 | **Add-ons: ready formulas for one field** | | | | |
-| Blood: viscosity by Carreau and Casson, a heartbeat, a narrowed vessel | [blood_vessel.py](blood_vessel.py) | `Simulation`, SI | 56 s | steady profiles within 0.21 % of the exact ones |
+| Blood: viscosity by Carreau and Casson, a heartbeat, a narrowed vessel, a drug that breaks down | [blood_vessel.py](blood_vessel.py) | `Simulation`, SI | 56 s | steady profiles within 0.21 % of the exact ones |
 | Yield stress and power-law fluids | [yield_stress_channel.py](yield_stress_channel.py) | `Simulation`, dimensionless | 10 s | profiles of four laws within 0.29 % of the exact ones |
 | Properties of water, air and glycerine | [water_layer.py](water_layer.py) | `Simulation`, SI | 5 s | Nusselt number 3.09 in the volume, 3.02 at the walls |
 | Reaction a + b, stirred and at rest | [stirred_reaction.py](stirred_reaction.py) | `Simulation`, dimensionless | 13 s | a + product constant to 8e-13; 3.28 times as much product when stirred |
@@ -114,7 +114,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Smoke behind a building in a wind profile | [smoke_plume.py](smoke_plume.py) | `Simulation`, SI | 4 s | 99.9 % of the released smoke is in the box before it reaches the outlet |
 | Air between hot plates | [heated_channel.py](heated_channel.py) | `Simulation`, SI | 5 s | Nusselt number 7.576, exact 7.541 |
 | Pressure and a reaction in a packed bed | [packed_bed.py](packed_bed.py) | `Simulation`, SI | 10 s | slope of the pressure 369.0 Pa/m, exact 369.8 |
-| Mixing in a micro channel, walls with slip | [micro_mixer.py](micro_mixer.py) | `Simulation`, dimensionless | 33 s | largest error 0.0069 without friction at the walls |
+| Mixing in a micro channel, walls without friction and real walls | [micro_mixer.py](micro_mixer.py) | `Simulation`, SI units | 33 s | largest error 0.0069 without friction at the walls |
 
 Two C++ programs are built with the library: [run.cpp](run.cpp)
 (`lattiflow_run`, a speed test) and [cavity.cpp](cavity.cpp)

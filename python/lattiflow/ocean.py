@@ -1,8 +1,12 @@
-"""Inputs for the upper ocean: waves, wind, cooling at the surface and the density of seawater::
+"""Inputs for the upper ocean: waves, wind, cooling at the surface and the density of seawater.
+
+``surface`` is the z of the water surface, here the top of a box from 0 to 40 m.
+
+::
 
     from lattiflow import ocean
     sim.set_boundary("z+", "free_slip", stress=(ocean.wind_stress(10.0), 0.0))
-    sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0))
+    sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0, surface=40.0))
 """
 
 from __future__ import annotations
@@ -73,7 +77,7 @@ def seawater_density(temperature, salinity, depth=0.0):
 def seawater_expansion(temperature: float, salinity: float, depth: float = 0.0) -> tuple[float, float]:
     """``expansion=`` of the temperature (1/K) and of the salinity (kg/g, negative: salt makes water
     heavier) for :meth:`lattiflow.Simulation.add_scalar`: the slopes of :func:`seawater_density` around
-    this state, divided by the density there."""
+    this state, divided by the density there. Arguments as there, ``depth`` in m."""
     c, t, s = _S_EOS, temperature - 10.0, salinity - 35.0
     rho = seawater_density(temperature, salinity, depth)
     return (float((c["a0"] * (1.0 + c["l1"] * t + c["m1"] * depth) + c["nu"] * s) / rho),

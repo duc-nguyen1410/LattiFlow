@@ -1,8 +1,12 @@
-"""Slow flow in the Earth: a viscosity that depends on the temperature, gravity towards a centre::
+"""Slow flow in the Earth: a viscosity that depends on the temperature, gravity towards a centre.
+
+The scalar gets its name first: the viscosity reads it as ``T``.
+
+::
 
     from lattiflow import geo
-    sim.set_viscosity(geo.viscosity(nu, contrast=100.0, cold=0.0, hot=1.0))
     sim.add_scalar(kappa, name="T", buoyancy=geo.radial_buoyancy(1.0, centre=(0.5, 0.5)))
+    sim.set_viscosity(geo.viscosity(nu, contrast=100.0, cold=0.0, hot=1.0))
 """
 
 from __future__ import annotations

@@ -1,4 +1,8 @@
-"""Beds of grains as porous media: permeability from the size of the grains, reactions in the bed::
+"""Beds of grains as porous media: permeability from the size of the grains, reactions in the bed.
+
+For the calls of :class:`lattiflow.Simulation` with inputs in SI units.
+
+::
 
     from lattiflow import porous
     sim.add_geometry(shape, **porous.ergun(porosity=0.4, diameter=1e-3))
@@ -32,7 +36,7 @@ def ergun(porosity: float, diameter: float) -> dict:
 def kozeny_carman(porosity: float, diameter: float) -> dict:
     """As :func:`ergun` for slow flow alone (Reynolds number of a grain below about 1), by the equation of
     Kozeny and Carman: ``permeability`` = porosity³ d² / (180 (1 - porosity)²), without the quadratic
-    drag."""
+    drag. ``diameter`` d of the grains in m."""
     e, K = _bed(porosity, diameter, 180.0)
     return {"porosity": e, "permeability": K, "forchheimer": 0.0}
 

@@ -32,6 +32,7 @@ struct BlockScalars {
   CView c[kMaxScalars];  // (cell, block): C per cell, for buoyancy
   int n_buoyant = 0;
   Real omega[kMaxScalars] = {};
+  Real ref[kMaxScalars] = {};  // reference value (scalar_feq())
   Buoyancy<Real> buoy;   // this level's force: buoy.f0 / b already times 2^-L
 };
 
@@ -153,7 +154,7 @@ struct BlockStreamCollide {
       const Real om = scalar_rate(model, s, sc.omega[s], nu_t), half = Real(1) - Real(0.5) * om;
       LATTIFLOW_UNROLL
       for (int i = 0; i < SS::Q; ++i)
-        sc.h_out[s](p, i, b) = k[s][i] - om * (k[s][i] - scalar_feq<SS>(i, c, jx, jy, jz)) +
+        sc.h_out[s](p, i, b) = k[s][i] - om * (k[s][i] - scalar_feq<SS>(i, c, jx, jy, jz, sc.ref[s])) +
                                half * scalar_feq<SS>(i, Q, jx, jy, jz);
     }
   }
@@ -196,7 +197,8 @@ struct BlockStreamCollide {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
         },
-        Real(1) / rate - Real(0.5), lev);
+        [&](int i, Real* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); },
+        Real(1) / rate - Real(0.5), Real(1) / omega - Real(0.5), lev);
     const int row = General ? links.at(p, b) : -1;
     const auto link_fns = make_link_fns(
         [&](int k) { return links.frac(row, k); },
@@ -232,7 +234,7 @@ struct BlockStreamCollide {
             const Real oms = scalar_rate(model, s, sc.omega[s], nu_t), half = Real(1) - Real(0.5) * oms;
             LATTIFLOW_UNROLL
             for (int i = 0; i < SS::Q; ++i)
-              sc.h_out[s](p, i, b) = k[i] - oms * (k[i] - scalar_feq<SS>(i, cv, jx, jy, jz)) +
+              sc.h_out[s](p, i, b) = k[i] - oms * (k[i] - scalar_feq<SS>(i, cv, jx, jy, jz, sc.ref[s])) +
                                      half * scalar_feq<SS>(i, Q, jx, jy, jz);
             continue;
           }
@@ -241,7 +243,7 @@ struct BlockStreamCollide {
         const Real om = scalar_rate(model, s, sc.omega[s], nu_t);
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i)
-          sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz) - k[i]);
+          sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz, sc.ref[s]) - k[i]);
       }
     }
   }

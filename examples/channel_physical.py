@@ -41,7 +41,7 @@ print(sim)
 print(f"Reynolds number {sim.units.reynolds:g}, cell size {sim.units.dx * 1e6:.4g} um, "
       f"time step {sim.units.dt * 1e6:.4g} us, relaxation time {sim.units.tau:.4g}")
 
-run(sim.solver, sim.units.steps(3.0))   # 3 seconds: three diffusion times h^2 / nu
+run(sim, sim.units.steps(3.0))   # 3 seconds: three diffusion times h^2 / nu
 
 x, y = sim.coordinates()              # cell centres (m)
 u = sim.velocity()[0, 0]              # x velocity across the gap (m/s)

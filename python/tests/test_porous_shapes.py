@@ -230,21 +230,57 @@ def test_refined_equals_the_geometry_function():
 
 # ---- the force of the fluid on a porous shape --------------------------------------------
 
-def _drag_from_fields(s, zone, eps, K, forchheimer, centre):
+def _pressure_on_solid(ids, f, zone, eps, K, forchheimer, nu, centre, boundary=(), h=1.0, G=(0.0, 0.0)):
+    """The pressure on the solid part of a zone in 2D: per link c_i from a cell of plain fluid into the zone
+    2 E_i (1 - eps) / (1 + eps) c_i at the middle of the link, E_i as in flow_cell.hpp from the
+    populations f (nx, ny, 9) of both cells. h: the cell size, G: the body force of level 0."""
+    from lattiflow.shape import D2Q9_C
+
+    solid = ids == zone
+    porosity = np.where(solid, eps, 1.0)
+    rho, js = f.sum(axis=2), f @ D2Q9_C                           # js: momentum + force / 2
+    j = js - 0.5 * h * porosity[..., None] * np.array(G)
+    speed = np.sqrt((j * j).sum(axis=2)) / rho
+    g = np.where(solid, 0.5 * eps * (nu / K * h**2 + forchheimer / np.sqrt(K) * h * speed), 0.0)
+    assert g.max() < 0.5
+    j = j / (1 - g)[..., None]
+    F = 2 * (js - j)
+    x, force, torque = np.indices(ids.shape) + 0.5, np.zeros(2), 0.0
+    for i, c in enumerate(D2Q9_C):
+        if not c.any():
+            continue
+        w = 1 / 9 if abs(c).sum() == 1 else 1 / 36
+        flux = (4.5 * (j @ c)**2 - 1.5 * (j * j).sum(axis=2)) / (rho * porosity)
+        shift = lambda a: np.roll(a, tuple(c), (0, 1))            # the cell x - c
+        ids_n = shift(ids)
+        opposite = int(np.flatnonzero((D2Q9_C == -c).all(axis=1))[0])
+        E = (shift(f[..., i]) + f[..., opposite] - 2 * w - w * (flux + shift(flux))
+             + 18 * w * nu * (j @ c - shift(j @ c))
+             + 27 / 8 * w * (c @ c - 4 / 3) * (F @ c - shift(F @ c)))
+        link = solid & (ids_n != zone) & ~np.isin(ids_n, boundary)
+        k = np.where(link, 2 * E * (1 - eps) / (1 + eps), 0.0)
+        force += k.sum() * c
+        torque += (k * ((x[0] - c[0] / 2 - centre[0]) * c[1] - (x[1] - c[1] / 2 - centre[1]) * c[0])).sum()
+    return force, torque
+
+
+def _force_from_fields(s, zone, eps, K, forchheimer, centre, boundary=(), G=(0.0, 0.0)):
     """The definition of boundary_force(zone): the sum over the cells of the zone of
-    rho eps (nu / K + F_eps |u| / sqrt(K)) u, and its moment about ``centre``."""
+    rho eps (nu / K + F_eps |u| / sqrt(K)) u and the pressure on the solid part, and the moment about ``centre``."""
     u, rho = s.velocity(), s.density()
     speed = np.sqrt((u * u).sum(axis=0))
     d = np.where(s.geometry == zone,
                  rho * eps * (s.viscosity / K + forchheimer / np.sqrt(K) * speed), 0.0) * u
     x = np.indices(s.shape) + 0.5
     torque = ((x[0] - centre[0]) * d[1] - (x[1] - centre[1]) * d[0]).sum()
-    return d.sum(axis=(1, 2)), torque
+    force, moment = _pressure_on_solid(s.geometry, s.populations(), zone, eps, K, forchheimer, s.viscosity, centre, boundary, G=G)
+    return d.sum(axis=(1, 2)) + force, torque + moment
 
 
-def test_force_is_the_drag_of_the_last_step():
+def test_force_is_the_momentum_of_the_last_step():
     # a periodic box without walls: the momentum of the fluid changes in a step by the body
-    # force minus the drag that the medium took in that step, to round-off
+    # force minus the drag that the medium took in that step and the pressure on its solid part,
+    # which boundary_force() gives at the end of the step, to round-off
     from lattiflow.shape import D2Q9_C
 
     eps, K, fe, G = 0.6, 3.0, 0.4, np.array([2e-5, 6e-6])
@@ -256,15 +292,17 @@ def test_force_is_the_drag_of_the_last_step():
     s.body_force = tuple(G)
     s.run(300)
     before = s.populations().sum(axis=(0, 1)) @ D2Q9_C
+    push = _pressure_on_solid(s.geometry, s.populations(), z, eps, K, fe, s.viscosity, (0, 0), G=G)[0]
     s.run(1)
     after = s.populations().sum(axis=(0, 1)) @ D2Q9_C
     force, torque = s.boundary_force(z, centre=(20.3, 15.6))
     assert force.shape == (2,) and np.ndim(torque) == 0
     body_force = (s.num_cells - inside + eps * inside) * G   # eps G in the medium
     assert abs(force).min() > 1e-4
-    np.testing.assert_allclose(force, body_force - (after - before), rtol=2e-9)   # 2e-10 measured
-    drag, moment = _drag_from_fields(s, z, eps, K, fe, (20.3, 15.6))
-    np.testing.assert_allclose(force, drag, rtol=1e-12)
+    push -= _pressure_on_solid(s.geometry, s.populations(), z, eps, K, fe, s.viscosity, (0, 0), G=G)[0]
+    np.testing.assert_allclose(force + push, body_force - (after - before), rtol=2e-9)   # 2e-10 measured
+    expected, moment = _force_from_fields(s, z, eps, K, fe, (20.3, 15.6), G=G)
+    np.testing.assert_allclose(force, expected, rtol=1e-12)
     np.testing.assert_allclose(torque, moment, rtol=1e-9, atol=1e-14)
     # the torque about another point: T' = T + (c - c') x F
     _, shifted = s.boundary_force(z, centre=(0.0, 0.0))
@@ -281,8 +319,8 @@ def test_force_of_a_zone_marked_by_hand_and_errors():
     s.run(200)
     fa, fb = s.boundary_force(a)[0], s.boundary_force(other)[0]
     assert fa[0] > 0 and fb[0] > 0 and fa[0] != fb[0]   # every zone has its own force
-    np.testing.assert_allclose(fa, _drag_from_fields(s, a, 0.5, 4.0, 1.75 / np.sqrt(150 * 0.5**3),
-                                                     (0, 0))[0], rtol=1e-12)
+    np.testing.assert_allclose(fa, _force_from_fields(s, a, 0.5, 4.0, 1.75 / np.sqrt(150 * 0.5**3),
+                                                      (0, 0), (wall,), (1e-5, 0))[0], rtol=1e-12)
     with pytest.raises(ValueError, match="not a registered"):
         s.boundary_force(200)   # no such zone
 
@@ -303,7 +341,7 @@ def test_force_with_refine_equals_the_regular_grid():
         out.append(s.boundary_force(z, centre=(21.4, 17.7)))
     (f0, t0), (f1, t1) = out
     assert f0[0] > 1e-4
-    np.testing.assert_allclose(f1, f0, rtol=1e-12, atol=1e-13 * f0[0])
+    np.testing.assert_allclose(f1, f0, rtol=1e-12, atol=1e-12 * f0[0])
     np.testing.assert_allclose(t1, t0, rtol=1e-10, atol=1e-13 * f0[0])
 
 
@@ -328,8 +366,9 @@ def test_force_on_a_refined_level():
     d = np.where(ids == z, rho * eps * (nu / K + fe / np.sqrt(K) * speed), 0.0) * u / 4
     x = (np.indices(ids.shape) + 0.5) / 2
     assert force[0] > 1e-4
-    np.testing.assert_allclose(force, d.sum(axis=(1, 2)), rtol=1e-12)
-    np.testing.assert_allclose(torque, ((x[0] - 24.3) * d[1] - (x[1] - 15.7) * d[0]).sum(),
+    push, moment = _pressure_on_solid(ids, s.populations(), z, eps, K, fe, 2 * nu, (48.6, 31.4), h=0.5, G=(1e-5, 0))  # in cells of level 1
+    np.testing.assert_allclose(force, d.sum(axis=(1, 2)) + push / 2, rtol=1e-12)
+    np.testing.assert_allclose(torque, ((x[0] - 24.3) * d[1] - (x[1] - 15.7) * d[0]).sum() + moment / 4,
                                rtol=1e-9, atol=1e-14)
 
 

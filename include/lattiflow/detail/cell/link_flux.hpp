@@ -195,4 +195,14 @@ KOKKOS_INLINE_FUNCTION bool fv_near_boundary(const Id& id) {
   return false;
 }
 
+// Whether the cell or one of its neighbours belongs to a porous zone (porous_surface()).
+template <class S, class Id>
+KOKKOS_INLINE_FUNCTION bool near_porous(const Id& id) {
+  for (int z = (S::dim == 3 ? -1 : 0); z <= (S::dim == 3 ? 1 : 0); ++z)
+    for (int y = -1; y <= 1; ++y)
+      for (int x = -1; x <= 1; ++x)
+        if (id({x, y, z}) >= kFirstPorousId) return true;
+  return false;
+}
+
 }  // namespace lattiflow::detail

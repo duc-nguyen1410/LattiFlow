@@ -67,6 +67,7 @@ else:
         def draw(i):
             image.set_data(frames[i][1].T)
             ax.set_title(f"smoke at t = {frames[i][0]:.0f} s")
+        pathlib.Path(args.gif).parent.mkdir(parents=True, exist_ok=True)
         FuncAnimation(fig, draw, len(frames)).save(args.gif, PillowWriter(fps=12), dpi=70)
         print("saved", args.gif)
         draw(len(frames) - 1)

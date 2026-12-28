@@ -18,13 +18,14 @@
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/cell/boundary_table.hpp"
+#include "lattiflow/detail/cell/flow_cell.hpp"
 #include "lattiflow/detail/refined/refined_blocks.hpp"
 #include "lattiflow/detail/refined/refined_output.hpp"
 
 namespace lattiflow::detail {
 
 template <class S, class SS, class Real, class FView, class FlagView, class TableView,
-          class ScalarsT, class IbT, class Src, class CoordView, int B>
+          class ScalarsT, class IbT, class Src, class CoordView, class NbrView, int B>
 struct BlockPorousDrag {
   using value_type = double[];
   using size_type = int;
@@ -41,6 +42,7 @@ struct BlockPorousDrag {
   CoordView coords;  // (block, a): block coordinates at this level
   CellId id;         // the zone
   double centre[3];  // level-0 units
+  NbrView nbr;       // the blocks beside each block; a halo from another level is one step older
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < 6; ++k) v[k] = 0;
@@ -65,10 +67,23 @@ struct BlockPorousDrag {
     const double r[3] = {(coords(b, 0) * B + x + 0.5) * lv - centre[0],
                          (coords(b, 1) * B + y + 0.5) * lv - centre[1],
                          (S::dim == 3 ? (coords(b, 2) * B + z + 0.5) * lv : 0.0) - centre[2]};
-    for (int a = 0; a < 3; ++a) acc[a] += d[a];
-    acc[3] += r[1] * d[2] - r[2] * d[1];
-    acc[4] += r[2] * d[0] - r[0] * d[2];
-    acc[5] += r[0] * d[1] - r[1] * d[0];
+    const auto sum = [&](const double(&at)[3], const double(&w)[3]) {
+      for (int a = 0; a < 3; ++a) acc[a] += w[a];
+      acc[3] += at[1] * w[2] - at[2] * w[1];
+      acc[4] += at[2] * w[0] - at[0] * w[2];
+      acc[5] += at[0] * w[1] - at[1] * w[0];
+    };
+    sum(r, d);
+    porous_surface_force<S>(
+        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
+        [&](int j) { return double(g(p, j, b)); }, id,
+        [&](int i, int j) { return double(read_at<S, B>(g, nbr, x, y, z, b, i, j)); },
+        [&](int i, double* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); }, 3 * nu, lv,
+        [&](int i, double k) {
+          const double c[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
+          sum({r[0] - 0.5 * lv * c[0], r[1] - 0.5 * lv * c[1], r[2] - 0.5 * lv * c[2]},
+              {k * c[0], k * c[1], k * c[2]});
+        });
   }
 };
 

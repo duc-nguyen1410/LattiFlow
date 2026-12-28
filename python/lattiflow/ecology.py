@@ -28,7 +28,8 @@ def predator_prey(growth: float, capacity: float, attack: float, half_saturation
 
     ``growth``, ``attack`` and ``mortality`` in 1/s. Both live together at
     ``N = mortality half_saturation / (conversion attack - mortality)`` if this is below K; the numbers go
-    up and down for ever if it is also below ``(K - half_saturation) / 2``."""
+    up and down for ever if it is also below ``(K - half_saturation) / 2``. ``prey`` and ``predator``: the
+    names of the two scalars. Returns a formula for each of them."""
     r, K, a = _number("growth", growth), _number("capacity", capacity, True), _number("attack", attack)
     h, e, m = _number("half_saturation", half_saturation, True), _number("conversion", conversion), _number(
         "mortality", mortality)

@@ -42,6 +42,7 @@ void KokkosSolver<S, Exec, Real>::stream_collide_set(const Force& F, const Model
     set.h_in[s] = scalars_[s].h;
     set.h_out[s] = scalars_[s].h_next;
     set.omega[s] = scalars_[s].omega;
+    set.ref[s] = Real(scalars_[s].reference);
     // only buoyant scalars and scalars with a source term need C stored
     if (s < F.n || set.src.on[s]) set.c_out[s] = scalars_[s].c;
   }

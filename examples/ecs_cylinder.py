@@ -8,7 +8,7 @@ lambda = 0.127049 +- 0.740684 i (D/U time units).
 
 The flow is set up with lattiflow.Simulation: lengths in D, velocities in the
 inflow speed U and times in D / U, so the viscosity is 1 / Re. lattiflow.ecs
-works on the solver of the simulation, sim.solver, and counts in time steps.
+takes the simulation and counts in time steps.
 
     python examples/ecs_cylinder.py                 # 20 cells across the diameter
     python examples/ecs_cylinder.py --diameter 16 --velocity 0.05
@@ -83,7 +83,7 @@ runner.Runner(sim, stop_time=args.warmup).run()               # prints the progr
 t_warmup = time.time() - t
 log.info(f"warm-up {args.warmup:g} D/U: {t_warmup:.1f} s, {sim.num_cells} cells")
 
-fmap = ecs.FlowMap(sim.solver)
+fmap = ecs.FlowMap(sim)
 log.info(f"Krylov vectors on {fmap.xp.__name__}")
 steps = sim.units.steps(args.period)
 steps += 1 - steps % 2                       # odd: excludes period-2 solutions

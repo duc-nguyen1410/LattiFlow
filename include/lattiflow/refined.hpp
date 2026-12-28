@@ -425,7 +425,7 @@ class RefinedSolver {
   // of that id, as Solver::boundary_force, summed over every level (each link
   // on the level of its fluid cell) from the populations at the end of the last level-0 step. Not correct on slip
   // walls, as for Solver. The id of a porous zone (add_porous()): the drag that
-  // the medium takes from the fluid at the end of the last level-0 step, as
+  // the medium takes from the fluid and the pressure on its solid part at the end of the last level-0 step, as
   // Solver::boundary_force, summed over the cells of the zone on every level
   // with their volume. Any other id: std::invalid_argument.
   virtual std::array<double, 6> boundary_force(CellId id,

@@ -1,4 +1,8 @@
-"""Air near the ground: the wind profile of an inlet and sources of smoke::
+"""Air near the ground: the wind profile of an inlet and sources of smoke.
+
+For the calls of :class:`lattiflow.Simulation` with inputs in SI units.
+
+::
 
     from lattiflow import atmosphere
     sim.set_boundary("x-", "velocity", velocity=atmosphere.log_wind(5.0, height=10.0, roughness=0.03, dim=2))
@@ -26,7 +30,8 @@ def log_wind(speed: float, height: float, roughness: float, dim: int = 3, ground
     """Mean wind near the ground without heating, ``speed ln(1 + z / z0) / ln(1 + height / z0)`` along x, for
     ``velocity=`` of an inlet (:meth:`lattiflow.Simulation.set_boundary`): ``speed`` (m/s) at the
     ``height`` (m), z0 the ``roughness`` length of the ground (m). The last axis points up, ``ground`` is
-    its value at the ground. The 1 makes the wind zero at the ground."""
+    its value at the ground. The 1 makes the wind zero at the ground. ``dim``: 2 or 3, that of the
+    simulation."""
     U, z0 = _number("speed", speed), _number("roughness", roughness, True)
     scale = U / float(_np.log1p(_number("height", height, True) / z0))
     return _inlet(lambda z: scale * _np.log1p(_np.maximum(z, 0.0) / z0), dim, _number("ground", ground))
@@ -34,7 +39,7 @@ def log_wind(speed: float, height: float, roughness: float, dim: int = 3, ground
 
 def power_wind(speed: float, height: float, exponent: float, dim: int = 3, ground: float = 0.0):
     """Mean wind ``speed (z / height)^exponent`` along x, as :func:`log_wind`. An ``exponent`` of 1/7 is the
-    usual value over open flat land; it grows with the roughness."""
+    usual value over open flat land; it grows with the roughness. ``dim`` and ``ground`` as there."""
     U, h, p = _number("speed", speed), _number("height", height, True), _number("exponent", exponent, True)
     return _inlet(lambda z: U * (_np.maximum(z, 0.0) / h) ** p, dim, _number("ground", ground))
 

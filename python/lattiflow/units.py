@@ -1456,7 +1456,8 @@ class Simulation:
     def update_porous(self, id: int, porosity: float, permeability: float,
                       forchheimer: float | None = None) -> None:
         """Change a porous medium of :meth:`add_porous` or a porous shape of
-        :meth:`add_geometry`, with the arguments of :meth:`add_porous`."""
+        :meth:`add_geometry`, with the arguments of :meth:`add_porous`. ``id`` is what that call returned;
+        ``porosity``, ``permeability`` (m²) and ``forchheimer`` are the new values."""
         self.solver.update_porous(id, porosity, permeability / self.units.dx**2, forchheimer)
 
     def _face_stress(self, face, stress):
@@ -2327,6 +2328,10 @@ class Simulation:
             ``expansion`` in 1 over the scalar's unit (1/K for temperature,
             positive: warm fluid rises; negative for salinity), ``reference``
             in the scalar's unit. 0 (default) keeps the scalar passive.
+            Give ``reference`` for every scalar with a large constant part
+            (300 K, 35 g/kg), passive or not: the scheme then carries the
+            difference to it, and small changes of the density do not act on
+            the constant. The values you set and read stay the full ones.
         buoyancy : sequence of float or function, optional
             The other way to give the buoyancy, without :meth:`set_gravity`:
             the vector in front of this scalar in the momentum equation. The
@@ -3144,7 +3149,8 @@ class Simulation:
         body stands for a cylinder of any length. Torque: :meth:`torque`.
 
         A porous shape (the id of ``add_geometry(..., porosity=)``): the drag
-        of the fluid on the solid matrix, summed over the shape. For a shape
+        of the fluid on the solid matrix and the pressure on it, summed over
+        the shape. For a shape
         that accelerates this holds the reaction to the inertia of the fluid
         in the pores, which the matrix carries along; the inertia of the
         matrix itself is not a force of the fluid. So the mass of a porous
@@ -3278,7 +3284,9 @@ class Simulation:
             Also average the products of all components, for
             :meth:`reynolds_stress`. Not on adaptive grids.
 
-        Results: :meth:`time_average`, :meth:`reynolds_stress`. Calling again
+        Notes
+        -----
+        The results: :meth:`time_average`, :meth:`reynolds_stress`. Calling again
         with the same arguments goes on; other arguments start anew."""
         fields = (fields,) if isinstance(fields, str) else tuple(fields)
         names = list(dict.fromkeys(self._average_name(f) for f in fields))
@@ -3302,7 +3310,8 @@ class Simulation:
     def time_average(self, name: str = "velocity", level: int | None = None) -> _np.ndarray:
         """Time average of a field of :meth:`start_averaging`, in the unit and
         shape of :meth:`velocity`, :meth:`pressure`, :meth:`density` or
-        :meth:`scalar`."""
+        :meth:`scalar`. ``name``: one of the fields given there. ``level``, on a refined grid: the uniform
+        grid of that level (default: the finest)."""
         mean = self._on_grid("time_average", level, self._average_name(name))
         if name == "velocity":
             return self.units.to_physical(mean, "velocity")
@@ -3314,7 +3323,8 @@ class Simulation:
     def reynolds_stress(self, level: int | None = None) -> _np.ndarray:
         """Averages of the products of the velocity fluctuations,
         ``<u_i' u_j'>`` (m²/s²), shape ``(dim, dim, *shape)``. Needs
-        :meth:`start_averaging` of the velocity with ``products=True``."""
+        :meth:`start_averaging` of the velocity with ``products=True``. ``level``, on a refined grid: the
+        uniform grid of that level (default: the finest)."""
         return self._on_grid("reynolds_stress", level) * self.units.factor("velocity")**2
 
     # ---- quantities from the fields -------------------------------------------------
@@ -3325,7 +3335,8 @@ class Simulation:
 
     def dissipation(self, level: int | None = None) -> _np.ndarray:
         """Viscous dissipation ``2 nu S_ij S_ij`` per unit mass (m²/s³) in each
-        cell, with the viscosity of the constructor."""
+        cell, with the viscosity of the constructor or of :meth:`set_viscosity`. ``level``, on a refined grid: the uniform grid of that
+        level (default: the finest)."""
         u = self.units
         return self._on_grid("dissipation", level) * u.dx**2 / u.dt**3
 

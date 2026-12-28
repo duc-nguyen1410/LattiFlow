@@ -88,7 +88,7 @@ log.info(f"{sim}\n  D={args.diameter} U={U} Re={args.re}, {steps_per_unit:g} ste
 
 if args.state:  # Floquet multipliers of an orbit found earlier
     prev = json.loads((Path(args.state) / "results.json").read_text())
-    fmap = ecs.FlowMap(sim.solver)
+    fmap = ecs.FlowMap(sim)
     x, period = np.load(Path(args.state) / "state.npy"), prev["period_steps"]
     log.info(f"orbit from {args.state}: T = {period:.6f} steps")
     st = ecs.stability(fmap, x, period, n=args.arnoldi, tol=1e-6, nconv=4, nmodes=8)
@@ -124,7 +124,7 @@ log.info(f"time stepping {time.time() - t:.0f} s; probe v amplitude {np.ptp(sign
          f"(spread {np.ptp(np.diff(crossings)):.2f} steps)")
 
 # ---- 2. Newton for the orbit and its period -----------------------------------
-fmap = ecs.FlowMap(sim.solver)
+fmap = ecs.FlowMap(sim)
 x = fmap.state()
 tol = args.tol * np.linalg.norm(x)
 t = time.time()

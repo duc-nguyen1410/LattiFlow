@@ -5,6 +5,7 @@
 //
 //   F = sum_cells rho eps (nu / K + F_eps |u| / sqrt(K)) u,   T = sum_cells r x (...),
 //
+// and the pressure on its solid part at the surface (porous_surface_force(), flow_cell.hpp),
 // with rho and u of cell_moments() (fields.hpp): the velocity of the last collision,
 // rho u = j + F_total / 2, read back from the stored populations. The sum is the
 // momentum that the medium took from the fluid in the last time step. The body force
@@ -15,6 +16,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/cell/boundary_table.hpp"
+#include "lattiflow/detail/cell/flow_cell.hpp"
 #include "lattiflow/detail/uniform/fields.hpp"
 #include "lattiflow/detail/cell/grid.hpp"
 
@@ -53,10 +55,37 @@ struct PorousDrag {
     const double d[3] = {k * u[0], k * u[1], k * u[2]};
     const double r[3] = {x + 0.5 - centre[0], y + 0.5 - centre[1],
                          (S::dim == 3 ? z + 0.5 : 0.0) - centre[2]};
-    for (int a = 0; a < 3; ++a) acc[a] += d[a];
-    acc[3] += r[1] * d[2] - r[2] * d[1];
-    acc[4] += r[2] * d[0] - r[0] * d[2];
-    acc[5] += r[0] * d[1] - r[1] * d[0];
+    const auto sum = [&](const double(&at)[3], const double(&w)[3]) {
+      for (int a = 0; a < 3; ++a) acc[a] += w[a];
+      acc[3] += at[1] * w[2] - at[2] * w[1];
+      acc[4] += at[2] * w[0] - at[0] * w[2];
+      acc[5] += at[0] * w[1] - at[1] * w[0];
+    };
+    sum(r, d);
+    const Upstream<S> up(x, y, z, nx, ny, nz);
+    const auto pop = [&](int i, int j) {
+      int xs, ys, zs;
+      up(i, xs, ys, zs);
+      return double(f(xs, ys, zs, j));
+    };
+    porous_surface_force<S>(
+        table,
+        [&](int i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          return flags(xs, ys, zs);
+        },
+        [&](int j) { return double(f(x, y, z, j)); }, id, pop,
+        [&](int i, double* F) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          forcing.given(xs, ys, zs, F, [&](int s) { return double(forcing.c[s](xs, ys, zs)); });
+        },
+        3 * nu, 1.0, [&](int i, double k) {
+          const double c[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
+          sum({r[0] - 0.5 * c[0], r[1] - 0.5 * c[1], r[2] - 0.5 * c[2]},
+              {k * c[0], k * c[1], k * c[2]});
+        });
   }
 };
 

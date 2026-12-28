@@ -151,7 +151,8 @@ class WindowTooLong(RuntimeError):
 
 
 class FlowMap:
-    """State vector and flow map of a :class:`lattiflow.Solver`.
+    """State vector and flow map of a :class:`lattiflow.Simulation` or a
+    :class:`lattiflow.Solver`.
 
     The state covers the flow and every scalar of the solver, at the active
     cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
@@ -172,9 +173,11 @@ class FlowMap:
 
     def __new__(cls, solver, *args, **kwargs):
         from . import RefinedSolver  # noqa: PLC0415
+        solver = getattr(solver, "solver", solver)  # of a Simulation
         return super().__new__(_RefinedFlowMap if isinstance(solver, RefinedSolver) else cls)
 
     def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
+        solver = getattr(solver, "solver", solver)  # of a Simulation
         self._start(solver, gpu_arrays)
         geometry = self._geometry = solver.geometry
         if geometry.ndim == 3:
@@ -416,6 +419,7 @@ class _RefinedFlowMap(FlowMap):
     """FlowMap of a :class:`lattiflow.RefinedSolver` (see "Refined grids" above)."""
 
     def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
+        solver = getattr(solver, "solver", solver)  # of a Simulation
         self._start(solver, gpu_arrays)
         if getattr(solver, "_weno_scalars", None):
             raise NotImplementedError(

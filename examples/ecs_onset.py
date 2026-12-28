@@ -28,8 +28,8 @@ equations are
     dT/dt + u.grad T = lap T
     T = 1 on the bottom plate, T = 0 on the top plate, u = 0 on both
 
-lattiflow.ecs works on the solver of the simulation, sim.solver: the time of
-the flow map and the growth rates are per time step there, and sim.units.dt
+lattiflow.ecs takes the simulation and counts in time steps: the time of the
+flow map and the growth rates are per time step, and sim.units.dt
 is the time step in the units above. It needs SciPy.
 
 The default (32 x 16 cells) takes about 3 s on 8 CPU threads.
@@ -71,7 +71,7 @@ for ra in (1500, 1900):
     sim = box(ra)
     steps = sim.units.steps(args.time)     # flow-map time in time steps ...
     steps -= 1 - steps % 2                 # ... an odd number
-    fmap = ecs.FlowMap(sim.solver)         # state = populations of the active cells
+    fmap = ecs.FlowMap(sim)         # state = populations of the active cells
     x0 = fmap.state()
     eq = ecs.newton(fmap, x0, steps, tol=1e-11 * np.linalg.norm(x0), krylov_dim=40)
     st = ecs.stability(fmap, eq.x, steps, n=40, tol=1e-8, nconv=2, nmodes=1)

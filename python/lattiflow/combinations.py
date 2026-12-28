@@ -174,7 +174,8 @@ def _applies(where, solver) -> bool:
 
 
 def error(a: str, b: str, where: str = "", reason: str = "", way: str = "") -> NotTogether:
-    """The error for the pair, in the words of the table."""
+    """The error for the pair, in the words of the table. ``a``, ``b``: names of features (:data:`FEATURES`);
+    ``where``, ``reason``, ``way``: the other columns of the table, for a pair that is not in it."""
     on = {"regular": " on a regular grid", "refined": " on a refined grid", "2D": " in 2D"}.get(where, "")
     text = f"{FEATURES[a][0]} cannot be combined with {FEATURES[b][0]}{on}: {reason}"
     return NotTogether(text + (f". Way out: {way}." if way else "."))
@@ -191,7 +192,7 @@ LAYER = {"sponge", "drag", "drag_per_axis", "rotation", "planes"}
 
 def adding(solver, *keys, instead=()) -> None:
     """Called by a method before it switches on ``keys``, in place of ``instead``: raises if one does not
-    work with what is in use."""
+    work with what is in use. ``solver``: the one whose features in use count."""
     if not keys:
         return
     now = in_use(solver) - set(instead)
@@ -214,12 +215,13 @@ _KIND_KEYS = {"pressure": "pressure", "outlet": "pressure", "outflow": "outflow"
 
 
 def boundary_keys(kind, profile=False) -> list:
-    """The features of a boundary."""
+    """The features of a boundary. ``kind`` and ``profile`` as given to ``add_boundary``."""
     return [k for k in (_KIND_KEYS.get(str(kind).lower()), "profile" if profile else None) if k]
 
 
 def shape_key(method, velocity, angular_velocity, spring, porosity) -> str | None:
-    """The feature of a shape of ``add_geometry`` (None: a staircase wall, which works with everything)."""
+    """The feature of a shape of ``add_geometry`` (None: a staircase wall, which works with everything).
+    ``method``, ``velocity``, ``angular_velocity``, ``spring`` and ``porosity`` as given to that call."""
     rests = spring is None and not any(v is not None and _np.any(v) for v in (velocity, angular_velocity))
     if porosity is not None:
         return "porous" if velocity is None and angular_velocity is None and spring is None else "moving_porous"

@@ -53,6 +53,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
     for (int s = 0; s < fill.nsc; ++s) {
       fill.hdst[s] = l.sc[s].h;
       fill.omega_s[s] = Real(1.0 / tau_s(s, L));
+      fill.ref_s[s] = Real(scalars_[s].reference);
       fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
       fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
     }

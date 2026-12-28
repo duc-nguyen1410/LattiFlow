@@ -61,8 +61,8 @@ def formula(function) -> _Formula:
     (s), and in a force also the velocity ``u``, ``v``, ``w`` (m/s) and the scalars by their names
     (``c0`` to ``c3`` without a name). The function is called once to record its operations, so its
     constants are those of that call. What it can use: see :meth:`lattiflow.Simulation.set_reaction`.
-    :meth:`~lattiflow.Simulation.set_reaction` and :meth:`~lattiflow.Simulation.set_viscosity` need no
-    marker."""
+    :meth:`~lattiflow.Simulation.set_reaction`, :meth:`~lattiflow.Simulation.set_viscosity` and the
+    ``buoyancy`` of :meth:`~lattiflow.Simulation.add_scalar` need no marker."""
     if not callable(function) or isinstance(function, _Law):
         raise TypeError(f"formula() marks a function, got {type(function).__name__}")
     return _Formula(function)

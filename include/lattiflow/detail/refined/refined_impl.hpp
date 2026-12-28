@@ -847,10 +847,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
       const auto ib = ibm_.field(L);
       BlockPorousDrag<S, SS, Real, FView, FlagView, TableView, ScalarsT, std::decay_t<decltype(ib)>,
-                      SrcT, WhereView, B>
+                      SrcT, WhereView, std::decay_t<decltype(l.nbr)>, B>
           fn{6, l.cur, FView(), l.flags, table_, sc, sc.buoy.f0[0], sc.buoy.f0[1], sc.buoy.f0[2],
              state_viscosity(L), std::ldexp(1.0, -L), ib, sources(L, true), coords, id,
-             {centre[0], centre[1], centre[2]}};
+             {centre[0], centre[1], centre[2]}, l.nbr};
       std::array<double, 6> sum{};
       Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
           sum.data(), 6);
@@ -925,6 +925,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     with_reactions(s, [&] {
       for (int L = 0; L < num_levels(); ++L) fill_scalar(L, s, CView(), value);
     });
+    if (time_step_ == 0) init_moments();  // the records of the flow hold half of the buoyancy
     if (scalars_[s].fv)
       set_fv_values(s);
     else
@@ -975,6 +976,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fill_scalar(L, s, dv, 0.0);
     }
     });
+    if (time_step_ == 0) init_moments();  // the records of the flow hold half of the buoyancy
     if (scalars_[s].fv)
       set_fv_values(s);
     else
@@ -1463,6 +1465,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         for (int a = 0; a < D; ++a) {
           write_view(w, (any_fv() ? l.given : l.force).f[a], false);
           write_view(w, l.prev.f[a], false);
+          write_view(w, l.prev2.f[a], false);
         }
     if (any_fv()) {
       w.value(fv_force_b_);
@@ -1532,6 +1535,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         for (int a = 0; a < D; ++a) {
           read_view(r, given_force(l).f[a], "body force", false);
           read_view(r, l.prev.f[a], "body force", false);
+          read_view(r, l.prev2.f[a], "body force", false);
         }
     force_known_ = shear_known_ = true;
     if (any_fv()) {
@@ -1684,15 +1688,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
   FieldData derived(const std::string& quantity, int M, const FieldRef& field,
                     const PostOptions& o) const override {
     if (quantity == "dissipation" || quantity == "wall_shear_stress") no_two_fluids(quantity);
-    return level_post(M, "derived").derived(quantity, field, o);
+    const LevelPost<Exec> p = level_post(M, "derived");
+    return p.field_data(p.derived_post(quantity, field, o));
   }
   std::vector<double> reduce(const std::string& op, int M, const FieldRef& field,
                              const ReduceOptions& o) const override {
-    return level_post(M, "reduce").reduce(op, field, o);
+    return level_post(M, "reduce").reduce_field(op, field, o);
   }
   Nusselt nusselt(int M, int s, int axis, double delta, double height) const override {
     check_nusselt(info(s, "nusselt").prandtl);
-    return level_post(M, "nusselt").nusselt(s, axis, delta, height);
+    return level_post(M, "nusselt").nusselt_of(s, axis, delta, height);
   }
   std::array<double, 3> gravity() const override { return gravity_; }
   std::array<double, 2> buoyancy(int s) const override {
@@ -1809,9 +1814,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     // force alone: set now, contained in `force`, and that of the last step.
     ForceField given, force_given, given_state;
     // With a formula (refined_formula.hpp) the given force is that of the formula and the buoyancy
-    // fields too. base: set_body_force_field alone; prev: the values of the last step without it, when
-    // they read the flow.
-    ForceField base, prev;
+    // fields too. base: set_body_force_field alone; prev, prev2: the values of the last step and of the
+    // one before without it, when they read the flow.
+    ForceField base, prev, prev2;
     mutable WhereView where;  // coords on the device, made by places()
     // set_viscosity: the relaxation rate of each cell in the last collision, and its shear rate per step of
     // the level (empty: the formula does not read it).
@@ -2131,7 +2136,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (!before) l.base = f;
       for (int a = 0; a < D; ++a) {
         f.f[a] = now ? CView("lattiflow::refined_force_formula", Shape::cells, l.nblocks) : l.base.f[a];
-        l.prev.f[a] = flow ? CView("lattiflow::refined_force_prev", Shape::cells, l.nblocks) : CView();
+        for (auto* v : {&l.prev, &l.prev2})
+          v->f[a] = flow ? CView("lattiflow::refined_force_prev", Shape::cells, l.nblocks) : CView();
       }
       if (!now) l.base = {};
     }
@@ -2191,7 +2197,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     k.ib = ib;
     k.nu = state_viscosity(L);
     const auto& out = given_force(l);
-    for (int a = 0; a < D; ++a) k.base[a] = l.base.f[a], k.force[a] = out.f[a], k.prev[a] = l.prev.f[a];
+    for (int a = 0; a < D; ++a) k.base[a] = l.base.f[a], k.force[a] = out.f[a], k.prev[a] = l.prev.f[a], k.prev2[a] = l.prev2.f[a];
     visit_cells("lattiflow::refined_force_formula", l, every, k);
   }
   // ---- viscosity per cell (formula/viscosity.hpp) --------------------------------------------------
@@ -2342,6 +2348,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       t.h_out[s] = l.sc[s].h_old;
       t.c[s] = l.sc[s].c;
       t.omega[s] = Real(1.0 / tau_s(s, L));
+      t.ref[s] = Real(scalars_[s].reference);
     }
     return t;
   }
@@ -3072,9 +3079,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
           const int b = idx / Shape::interior;
           int x, y, z;
           Shape::coords(idx - b * Shape::interior, x, y, z);
-          const bool near = fv_near_boundary<S>([&](const int(&o)[3]) {
+          const auto id = [&](const int(&o)[3]) {
             return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b);
-          });
+          };
+          const bool near = fv_near_boundary<S>(id) || near_porous<S>(id);
           inner(Shape::index(x, y, z), b) = near ? CellId(1) : flags(Shape::index(x, y, z), b);
           return near;
         });
@@ -3963,10 +3971,19 @@ class RefinedKokkosSolver final : public RefinedSolver {
         Kokkos::deep_copy(c, Real(uniform));
       return;
     }
-    const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
-    const SrcT src = sources(L), out = sources(L, true);
+    ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
+    const SrcT src = sources(L);
+    SrcT out = sources(L, true);
+    if (time_step_ == 0) {  // as with_start_forcing() of the uniform grid
+      if (sc.buoy.n > 0) {
+        sc.buoy = {}, sc.n_buoyant = 0;
+        for (int a = 0; a < 3; ++a) sc.buoy.f0[a] = Real(std::ldexp(force_[a], -L));
+      }
+      if (any_fv())  // the force per cell without the buoyancy of finite-volume scalars
+        for (int a = 0; a < 3; ++a) out.sponge.ff[a] = {l.given_state.f[a]};
+    }
     const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
-    const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L);
+    const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L), ref = scalars_[s].reference;
     const auto ib = ibm_.field(L);
     Kokkos::parallel_for(
         "lattiflow::refined_fill_scalar", Policy(0, Shape::cells * l.nblocks),
@@ -3984,8 +4001,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
           for (int i = 0; i < SS::Q; ++i) {
             const double cu = SS::cx(i) * ru[0] + SS::cy(i) * ru[1] + SS::cz(i) * ru[2];
             const double after = cv + half, before = cv - half;
-            h(p, i, b) = Real(SS::w(i) * (after + after * cu / SS::cs2));
-            h2(p, i, b) = Real(SS::w(i) * (before + before * cu / SS::cs2));  // before the collision (init_scalar_moments())
+            h(p, i, b) = Real(SS::w(i) * (after + (after - ref) * cu / SS::cs2));
+            h2(p, i, b) = Real(SS::w(i) * (before + (before - ref) * cu / SS::cs2));  // before the collision (init_scalar_moments())
           }
         });
     Kokkos::fence();

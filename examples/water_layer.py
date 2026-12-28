@@ -7,11 +7,11 @@ A flat layer of the height 1 cm at 300 K is warmer at its lower plate. The scrip
 diffusivity, density and thermal expansion from the temperature, and chooses the temperature difference
 for the Rayleigh number that you give. All inputs of the simulation are in SI units:
 
-    du/dt + u.grad u = -grad p / rho + nu lap u + g beta T e_y
+    du/dt + u.grad u = -grad p / rho + nu lap u + g beta (T - T0) e_y
     dT/dt + u.grad T = kappa lap T
 
-T is the difference to 300 K. (With the full 300 K as scalar the errors of the scheme would grow with the
-300 and hide the difference of 1 K.)
+T is the temperature in K, about 300, and T0 = 300 K the reference value of add_scalar(): the scheme carries
+T - T0, so that the small changes of the density do not act on the 300 K.
 
 --time is the length of the run in H / U with U = sqrt(g beta dT H). Prints the Nusselt number in the
 fluid and at the plates, which agree in a steady state, and the heat flux in W/m^2, and saves
@@ -47,10 +47,10 @@ print(f"{args.fluid} at {T0:g} K: nu = {nu:.3e} m2/s, kappa = {kappa:.3e} m2/s, 
 sim = lf.Simulation((2 * H, H), ref_length=H, cells=args.cells, ref_velocity=U, viscosity=nu,
                     density=fluid.density, periodic=(True, False), device=args.device)
 sim.set_gravity((0.0, -g))
-sim.add_scalar(kappa, name="T", expansion=beta)
-sim.set_boundary("y-", "wall", scalar=dT / 2)
-sim.set_boundary("y+", "wall", scalar=-dT / 2)
-sim.set_scalar(lambda x, y: dT * (0.5 - y / H + 0.05 * np.cos(np.pi * x / H) * np.sin(np.pi * y / H)), "T")
+sim.add_scalar(kappa, name="T", expansion=beta, reference=T0)
+sim.set_boundary("y-", "wall", scalar=T0 + dT / 2)
+sim.set_boundary("y+", "wall", scalar=T0 - dT / 2)
+sim.set_scalar(lambda x, y: T0 + dT * (0.5 - y / H + 0.05 * np.cos(np.pi * x / H) * np.sin(np.pi * y / H)), "T")
 runner.Runner(sim, stop_time=args.time * H / U).run()
 Nu = sim.nusselt("T")
 print(f"Nu = {Nu['volume']:.4f} (volume average), {Nu['wall']:.4f} (at the walls); "
@@ -69,7 +69,7 @@ else:
     k, x = max(1, args.cells // 12), (np.arange(u.shape[0]) + 0.5) * 100 * H / args.cells
     ax.quiver(x[::k], x[:u.shape[1]:k], u[::k, ::k].T, v[::k, ::k].T)
     ax.set(xlabel="x (cm)", ylabel="y (cm)", title=f"{args.fluid}, Ra = {args.rayleigh:g}")
-    fig.colorbar(image, ax=ax, label=f"T - {T0:g} K")
+    fig.colorbar(image, ax=ax, label="T (K)")
     pathlib.Path("build").mkdir(exist_ok=True)
     fig.savefig("build/water_layer.png", dpi=110)
     print("saved build/water_layer.png")

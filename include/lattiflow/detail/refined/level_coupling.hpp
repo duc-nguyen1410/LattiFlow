@@ -304,6 +304,7 @@ struct HaloFill {
   int nsc = 0;                   // scalars
   FView hdst[kMaxScalars];      // scalar populations of this level, current time
   Real omega_s[kMaxScalars] = {}, scale_sc[kMaxScalars] = {}, scale_sf[kMaxScalars] = {};
+  Real ref_s[kMaxScalars] = {};  // reference values (scalar_feq())
   Model model = {};
   Real tau_l = 1, tau_lc = 1, tau_lf = 1;  // molecular tau of this, the coarser, the finer level
   Real lam_c = 0, lam_f = 0;  // Lambda of the coarser, the finer level (this level: model.lambda)
@@ -428,21 +429,21 @@ struct HaloFill {
     }
     const Real ux = (m[1] + Real(0.5) * f[0]) / rho, uy = (m[2] + Real(0.5) * f[1]) / rho;
     Real uz = 0;
-    // scalars: J = C rho u + J_neq, J_neq scales like the stress (scalar tau)
+    // scalars: J = (C - C_ref) rho u + J_neq, J_neq scales like the stress (scalar tau)
     const Real ru[3] = {m[1] + Real(0.5) * f[0], m[2] + Real(0.5) * f[1],
                         S::dim == 3 ? m[3] + Real(0.5) * f[2] : Real(0)};
     for (int s = 0; s < nsc; ++s) {
-      const Real c = m[K + s * KS];
+      const Real c = m[K + s * KS], ref = ref_s[s];
       Real ks = Real(1) / scale_sc[s], ct = c;
       if constexpr (kIsEddy<Model>) {
         Real om = Real(2) * scale_sc[s] * omega_s[s];
-        ct += add_eddy(s, nu, Real(2), m[K + s * KS + 1 + n / 2] - c * ru[n / 2], Real(n % 2 ? 1 : -1),
+        ct += add_eddy(s, nu, Real(2), m[K + s * KS + 1 + n / 2] - (c - ref) * ru[n / 2], Real(n % 2 ? 1 : -1),
                        om, ks);
         m[K + s * KS] = ct;
       }
       for (int a = 0; a < S::dim; ++a) {
         Real& J = m[K + s * KS + 1 + a];
-        J = ct * ru[a] + ks * (J - c * ru[a]);
+        J = (ct - ref) * ru[a] + ks * (J - (c - ref) * ru[a]);
       }
     }
     // force part: k u f / 2 + u (f - fc) / 2, symmetric
@@ -482,8 +483,8 @@ struct HaloFill {
 
   // Post-collision scalar populations of this level from moments m taken on
   // a source level (force fs there), the scalar analogue of rebuild():
-  //   h*_i = w_i [ C + C c_i . (rho u) / c_s^2 ]
-  //        + (1 - omega_t) scale w_i c_i . (J - C rho u) / c_s^2
+  //   h*_i = w_i [ C + (C - C_ref) c_i . (rho u) / c_s^2 ]
+  //        + (1 - omega_t) scale w_i c_i . (J - (C - C_ref) rho u) / c_s^2
   // nu, r: as add_eddy(). The populations along the normal of the edge are the ones that are read.
   KOKKOS_FORCEINLINE_FUNCTION void rebuild_scalars(const Real* m, const Real* fs,
                                                    const Real* scale, int dst_cell,
@@ -493,9 +494,10 @@ struct HaloFill {
                         S::dim == 3 ? m[3] + Real(0.5) * fs[2] : Real(0)};
     for (int s = 0; s < nsc; ++s) {
       if (hdst[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
+      const Real ref = ref_s[s];
       Real c = m[K + s * KS];
       Real jn[3] = {0, 0, 0};
-      for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - c * ru[a];
+      for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - (c - ref) * ru[a];
       Real om = omega_s[s], sc = scale[s];
       if constexpr (kIsEddy<Model>) {
         const int n = model.width, at[3] = {dst_cell % n, (dst_cell / n) % n, dst_cell / (n * n)};
@@ -518,7 +520,7 @@ struct HaloFill {
             const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
             const Real cjn = cx * jn[0] + cy * jn[1] + cz * jn[2];
             hdst[s](dst_cell, i, dst_block) =
-                Real(SS::w(i)) * (ce + ce * inv_cs2 * cru + kn * inv_cs2 * cjn);
+                Real(SS::w(i)) * (ce + (ce - ref) * inv_cs2 * cru + kn * inv_cs2 * cjn);
           }
           continue;
         }
@@ -528,7 +530,7 @@ struct HaloFill {
         const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
         const Real cjn = cx * jn[0] + cy * jn[1] + cz * jn[2];
         hdst[s](dst_cell, i, dst_block) =
-            Real(SS::w(i)) * (c + c * inv_cs2 * cru + kn * inv_cs2 * cjn);
+            Real(SS::w(i)) * (c + (c - ref) * inv_cs2 * cru + kn * inv_cs2 * cjn);
       }
     }
   }

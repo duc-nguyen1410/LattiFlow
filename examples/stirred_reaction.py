@@ -2,7 +2,7 @@
 
     python examples/stirred_reaction.py [--device gpu|cpu] [--cells 128] [--time 3] [--rate 20]
 
-The left half of a periodic box holds a, the right half b. They react with the rate k a b. In water at
+The middle half of a periodic box (0.25 < x < 0.75) holds a, the rest b. They react with the rate k a b. In water at
 rest they meet only by diffusion; vortices stretch the border between them and make much more product:
 
     da/dt + u.grad a = D lap a - k a b,   db/dt + u.grad b = D lap b - k a b,

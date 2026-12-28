@@ -39,6 +39,8 @@ where that level owns the cell and the finest cell otherwise (where
 
 ## Derived fields and reductions (refined_post.hpp)
 
+The quantities themselves are written once for both solvers, in `output/grid_post.hpp`.
+
 `derived()`, `reduce()` and `nusselt()` work on the uniform grid of one level
 with the kernels of the regular solver ([derivatives.md](derivatives.md),
 [reductions.md](reductions.md)), so a grid without refinement gives the numbers

@@ -80,7 +80,7 @@ Newton, from the state after the warm-up:
 
 ```{literalinclude} ../../examples/ecs_cylinder.py
 :language: python
-:start-at: fmap = ecs.FlowMap(sim.solver)
+:start-at: fmap = ecs.FlowMap(sim)
 :end-before: t_newton = time.time() - t
 ```
 

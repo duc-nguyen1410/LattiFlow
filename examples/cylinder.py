@@ -106,7 +106,7 @@ else:
     w = viz.vorticity(u, sim.units.dx)
     viz.plot_vorticity(u, sim.units.dx, ax=ax, x=x, y=y, limit=np.nanpercentile(np.abs(w), 99))
     ax.set_title(f"LattiFlow: vorticity behind a cylinder, Re = {args.re:g} "
-                 f"({sim.solver.lattice}, {sim.device}, {sim.precision})")
+                 f"({sim.device}, {sim.precision})")
     ax.set_xlabel("x / D"), ax.set_ylabel("y / D")
     fig.savefig("cylinder.png", dpi=110)
     print("saved cylinder.png")

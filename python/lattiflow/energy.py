@@ -1,4 +1,8 @@
-"""Heating and cooling: heat fluxes and heat sources in watts, and the Nusselt number along a channel::
+"""Heating and cooling: heat fluxes and heat sources in watts, and the Nusselt number along a channel.
+
+For the calls of :class:`lattiflow.Simulation` with inputs in SI units.
+
+::
 
     from lattiflow import energy, materials
     water = materials.water(300.0)
@@ -29,13 +33,13 @@ def _capacity(fluid):
 def wall_flux(heat_flux: float, fluid) -> float:
     """Heat flux of a wall in W/m² as ``scalar=`` with ``scalar_bc="flux"`` of
     :meth:`lattiflow.Simulation.set_boundary` (K m/s). Positive heats the fluid. ``fluid``: of
-    :mod:`lattiflow.materials`."""
+    :mod:`lattiflow.materials`. ``heat_flux`` in W/m²."""
     return _number("heat_flux", heat_flux) / _capacity(fluid)
 
 
 def heating(power: float, fluid) -> float:
     """Heat released in the fluid in W/m³ as ``rate=`` of :meth:`lattiflow.Simulation.set_scalar_source`
-    (K/s)."""
+    (K/s). ``power`` in W/m³; ``fluid``: of :mod:`lattiflow.materials`."""
     return _number("power", power) / _capacity(fluid)
 
 

@@ -40,7 +40,8 @@ def arrhenius(factor: float, activation_energy: float, reactants, temperature: s
     reactants : str or sequence of str
         Names of the scalars whose product is taken; a name given twice counts twice.
     temperature : str
-        Name of the scalar that is the temperature, in kelvin.
+        Name of the scalar that is the temperature, in kelvin. Give this scalar a ``reference`` near its
+        mean, ``add_scalar(..., name="T", reference=300.0)``.
     """
     A, Ta = _number("factor", factor), _number("activation_energy", activation_energy) / GAS_CONSTANT
     reactants = [reactants] if isinstance(reactants, str) else list(reactants)

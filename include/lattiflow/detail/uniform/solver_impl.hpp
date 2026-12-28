@@ -57,6 +57,7 @@
 #include "lattiflow/detail/output/checkpoint.hpp"
 #include "lattiflow/detail/cell/collision.hpp"
 #include "lattiflow/detail/output/derivatives.hpp"
+#include "lattiflow/detail/output/grid_post.hpp"
 #include "lattiflow/detail/cell/equilibrium.hpp"
 #include "lattiflow/detail/uniform/fields.hpp"
 #include "lattiflow/detail/uniform/formula_fill.hpp"
@@ -89,7 +90,10 @@ namespace lattiflow::detail {
 // ---------------------------------------------------------------------------
 
 template <class S, class Exec, class Real>
-class KokkosSolver final : public Solver {
+class KokkosSolver final
+    : public Solver,
+      public GridPost<KokkosSolver<S, Exec, Real>, Exec, typename Exec::array_layout> {
+  using Output = GridPost<KokkosSolver<S, Exec, Real>, Exec, typename Exec::array_layout>;
   static_assert(std::is_same_v<Real, double> || std::is_same_v<Real, float>);
 
  public:
@@ -634,10 +638,10 @@ class KokkosSolver final : public Solver {
       return;
     }
     with_reactions(s, [&] {
-      with_output_forcing([&](const auto& F) {
+      with_start_forcing([&](const auto& F) {
         fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
                                  state_viscosity_, ScalarView(), value, sources(), s,
-                                 adj_.state_alpha());
+                                 adj_.state_alpha(), sc.reference);
       });
     });
     Kokkos::fence();
@@ -659,9 +663,9 @@ class KokkosSolver final : public Solver {
       return;
     }
     with_reactions(s, [&] {
-      with_output_forcing([&](const auto& F) {
+      with_start_forcing([&](const auto& F) {
         fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                                 state_viscosity_, dv, 0.0, sources(), s, adj_.state_alpha());
+                                 state_viscosity_, dv, 0.0, sources(), s, adj_.state_alpha(), sc.reference);
       });
     });
     Kokkos::fence();
@@ -1138,7 +1142,7 @@ class KokkosSolver final : public Solver {
     }
     if (has_viscosity()) write_view(w, nu_shear_);
     if (has_force_formula())
-      for (int k = 0; k < S::dim; ++k) write_view(w, force_field_[k]), write_view(w, force_prev_[k]);
+      for (int k = 0; k < S::dim; ++k) write_view(w, force_field_[k]), write_view(w, force_prev_[k]), write_view(w, force_prev2_[k]);
     if (phase_on_) {
       save_buffers(w, ph_h_, ph_h_next_, bc);
       write_view(w, ph_phi_);
@@ -1205,7 +1209,8 @@ class KokkosSolver final : public Solver {
     if (has_viscosity()) read_view(r, nu_shear_, "shear rate");
     if (has_force_formula())
       for (int k = 0; k < S::dim; ++k)
-        read_view(r, force_field_[k], "body force"), read_view(r, force_prev_[k], "body force");
+        read_view(r, force_field_[k], "body force"), read_view(r, force_prev_[k], "body force"),
+            read_view(r, force_prev2_[k], "body force");
     shear_known_ = force_prev_known_ = true;
     fill_sources(double(time_step_));
     if (phase_on_) {
@@ -1410,15 +1415,7 @@ class KokkosSolver final : public Solver {
   // ---- post-processing (derivatives.hpp, reductions.hpp) ---------------------
   FieldData derived(const std::string& quantity, const FieldRef& fr,
                     const PostOptions& options) const override {
-    const Post p = derived_post(quantity, fr, options);
-    FieldData out;
-    out.values.resize(p.v.size());
-    Kokkos::deep_copy(Kokkos::View<double****, Kokkos::LayoutRight, Kokkos::HostSpace,
-                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
-                          out.values.data(), p.v.extent(0), cfg_.nx, cfg_.ny, cfg_.nz),
-                      p.v);
-    out.shape = full_shape(p);
-    return out;
+    return this->field_data(derived_post(quantity, fr, options));
   }
 
   DeviceArray device_derived(const std::string& quantity, const FieldRef& fr,
@@ -1443,67 +1440,7 @@ class KokkosSolver final : public Solver {
 
   std::vector<double> reduce(const std::string& op, const FieldRef& fr,
                              const ReduceOptions& opt) const override {
-    const Post p = resolve(fr, opt.dx, "input");
-    const PostView v = p.v;
-    const int nc = int(v.extent(0));
-    const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
-    const int axis = opt.axis < 0 ? S::dim - 1 : opt.axis;
-    if (axis >= S::dim) throw std::invalid_argument("lattiflow::reduce: axis out of range");
-    Region<FlagView, PostView> reg;
-    reg.flags = flags_;
-    if (!opt.mask.empty()) reg.mask = resolve(opt.mask, opt.dx, "mask").v;
-    for (int k = 0; k < 3; ++k) {
-      reg.lo[k] = std::max(opt.lo[k], 0);
-      reg.hi[k] = opt.hi[k] < 0 ? n[k] : std::min(opt.hi[k], n[k]);
-    }
-    const double dv = std::pow(opt.dx, S::dim);
-    const auto sum = [&](int c, Accum kind) { return region_sum<Exec>(v, c, reg, kind); };
-    std::vector<double> out;
-    if (op == "integrate" || op == "mean") {
-      const double count = op == "mean" ? sum(0, Accum::Count) : 0.0;
-      for (int c = 0; c < nc; ++c)
-        out.push_back(op == "mean" ? sum(c, Accum::Sum) / count : sum(c, Accum::Sum) * dv);
-    } else if (op == "volume") {
-      out.push_back(sum(0, Accum::Count) * dv);
-    } else if (op == "norm1") {
-      out.push_back(sum(-1, Accum::SumAbs) * dv);
-    } else if (op == "norm2") {
-      out.push_back(std::sqrt(sum(-1, Accum::SumSq) * dv));
-    } else if (op == "rms") {
-      out.push_back(std::sqrt(sum(-1, Accum::SumSq) / sum(0, Accum::Count)));
-    } else if (op == "norm_inf" || op == "max" || op == "min") {
-      double val;
-      long long at;
-      region_extremum<Exec>(v, (nc == 1 && op != "norm_inf") ? 0 : -1, reg, op == "min" ? -1 : 1,
-                            val, at);
-      out.push_back(val);
-      if (op != "norm_inf") {
-        const long long nyz = 1LL * cfg_.ny * cfg_.nz;
-        out.push_back(at < 0 ? -1.0 : double(at / nyz));
-        out.push_back(at < 0 ? -1.0 : double((at / cfg_.nz) % cfg_.ny));
-        out.push_back(at < 0 ? -1.0 : double(at % cfg_.nz));
-      }
-    } else if (op == "plane_average") {
-      PostView sums("lattiflow::plane_sums", nc, n[axis], 1, 1);
-      Kokkos::View<double*, DeviceT> counts("lattiflow::plane_counts", n[axis]);
-      plane_sums<Exec>(v, reg, axis, Kokkos::subview(sums, Kokkos::ALL, Kokkos::ALL, 0, 0), counts);
-      auto hs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), sums);
-      auto hc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), counts);
-      for (int c = 0; c < nc; ++c)
-        for (int q = 0; q < n[axis]; ++q)
-          out.push_back(hc(q) > 0 ? hs(c, q, 0, 0) / hc(q) : std::nan(""));
-    } else if (op == "surface_integral") {
-      if (opt.index < 0 || opt.index >= n[axis])
-        throw std::out_of_range("lattiflow::reduce: surface_integral index outside the grid");
-      reg.lo[axis] = std::max(reg.lo[axis], opt.index);
-      reg.hi[axis] = std::min(reg.hi[axis], opt.index + 1);
-      for (int c = 0; c < nc; ++c) out.push_back(sum(c, Accum::Sum) * dv / opt.dx);
-    } else {
-      throw std::invalid_argument("lattiflow::reduce: unknown operation '" + op +
-                                  "' (integrate, mean, volume, norm1, norm2, norm_inf, rms, "
-                                  "max, min, plane_average, surface_integral)");
-    }
-    return out;
+    return this->reduce_field(op, fr, opt);
   }
 
   Nusselt nusselt(int s, int axis, double delta, double height) const override {
@@ -1511,99 +1448,7 @@ class KokkosSolver final : public Solver {
     no_phase("nusselt");
     no_diffusivity_field(s, "nusselt");
     check_nusselt(sc.prandtl);
-    if (axis < 0) axis = S::dim - 1;
-    if (axis >= S::dim) throw std::invalid_argument("lattiflow::nusselt: axis out of range");
-    const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
-    const PostView T = resolve(FieldRef("scalar:" + std::to_string(s)), 1.0, "input").v;
-    // fluid planes lo .. hi along the axis, walls in the planes next to them
-    Kokkos::View<double*, DeviceT> counts("lattiflow::nu_counts", n[axis]);
-    PostView sums("lattiflow::nu_sums", 1, n[axis], 1, 1);
-    Region<FlagView, PostView> all;
-    all.flags = flags_;
-    for (int k = 0; k < 3; ++k) all.hi[k] = n[k];
-    plane_sums<Exec>(T, all, axis, Kokkos::subview(sums, Kokkos::ALL, Kokkos::ALL, 0, 0), counts);
-    auto hc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), counts);
-    int lo = -1, hi = -1;
-    for (int q = 0; q < n[axis]; ++q)
-      if (hc(q) > 0) {
-        if (lo < 0) lo = q;
-        hi = q;
-      }
-    if (lo < 0) throw std::runtime_error("lattiflow::nusselt: no fluid cells");
-    std::vector<char> value_wall;
-    for (int id = 0; id < kMaxBoundaryIds; ++id)
-      value_wall.push_back(table_host_(id).scalar_type[s] == kScValue);
-    require_value_walls(ids_host_, n, axis, lo, hi, value_wall);
-    // wall value and one-sided wall gradient (quadratic through the wall
-    // value at -1/2 and the fluid cells at 1/2, 3/2): dT/dn = (-8 Tw + 9 T0 - T1) / 3
-    const auto wall = [&](int plane, int dir, double& tw, double& grad) {
-      const FlagView flags = flags_;
-      const int nn[3] = {n[0], n[1], n[2]};
-      const int a = axis;
-      double st = 0, sg = 0, cnt = 0;
-      Kokkos::parallel_reduce(
-          "lattiflow::nusselt_wall",
-          Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {n[0], n[1], n[2]}),
-          KOKKOS_LAMBDA(int x, int y, int z, double& t_acc, double& g_acc, double& c_acc) {
-            const int p[3] = {x, y, z};
-            if (p[a] != plane || is_boundary(flags(x, y, z))) return;
-            int w[3] = {x, y, z}, f1[3] = {x, y, z};
-            w[a] = wrap_n(p[a] - dir, nn[a]);
-            f1[a] = wrap_n(p[a] + dir, nn[a]);
-            if (!is_boundary(flags(w[0], w[1], w[2]))) return;
-            const double Tw = T(0, w[0], w[1], w[2]), T0 = T(0, x, y, z);
-            const double g = is_boundary(flags(f1[0], f1[1], f1[2]))
-                                 ? 2.0 * (T0 - Tw)
-                                 : (-8.0 * Tw + 9.0 * T0 - T(0, f1[0], f1[1], f1[2])) / 3.0;
-            t_acc += Tw;
-            g_acc += dir * g;  // d/dx_axis
-            c_acc += 1.0;
-          },
-          st, sg, cnt);
-      tw = cnt > 0 ? st / cnt : std::nan("");
-      grad = cnt > 0 ? sg / cnt : std::nan("");
-    };
-    double tlo, glo, thi, ghi;
-    wall(lo, +1, tlo, glo);
-    wall(hi, -1, thi, ghi);
-    Nusselt r;
-    r.height = height > 0 ? height : double(hi - lo + 1);
-    r.delta = delta > 0 ? delta : tlo - thi;
-    const double H = r.height, dT = r.delta, kappa = sc.diffusivity, nu = viscosity();
-    r.wall_low = -glo * H / dT;
-    r.wall_high = -ghi * H / dT;
-    r.wall = 0.5 * (r.wall_low + r.wall_high);
-    // volume form: 1 + (<u_a T> - <u_a><T>) H / (kappa delta)
-    const PostView u = resolve(FieldRef("velocity"), 1.0, "input").v;
-    const PostView uT = buffer("q:nusselt_uT", 2);
-    Kokkos::parallel_for(
-        "lattiflow::nusselt_uT",
-        Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {n[0], n[1], n[2]}),
-        KOKKOS_LAMBDA(int x, int y, int z) {
-          uT(0, x, y, z) = u(axis, x, y, z) * T(0, x, y, z);
-          uT(1, x, y, z) = u(axis, x, y, z);
-        });
-    const double cnt = region_sum<Exec>(uT, 0, all, Accum::Count);
-    const double m_uT = region_sum<Exec>(uT, 0, all, Accum::Sum) / cnt;
-    const double m_u = region_sum<Exec>(uT, 1, all, Accum::Sum) / cnt;
-    const double m_T = region_sum<Exec>(T, 0, all, Accum::Sum) / cnt;
-    r.volume = 1.0 + (m_uT - m_u * m_T) * H / (kappa * dT);
-    // dissipation forms
-    const GridExt g = grid_ext(1.0);
-    const PostView g2 = buffer("q:nusselt_g2", 1);
-    gradient_quantity<Exec>(GradQuantity::GradSquared, u, flags_, g, nu, g2);
-    const double eps_u = nu * region_sum<Exec>(g2, 0, all, Accum::Sum) / cnt;
-    detail::gradient<Exec>(T, flags_, g, buffer("q:nusselt_gradT", S::dim));
-    const PostView gT = buffer("q:nusselt_gradT", S::dim);
-    const double eps_t = kappa * region_sum<Exec>(gT, -1, all, Accum::SumSq) / cnt;
-    r.dissipation_t = eps_t * H * H / (kappa * dT * dT);
-    const double gb = -gravity_[axis] * sc.expansion;
-    r.prandtl = nu / kappa;
-    r.rayleigh = gb * dT * H * H * H / (nu * kappa);
-    r.dissipation_u = gb != 0.0 && !has_viscosity() ? 1.0 + eps_u * std::pow(H, 4) * r.prandtl * r.prandtl /
-                                            (nu * nu * nu * r.rayleigh)
-                                : std::nan("");
-    return r;
+    return this->nusselt_of(s, axis, delta, height);
   }
 
   std::array<double, 3> gravity() const override { return {gravity_[0], gravity_[1], gravity_[2]}; }
@@ -1656,15 +1501,7 @@ class KokkosSolver final : public Solver {
   long long averaging_samples() const override { return avg_.samples; }
 
   FieldData time_covariance(const std::string& a, const std::string& b) const override {
-    const Post p = covariance(a, b);
-    FieldData out;
-    out.values.resize(p.v.size());
-    Kokkos::deep_copy(Kokkos::View<double****, Kokkos::LayoutRight, Kokkos::HostSpace,
-                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
-                          out.values.data(), p.v.extent(0), cfg_.nx, cfg_.ny, cfg_.nz),
-                      p.v);
-    out.shape = full_shape(p);
-    return out;
+    return this->field_data(covariance(a, b));
   }
 
   // ---- performance -------------------------------------------------------
@@ -1673,108 +1510,44 @@ class KokkosSolver final : public Solver {
 
   // Post-processing helpers: public because CUDA lambdas need a public enclosing function.
   // ---- post-processing (derivatives.hpp, reductions.hpp) ---------------------
-  // Fields (c, x, y, z) in double, C order; comp: the component shape
-  // ({} scalar, {dim} vector, {dim, dim} tensor, ...).
-  using PostView = Kokkos::View<double****, Kokkos::LayoutRight, DeviceT>;
+  // GridPost (output/grid_post.hpp) has the derived fields and reductions; here is what it asks for.
+  using typename Output::Post;
+  using typename Output::PostView;
+  using Output::buffer;
+  using Output::derived_post;
+  using Output::for_cells;
+  using Output::full_shape;
+  using Output::grid_ext;
+  using Output::make_post;
+  using Output::resolve;
+  using Output::scalar_index;
   using RealPost = Kokkos::View<Real****, Kokkos::LayoutRight, DeviceT>;
-  struct Post {
-    PostView v;
-    std::vector<std::int64_t> comp;
-  };
 
-  std::vector<std::int64_t> full_shape(const Post& p) const {
-    std::vector<std::int64_t> s = p.comp;
-    s.insert(s.end(), {cfg_.nx, cfg_.ny, cfg_.nz});
-    return s;
-  }
-
-  GridExt grid_ext(double dx) const {
-    if (!(dx > 0.0)) throw std::invalid_argument("lattiflow: dx must be > 0");
-    GridExt g;
-    g.n[0] = cfg_.nx;
-    g.n[1] = cfg_.ny;
-    g.n[2] = cfg_.nz;
-    g.dim = S::dim;
-    g.inv_dx = 1.0 / dx;
-    return g;
-  }
-
-  // Work buffer `key` with c components (reused between calls).
-  PostView buffer(const std::string& key, int c) const {
-    PostView& b = post_buf_[key];
-    if (!b.data() || int(b.extent(0)) != c)
-      b = PostView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::post_" + key), c,
-                   cfg_.nx, cfg_.ny, cfg_.nz);
-    return b;
-  }
-
-  static Post make_post(const PostView& v, std::vector<std::int64_t> comp) { return {v, std::move(comp)}; }
-
-  // A user array (DeviceArray) copied into work buffer `key`.
-  Post from_array(const DeviceArray& a, const std::string& key) const {
-    const int rank = int(a.shape.size());
-    const bool ok = (rank == 3 || rank == 4) && int(a.strides.size()) == rank &&
-                    a.shape[rank - 3] == cfg_.nx && a.shape[rank - 2] == cfg_.ny &&
-                    a.shape[rank - 1] == cfg_.nz && (a.bits == 32 || a.bits == 64);
-    if (!ok)
-      throw std::invalid_argument("lattiflow: a field array must be float32/float64 of shape (nx, ny, nz) "
-                                  "or (c, nx, ny, nz) = (c, " + std::to_string(cfg_.nx) + ", " +
-                                  std::to_string(cfg_.ny) + ", " + std::to_string(cfg_.nz) + ")");
-    const int nc = rank == 4 ? int(a.shape[0]) : 1;
-    if (nc < 1) throw std::invalid_argument("lattiflow: field array has no components");
-    const PostView out = buffer(key, nc);
-    const std::int64_t s0 = rank == 4 ? a.strides[0] : 0, s1 = a.strides[rank - 3],
-                       s2 = a.strides[rank - 2], s3 = a.strides[rank - 1];
-    const bool f32 = a.bits == 32;
-    const auto read = [=](const void* p, int c, int x, int y, int z) {
-      const std::int64_t k = c * s0 + x * s1 + y * s2 + z * s3;
-      return f32 ? double(static_cast<const float*>(p)[k]) : static_cast<const double*>(p)[k];
-    };
-    constexpr bool host_mem = Kokkos::SpaceAccessibility<Kokkos::HostSpace, Mem>::accessible;
-    if (a.gpu == !host_mem) {  // the array lives where the kernels run
-      const void* p = a.data;
-      Kokkos::parallel_for(
-          "lattiflow::from_array",
-          Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}),
-          KOKKOS_LAMBDA(int x, int y, int z) {
-            for (int c = 0; c < nc; ++c) {
-              const std::int64_t k = c * s0 + x * s1 + y * s2 + z * s3;
-              out(c, x, y, z) = f32 ? double(static_cast<const float*>(p)[k])
-                                    : static_cast<const double*>(p)[k];
-            }
-          });
-    } else if (!a.gpu) {  // host array, device solver: gather on the host, then copy
-      auto h = Kokkos::create_mirror_view(out);
-      for (int c = 0; c < nc; ++c)
-        for (int x = 0; x < cfg_.nx; ++x)
-          for (int y = 0; y < cfg_.ny; ++y)
-            for (int z = 0; z < cfg_.nz; ++z) h(c, x, y, z) = read(a.data, c, x, y, z);
-      Kokkos::deep_copy(out, h);
-    } else {
-      throw std::invalid_argument("lattiflow: the field array is in GPU memory but the solver runs "
-                                  "on the CPU; copy it to the host first");
+  PostInfo post_info() const {
+    PostInfo p;
+    p.dim = S::dim;
+    p.n = {cfg_.nx, cfg_.ny, cfg_.nz};
+    p.viscosity = viscosity();
+    p.viscosity_per_cell = has_viscosity();
+    p.gravity = gravity();
+    for (const ScalarField& sc : scalars_) {
+      p.diffusivity.push_back(sc.diffusivity);
+      p.expansion.push_back(sc.expansion);
+      p.reference.push_back(sc.reference);
     }
-    return make_post(out, rank == 4 ? std::vector<std::int64_t>{nc} : std::vector<std::int64_t>{});
+    return p;
+  }
+  const FlagView& post_flags() const { return flags_; }
+  const TableView& post_table() const { return table_; }
+  const std::vector<CellId>& post_ids() const { return ids_host_; }
+  std::vector<char> value_walls(int s) const {
+    std::vector<char> out;
+    for (int id = 0; id < kMaxBoundaryIds; ++id)
+      out.push_back(table_host_(id).scalar_type[s] == kScValue);
+    return out;
   }
 
-  int scalar_index(const std::string& name) const {
-    if (name == "scalar") return 0;
-    try {
-      std::size_t used = 0;
-      const int s = std::stoi(name.substr(7), &used);
-      if (used == name.size() - 7) return s;
-    } catch (const std::exception&) {
-    }
-    throw std::invalid_argument("lattiflow: bad scalar name '" + name + "' (use scalar:<index>)");
-  }
-
-  // The field a FieldRef names (or holds), in a work buffer. key: buffer for an array.
-  Post resolve(const FieldRef& fr, double dx, const std::string& key) const {
-    if (fr.name.empty()) {
-      if (!fr.array.data) throw std::invalid_argument("lattiflow: no field given");
-      return from_array(fr.array, key);
-    }
-    const std::string& n = fr.name;
+  Post post_source(const std::string& n) const {
     const int d = S::dim;
     if (n == "velocity") {
       const PostView b = buffer(n, d);
@@ -1816,90 +1589,25 @@ class KokkosSolver final : public Solver {
                                stored_value(s));
       return make_post(b, {});
     }
-    if (n.rfind("avg:", 0) == 0) return derived_post("time_average", FieldRef(n.substr(4)), {dx});
-    if (n.rfind("rms:", 0) == 0) return derived_post("time_rms", FieldRef(n.substr(4)), {dx});
-    return derived_post(n, {}, {dx});
+    if (n == "viscosity" && has_viscosity()) {
+      if (!nu_fixed_) update_viscosity();
+      const CView rate = nu_rate_;
+      const PostView b = buffer(n, 1);
+      for_cells("lattiflow::viscosity", KOKKOS_LAMBDA(int x, int y, int z) {
+        b(0, x, y, z) = (1.0 / double(rate(x, y, z)) - 0.5) / 3.0;
+      });
+      return make_post(b, {});
+    }
+    return {};
   }
 
-  // A pointwise kernel body(x, y, z) on every cell.
-  template <class Body>
-  void for_cells(const char* name, const Body& body) const {
-    Kokkos::parallel_for(
-        name, Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}),
-        body);
-  }
-
-  Post derived_post(const std::string& q, const FieldRef& fr, const PostOptions& o) const {
-    const GridExt g = grid_ext(o.dx);
+  Post post_own(const std::string& q, const FieldRef& fr, const PostOptions& o) const {
     const int d = S::dim;
     const std::string key = "q:" + q;
-    const FlagView flags = flags_;
-    const auto need_vector = [&](const Post& p) {
-      if (p.v.extent(0) != std::size_t(d))
-        throw std::invalid_argument("lattiflow::" + q + ": needs a vector field (" +
-                                    std::to_string(d) + " components)");
-    };
-    if (q == "value") return resolve(fr, o.dx, "input");
-    if (q == "grad" || q == "div" || q == "curl" || q == "laplacian") {
-      if (fr.empty()) throw std::invalid_argument("lattiflow::" + q + ": no field given");
-      const Post in = resolve(fr, o.dx, "input");
-      const int nc = int(in.v.extent(0));
-      if (q == "grad") {
-        const PostView b = buffer(key, nc * d);
-        detail::gradient<Exec>(in.v, flags_, g, b);
-        std::vector<std::int64_t> c = in.comp;
-        c.push_back(d);
-        return make_post(b, c);
-      }
-      if (q == "laplacian") {
-        const PostView b = buffer(key, nc);
-        detail::laplacian<Exec>(in.v, flags_, g, b);
-        return make_post(b, in.comp);
-      }
-      need_vector(in);
-      if (q == "div") {
-        const PostView b = buffer(key, 1);
-        detail::divergence<Exec>(in.v, flags_, g, b);
-        return make_post(b, {});
-      }
-      const PostView b = buffer(key, d == 2 ? 1 : 3);
-      detail::curl<Exec>(in.v, flags_, g, b);
-      return make_post(b, d == 2 ? std::vector<std::int64_t>{} : std::vector<std::int64_t>{3});
-    }
     if (q == "thermal_dissipation") {
-      const std::string name = fr.name.empty() ? "scalar:0" : fr.name;
-      const double kappa = field(scalar_index(name), "thermal_dissipation").diffusivity;
-      no_diffusivity_field(scalar_index(name), "thermal_dissipation");
-      const PostView T = resolve(FieldRef(name), o.dx, "input").v;
-      const PostView b = buffer(key, 1);
-      for_fluid_cells<Exec>("lattiflow::thermal_dissipation", b, flags_,
-                            KOKKOS_LAMBDA(int x, int y, int z) {
-                              double s = 0.0;
-                              for (int a = 0; a < g.dim; ++a) {
-                                const double t = d1(T, 0, flags, g, x, y, z, a) * g.inv_dx;
-                                s += t * t;
-                              }
-                              b(0, x, y, z) = kappa * s;
-                            });
-      return make_post(b, {});
-    }
-    if (q == "buoyancy_flux") {
-      const PostView u = resolve(FieldRef("velocity"), o.dx, "input").v;
-      const PostView b = buffer(key, 1);
-      Kokkos::deep_copy(b, 0.0);
-      for (int s = 0; s < int(scalars_.size()); ++s) {
-        const double gx = gravity_[0], gy = gravity_[1], gz = gravity_[2];
-        const double beta = scalars_[s].expansion, c0 = scalars_[s].reference;
-        if (beta == 0.0) continue;
-        const PostView C = resolve(FieldRef("scalar:" + std::to_string(s)), o.dx, "input").v;
-        for_cells("lattiflow::buoyancy_flux", KOKKOS_LAMBDA(int x, int y, int z) {
-          if (is_boundary(flags(x, y, z))) return;
-          double gu = gx * u(0, x, y, z) + gy * u(1, x, y, z);
-          if (d == 3) gu += gz * u(d - 1, x, y, z);
-          b(0, x, y, z) += -beta * (C(0, x, y, z) - c0) * gu;
-        });
-      }
-      return make_post(b, {});
+      const int s = scalar_index(fr.name.empty() ? "scalar:0" : fr.name);
+      field(s, "thermal_dissipation");
+      no_diffusivity_field(s, "thermal_dissipation");
     }
     if (q == "time_average" || q == "time_rms") {
       const int k = averaged_field(fr.name, q.c_str());
@@ -1925,118 +1633,31 @@ class KokkosSolver final : public Solver {
       return make_post(b, avg_.comps[k]);
     }
     if (q == "reynolds_stress") return covariance("velocity", "velocity");
-    if (q == "stream_function") {
-      if (d != 2) throw std::invalid_argument("lattiflow::stream_function: 2D only");
-      const Post u = fr.empty() ? resolve(FieldRef("velocity"), o.dx, "input") : resolve(fr, o.dx, "input");
-      need_vector(u);
-      const PostView b = buffer(key, 1);
-      detail::stream_function<Exec>(u.v, o.dx, buffer("q:psi_work", 2), b);
-      return make_post(b, {});
-    }
     if (q == "dissipation" || q == "wall_shear_stress" || o.method == "moments") no_phase(q);
-    if (q == "strain_rate" || q == "dissipation") {
-      if (o.method != "fd" && o.method != "moments")
-        throw std::invalid_argument("lattiflow::" + q + ": method must be 'fd' or 'moments'");
-      if (o.method == "moments") {
-        if (!fr.empty())
-          throw std::invalid_argument("lattiflow::" + q + ": method 'moments' is for the solver's own flow");
-        if (has_viscosity())
-          throw std::logic_error("lattiflow::" + q + ": method 'moments' does not support a viscosity per "
-                                 "cell (set_viscosity) yet; use method 'fd'");
-        const PostView sr = buffer("q:strain_rate_moments", d * d);
-        with_rotation(forcing(), rot_, [&](const auto& F) {
-          strain_rate_moments<S, Exec>(f_, flags_, table_, F, link_row_, link_q_,
-                                       1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr,
-                                       cfg_.collision == Collision::MRT ? mrt_bulk_tau<S>() : 0.0,
-                                       bc_u_, first_order());
-        });
-        if (q == "strain_rate") return make_post(sr, {d, d});
-        const PostView b = buffer(key, 1);
-        const double nu = viscosity();
-        for_cells("lattiflow::dissipation_moments", KOKKOS_LAMBDA(int x, int y, int z) {
-          double s = 0.0;
-          for (int c = 0; c < d * d; ++c) s += sr(c, x, y, z) * sr(c, x, y, z);
-          b(0, x, y, z) = 2.0 * nu * s;
-        });
-        return make_post(b, {});
-      }
-    }
-    // quantities of the velocity gradient
-    const Post u = fr.empty() ? resolve(FieldRef("velocity"), o.dx, "input") : resolve(fr, o.dx, "input");
-    if (q == "kinetic_energy_density") {
-      need_vector(u);
+    if ((q == "strain_rate" || q == "dissipation") && o.method == "moments") {
+      if (!fr.empty())
+        throw std::invalid_argument("lattiflow::" + q + ": method 'moments' is for the solver's own flow");
+      if (has_viscosity())
+        throw std::logic_error("lattiflow::" + q + ": method 'moments' does not support a viscosity per "
+                               "cell (set_viscosity) yet; use method 'fd'");
+      const PostView sr = buffer("q:strain_rate_moments", d * d);
+      with_rotation(forcing(), rot_, [&](const auto& F) {
+        strain_rate_moments<S, Exec>(f_, flags_, table_, F, link_row_, link_q_,
+                                     1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr,
+                                     cfg_.collision == Collision::MRT ? mrt_bulk_tau<S>() : 0.0,
+                                     bc_u_, first_order());
+      });
+      if (q == "strain_rate") return make_post(sr, {d, d});
       const PostView b = buffer(key, 1);
-      const PostView uv = u.v;
-      for_fluid_cells<Exec>("lattiflow::kinetic_energy_density", b, flags_,
-                            KOKKOS_LAMBDA(int x, int y, int z) {
-                              double s = 0.0;
-                              for (int c = 0; c < g.dim; ++c) s += uv(c, x, y, z) * uv(c, x, y, z);
-                              b(0, x, y, z) = 0.5 * s;
-                            });
-      return make_post(b, {});
-    }
-    need_vector(u);
-    if (q == "vorticity" || q == "enstrophy_density") {
-      const PostView w = buffer(fr.name == "vorticity" ? "q:vorticity_of" : "q:vorticity",
-                                d == 2 ? 1 : 3);
-      detail::curl<Exec>(u.v, flags_, g, w);
-      if (q == "vorticity")
-        return make_post(w, d == 2 ? std::vector<std::int64_t>{} : std::vector<std::int64_t>{3});
-      const PostView b = buffer(key, 1);
-      const int nw = int(w.extent(0));
-      for_cells("lattiflow::enstrophy_density", KOKKOS_LAMBDA(int x, int y, int z) {
+      const double nu = viscosity();
+      for_cells("lattiflow::dissipation_moments", KOKKOS_LAMBDA(int x, int y, int z) {
         double s = 0.0;
-        for (int c = 0; c < nw; ++c) s += w(c, x, y, z) * w(c, x, y, z);
-        b(0, x, y, z) = 0.5 * s;
+        for (int c = 0; c < d * d; ++c) s += sr(c, x, y, z) * sr(c, x, y, z);
+        b(0, x, y, z) = 2.0 * nu * s;
       });
       return make_post(b, {});
     }
-    if (q == "wall_shear_stress") {
-      const PostView rho = resolve(FieldRef("density"), o.dx, "input").v;
-      const PostView b = buffer(key, d);
-      wall_shear<Exec>(u.v, rho, flags_, table_, g, has_viscosity() ? 1.0 : viscosity(), b);
-      if (has_viscosity()) times_viscosity(b);
-      return make_post(b, {d});
-    }
-    struct Entry {
-      const char* name;
-      GradQuantity kind;
-    };
-    static const Entry table[] = {{"strain_rate", GradQuantity::StrainRate},
-                                  {"dissipation", GradQuantity::Dissipation},
-                                  {"q_criterion", GradQuantity::Q},
-                                  {"lambda2", GradQuantity::Lambda2},
-                                  {"liutex", GradQuantity::Liutex},
-                                  {"liutex_magnitude", GradQuantity::LiutexMag},
-                                  {"omega_criterion", GradQuantity::OmegaParts},
-                                  {"liutex_omega", GradQuantity::LiutexOmegaParts},
-                                  {"delta_criterion", GradQuantity::Delta}};
-    for (const Entry& e : table) {
-      if (q != e.name) continue;
-      if (e.kind == GradQuantity::Lambda2 && d != 3)
-        throw std::invalid_argument("lattiflow::lambda2: 3D only (use q_criterion in 2D)");
-      const int nc = grad_quantity_components(e.kind, d);
-      const bool ratio = e.kind == GradQuantity::OmegaParts || e.kind == GradQuantity::LiutexOmegaParts;
-      const PostView b = buffer(ratio ? key + ":parts" : key, nc);
-      const bool per_cell = e.kind == GradQuantity::Dissipation && has_viscosity();
-      gradient_quantity<Exec>(e.kind, u.v, flags_, g, per_cell ? 1.0 : viscosity(), b);
-      if (per_cell) times_viscosity(b);
-      if (ratio) {
-        const PostView r = buffer(key, 1);
-        omega_ratio<Exec>(b, e.kind == GradQuantity::OmegaParts ? 1 : 0, flags_, r);
-        return make_post(r, {});
-      }
-      if (e.kind == GradQuantity::StrainRate) return make_post(b, {d, d});
-      if (e.kind == GradQuantity::Liutex && d == 3) return make_post(b, {3});
-      return make_post(b, {});
-    }
-    throw std::invalid_argument(
-        "lattiflow: unknown quantity '" + q +
-        "' (value, grad, div, curl, laplacian, vorticity, strain_rate, dissipation, q_criterion, "
-        "lambda2, liutex, liutex_magnitude, omega_criterion, liutex_omega, delta_criterion, "
-        "kinetic_energy_density, enstrophy_density, wall_shear_stress, stream_function, "
-        "thermal_dissipation, buoyancy_flux, time_average, time_rms, reynolds_stress, "
-        "velocity, density, pressure, scalar:<s>, avg:<name>, rms:<name>)");
+    return {};
   }
 
   static std::int64_t product(const std::vector<std::int64_t>& v) {
@@ -2119,7 +1740,6 @@ class KokkosSolver final : public Solver {
     }
   }
 
-  mutable std::map<std::string, PostView> post_buf_;  // work buffers by name
   std::map<std::string, RealPost> post_out_;          // device_derived() outputs
 
   // ---- adjoint (adjoint_solver.hpp, docs/algorithms/adjoint.md) -----------------
@@ -2215,6 +1835,7 @@ class KokkosSolver final : public Solver {
       sf.h_next[s] = sc.h_next;
       sf.c[s] = sc.c;
       sf.diffusivity[s] = sc.diffusivity;
+      sf.buoy.ref[s] = double(Real(sc.reference));
       if (!gravity || sc.expansion == 0.0) continue;
       sf.buoy.nb = s + 1;
       for (int k = 0; k < 3; ++k) {
@@ -2456,9 +2077,9 @@ class KokkosSolver final : public Solver {
       if (sc.fv) continue;  // no populations
       if (!v.data()) v = ScalarView("lattiflow::scalar_values", cfg_.nx, cfg_.ny, cfg_.nz);
       compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
-      with_output_forcing([&](const auto& F) {
+      with_start_forcing([&](const auto& F) {
         fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                                 state_viscosity_, v, 0.0, sources(), s, adj_.state_alpha());
+                                 state_viscosity_, v, 0.0, sources(), s, adj_.state_alpha(), sc.reference);
       });
     }
     Kokkos::fence();
@@ -2556,8 +2177,10 @@ class KokkosSolver final : public Solver {
     for (int k = 0; k < S::dim; ++k) {
       if (!now) force_field_[k] = force_base_[k];
       else if (!before) force_field_[k] = CView("lattiflow::body_force", cfg_.nx, cfg_.ny, cfg_.nz);
-      if (!force_reads_flow()) force_prev_[k] = CView();
-      else if (!force_prev_[k].data()) force_prev_[k] = CView("lattiflow::body_force_prev", cfg_.nx, cfg_.ny, cfg_.nz);
+      if (!force_reads_flow()) force_prev_[k] = force_prev2_[k] = CView();
+      else if (!force_prev_[k].data())
+        for (CView* v : {&force_prev_[k], &force_prev2_[k]})
+          *v = CView("lattiflow::body_force_prev", cfg_.nx, cfg_.ny, cfg_.nz);
     }
     force_prev_known_ = false;
     Kokkos::fence();
@@ -2594,7 +2217,7 @@ class KokkosSolver final : public Solver {
     for (int c = 0; c < S::dim; ++c) {
       k.base[c] = force_base_[c];
       k.force[c] = force_field_[c];
-      k.prev[c] = force_prev_[c];
+      k.prev[c] = force_prev_[c], k.prev2[c] = force_prev2_[c];
     }
     k.nx = cfg_.nx, k.ny = cfg_.ny, k.nz = cfg_.nz;
     Kokkos::parallel_for("lattiflow::force_formula",
@@ -2665,16 +2288,6 @@ class KokkosSolver final : public Solver {
       shear(x, y, z) = Real(Kokkos::sqrt(2.0 * s));
     });
     shear_known_ = true;
-  }
-  // b(c, x, y, z) times the viscosity of the cell now.
-  void times_viscosity(const PostView& b) const {
-    if (!nu_fixed_) update_viscosity();
-    const CView rate = nu_rate_;
-    const int n = int(b.extent(0));
-    for_cells("lattiflow::times_viscosity", KOKKOS_LAMBDA(int x, int y, int z) {
-      const double nu = (1.0 / double(rate(x, y, z)) - 0.5) / 3.0;
-      for (int c = 0; c < n; ++c) b(c, x, y, z) *= nu;
-    });
   }
   // The rate of the reaction of scalar s at the stored values.
   CView reaction_rate(int s) const {
@@ -2780,6 +2393,17 @@ class KokkosSolver final : public Solver {
   template <class Fn>
   void with_output_forcing(const Fn& fn) const {  // the force of the outputs
     with_rotation(output_forcing(), state_rot_, fn);
+  }
+  // For the velocity that new scalar values go with. Before the first step without the buoyancy: a scalar
+  // that has no value yet is 0, far from its reference value, and would give a false velocity.
+  template <class Fn>
+  void with_start_forcing(const Fn& fn) const {
+    ForcingT F = output_forcing();
+    if (flow_step_ == 0 && F.n > 0) {
+      F.n = 0;
+      for (int k = 0; k < 3; ++k) F.f[k] = Real(force_[k]);
+    }
+    with_rotation(F, state_rot_, fn);
   }
 
   // The time loop (docs/algorithms/time_step.md). One step:
@@ -3114,7 +2738,7 @@ class KokkosSolver final : public Solver {
         });
   }
 
-  // The cells beside a boundary cell, as a list, and the cell ids with these cells marked as
+  // The cells beside a boundary cell, in a porous zone or beside one, as a list, and the cell ids with these cells marked as
   // boundary cells. Only they need the rules for boundaries, in the time step and in
   // link_flux(), where these cost a GPU 14 times the short form.
   void find_near() {
@@ -3127,9 +2751,10 @@ class KokkosSolver final : public Solver {
         "lattiflow::near_cells", cells_, KOKKOS_LAMBDA(const index_t idx) {
           int x, y, z;
           cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-          const bool near = fv_near_boundary<S>([&](const int(&o)[3]) {
+          const auto id = [&](const int(&o)[3]) {
             return flags(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz));
-          });
+          };
+          const bool near = fv_near_boundary<S>(id) || near_porous<S>(id);
           inner(x, y, z) = near ? CellId(1) : flags(x, y, z);
           return near;
         });
@@ -3935,7 +3560,7 @@ class KokkosSolver final : public Solver {
   CView force_field_[3];  // force per cell of the kernels, or empty: force_base_ and the formula
   CView force_base_[3];   // set_body_force_field, or empty
   std::vector<Formula> force_formula_;  // set_body_force_formula: one per component, or empty
-  CView force_prev_[3];             // its values one step ago, when it reads the flow
+  CView force_prev_[3], force_prev2_[3];  // its values one and two steps ago, when it reads the flow
   bool force_prev_known_ = false;
   long long flow_step_ = 0;  // time_step_, counted up within a run
   double gravity_[3] = {0.0, 0.0, 0.0};

@@ -84,7 +84,7 @@ def layer(with_drift):
         sim.set_stokes_drift(drift)
         sim.set_velocity(lambda x, y, z: (drift(z)[0], 0 * z, 0 * z))   # at rest but for the drift
     print(sim)
-    run(sim.solver, sim.units.steps(args.time), "with the drift: " if with_drift else "wind alone: ")
+    run(sim, sim.units.steps(args.time), "with the drift: " if with_drift else "wind alone: ")
     mean = (sim.velocity() - sim.stokes_drift())[:, 0, 0]              # Eulerian mean, one column
     return sim.coordinates()[2], mean[0] + 1j * mean[1]
 

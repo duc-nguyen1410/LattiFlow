@@ -345,11 +345,11 @@ struct StepRow<Force,
       rec.store.out(k, K + s * KS) = sum;
       for (int a = 0; a < S::dim; ++a) rec.store.out(k, K + s * KS + 1 + a) = J[a];
     }
-    collide_scalar(cell.sc.omega[s], j, h, c);
+    collide_scalar(cell.sc.omega[s], cell.sc.ref[s], j, h, c);
     copy(step, c, &cell.sc.c[s](p, b));
     for (int i = 0; i < SS::Q; ++i) copy(step, h[i], &cell.sc.h_out[s](p, i, b));
   }
-  LATTIFLOW_INLINE_ALL static void collide_scalar(const Real om, const Real (&j)[3][B],
+  LATTIFLOW_INLINE_ALL static void collide_scalar(const Real om, const Real ref, const Real (&j)[3][B],
                                                   Real (&h)[SS::Q][B], Real (&c)[B]) {
     LATTIFLOW_SIMD
     for (int x = 0; x < B; ++x) {
@@ -359,7 +359,7 @@ struct StepRow<Force,
       c[x] = sum;
       LATTIFLOW_UNROLL
       for (int i = 0; i < SS::Q; ++i)
-        h[i][x] = h[i][x] + om * (scalar_feq<SS>(i, sum, j[0][x], j[1][x], j[2][x]) - h[i][x]);
+        h[i][x] = h[i][x] + om * (scalar_feq<SS>(i, sum, j[0][x], j[1][x], j[2][x], ref) - h[i][x]);
     }
   }
 };

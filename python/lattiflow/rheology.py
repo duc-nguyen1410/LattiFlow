@@ -20,7 +20,7 @@ __all__ = ["power_law", "cross", "carreau", "bingham", "herschel_bulkley", "cass
 def power_law(consistency: float, n: float, density: float, smallest_shear: float = 1e-3):
     """``K shear_rate^(n - 1)``, K the consistency (Pa s^n); n < 1: thinner when sheared, n > 1:
     thicker. Below ``smallest_shear`` (1/s) the viscosity stays constant: for n < 1 it would grow
-    without limit. ``set_viscosity(..., lowest=, highest=)`` limits it further."""
+    without limit. ``set_viscosity(..., lowest=, highest=)`` limits it further. ``density`` in kg/m³."""
     K, n = _number("consistency", consistency, True) / _number("density", density, True), _number("n", n)
     g0 = _number("smallest_shear", smallest_shear, True)
     return lambda shear_rate: K * _np.maximum(shear_rate, g0) ** (n - 1.0)
@@ -28,7 +28,7 @@ def power_law(consistency: float, n: float, density: float, smallest_shear: floa
 
 def cross(mu_zero: float, mu_inf: float, time: float, n: float, density: float):
     """``mu_inf + (mu_zero - mu_inf) / (1 + (time shear_rate)^n)`` (Cross 1965): mu_zero at rest,
-    mu_inf at a high shear rate (Pa s), ``time`` in s."""
+    mu_inf at a high shear rate (Pa s), ``time`` in s. ``density`` in kg/m³."""
     rho = _number("density", density, True)
     lo, d = _number("mu_inf", mu_inf) / rho, (_number("mu_zero", mu_zero, True) - mu_inf) / rho
     time, n = _number("time", time, True), _number("n", n, True)
@@ -38,7 +38,7 @@ def cross(mu_zero: float, mu_inf: float, time: float, n: float, density: float):
 def carreau(mu_zero: float, mu_inf: float, time: float, n: float, density: float):
     """``mu_inf + (mu_zero - mu_inf) (1 + (time shear_rate)²)^((n - 1) / 2)`` (Carreau): mu_zero at
     rest, mu_inf at a high shear rate (Pa s), ``time`` in s. With the constants of blood:
-    :func:`lattiflow.bio.carreau`."""
+    :func:`lattiflow.bio.carreau`. ``density`` in kg/m³."""
     rho = _number("density", density, True)
     lo, d = _number("mu_inf", mu_inf) / rho, (_number("mu_zero", mu_zero, True) - mu_inf) / rho
     time, p = _number("time", time, True), 0.5 * (_number("n", n) - 1.0)
@@ -47,7 +47,7 @@ def carreau(mu_zero: float, mu_inf: float, time: float, n: float, density: float
 
 def bingham(yield_stress: float, viscosity: float, density: float, smoothing: float):
     """A fluid that flows only above the ``yield_stress`` (Pa), then with the plastic ``viscosity``
-    (Pa s): :func:`herschel_bulkley` with n = 1."""
+    (Pa s): :func:`herschel_bulkley` with n = 1. ``smoothing`` (s) as there, ``density`` in kg/m³."""
     return herschel_bulkley(yield_stress, viscosity, 1.0, density, smoothing)
 
 
@@ -59,7 +59,7 @@ def herschel_bulkley(yield_stress: float, consistency: float, n: float, density:
     The factor with ``smoothing`` (s) replaces the solid part by a very viscous fluid
     (T. C. Papanastasiou, J. Rheol. 31, 385, 1987): its viscosity is about ``yield_stress smoothing``.
     A larger value is closer to a solid; 100 divided by the shear rate of the flow is a usual start.
-    The limits of ``set_viscosity`` can cut this viscosity: a warning says so."""
+    The limits of ``set_viscosity`` can cut this viscosity: a warning says so. ``density`` in kg/m³."""
     rho = _number("density", density, True)
     ty, K = _number("yield_stress", yield_stress) / rho, _number("consistency", consistency, True) / rho
     n, m = _number("n", n, True), _number("smoothing", smoothing, True)
@@ -74,7 +74,7 @@ def casson(yield_stress: float, viscosity: float, density: float, smallest_shear
     """``(sqrt(yield_stress / shear_rate) + sqrt(viscosity))²`` (Casson 1959), with
     ``smallest_shear`` (1/s) added to the shear rate, so that the viscosity stays finite at rest.
     About 1 % of the shear rate of the flow is a usual value. With the constants of blood:
-    :func:`lattiflow.bio.casson`."""
+    :func:`lattiflow.bio.casson`. ``density`` in kg/m³."""
     rho = _number("density", density, True)
     ty = (_number("yield_stress", yield_stress) / rho) ** 0.5
     mu, g0 = (_number("viscosity", viscosity, True) / rho) ** 0.5, _number("smallest_shear", smallest_shear, True)
@@ -86,7 +86,7 @@ def channel_flow(law, height: float, acceleration: float, points: int = 201):
     ``height`` (m) and the velocity u (m/s), driven by ``acceleration`` (m/s²; a pressure gradient over
     the density). It solves ``nu(g) g = acceleration |height / 2 - y|`` for the shear rate g at every
     height and integrates it: a reference for a simulation of the same channel. The stress of the law
-    must grow with the shear rate."""
+    must grow with the shear rate. ``points``: number of heights."""
     H, G = _number("height", height, True), _number("acceleration", acceleration, True)
     fine = 20 * (int(points) - 1) + 1
     y = _np.linspace(0.0, H, fine)

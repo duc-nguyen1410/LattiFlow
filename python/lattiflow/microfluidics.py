@@ -1,4 +1,8 @@
-"""Small channels: resistance, slip at the wall, mixing of two streams::
+"""Small channels: resistance, slip at the wall, mixing of two streams.
+
+For the calls of :class:`lattiflow.Simulation` with inputs in SI units.
+
+::
 
     from lattiflow import microfluidics
     sim.set_boundary("y-", "partial_slip", slip_length=microfluidics.slip_length(68e-9))
@@ -26,7 +30,8 @@ def slip_length(mean_free_path: float, accommodation: float = 1.0) -> float:
 
 def pressure_drop(flow_rate: float, width: float, height: float, length: float, viscosity: float) -> float:
     """Pressure drop (Pa) of the steady laminar ``flow_rate`` (m³/s) in a channel with a rectangular cross
-    section and the dynamic ``viscosity`` (Pa s): the exact series of the Stokes equation."""
+    section and the dynamic ``viscosity`` (Pa s): the exact series of the Stokes equation. ``width``,
+    ``height`` and ``length`` of the channel in m."""
     a, b = sorted((_number("width", width, True), _number("height", height, True)))  # a <= b
     n = _np.arange(1, 200, 2)
     part = 1.0 - 192.0 * a / (_np.pi**5 * b) * _np.sum(_np.tanh(0.5 * n * _np.pi * b / a) / n**5)
@@ -37,7 +42,8 @@ def pressure_drop(flow_rate: float, width: float, height: float, length: float, 
 def two_streams(y, distance: float, height: float, speed: float, diffusivity: float):
     """Two streams side by side in a channel with the uniform ``speed`` (m/s) that mix by diffusion only:
     the scalar at the heights ``y`` (m), ``distance`` (m) after they meet, 1 in the lower half and 0 in the
-    upper half at first. Exact for walls without friction; diffusion along the channel is included."""
+    upper half at first. Exact for walls without friction; diffusion along the channel is included.
+    ``height``: of the channel (m), ``diffusivity`` in m²/s."""
     H, U, D = _number("height", height, True), _number("speed", speed, True), _number("diffusivity", diffusivity, True)
     y, c = _np.asarray(y, dtype=float), 0.5
     for n in range(1, 400, 2):

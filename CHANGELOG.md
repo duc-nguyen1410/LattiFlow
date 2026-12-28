@@ -42,6 +42,7 @@ All notable changes to LattiFlow are listed here. The format follows
   `energy` (heat fluxes in watts, Nusselt number along a channel), `porous` (Ergun, Kozeny-Carman, a reaction in a bed) and
   `microfluidics` (slip length, pressure drop, mixing). Most functions return a formula for `set_viscosity`, `set_reaction`,
   `add_scalar` or `set_boundary`; every constant is an argument with its source in the help text. One example for each add-on.
+- `lattiflow.ecs.FlowMap(sim)` takes a `Simulation`; `sim.solver` works as before.
 - Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
   A solver with another lattice raises an error that names the option. The default is all of them.
 - A build without a GPU uses `ccache` if it is installed.
@@ -56,6 +57,15 @@ All notable changes to LattiFlow are listed here. The format follows
 - Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
   cores of that Python (known issue 46).
 - Regular grid: a moving body added after a moving porous shape no longer ends the program (known issue 47).
+- Porous zones and porous shapes at rest: the pressure is continuous at their surface. Before, porosity x pressure was, and the
+  pressure drop of a bed across a channel came out too small by the factor of the porosity (known issue 48). `boundary_force()` and
+  `Simulation.force()` of a zone contain the pressure on its solid part. Results of flows through or around a porous body with a
+  porosity below 1 change.
+- Porous shapes that move (`velocity=`, `spring=`): the pressure on their solid part acts on the shape and on the fluid. Before, the
+  shape felt the drag alone, and the force came out too small, for a disc in slow flow by 24 % at porosity 0.4 (known issue 48).
+- Scalars with a large constant part, such as 300 K: `add_scalar(reference=300)` leaves the constant out of the transport, so that
+  small changes of the density do not act on it (known issue 49). `lattiflow.check` warns when the reference is missing. Runs with a
+  reference value other than 0 change by the size of the compressibility error.
 
 ## 0.4.0 (2026-12-26)
 

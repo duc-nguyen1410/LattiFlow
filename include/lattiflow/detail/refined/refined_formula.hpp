@@ -128,7 +128,7 @@ struct BlockForceFill {
   SrcT src;
   Ib ib;
   double nu;  // of the last step on this level, for porous cells
-  CView base[3], c[kMaxScalars], b[kMaxScalars][3], force[3], prev[3];
+  CView base[3], c[kMaxScalars], b[kMaxScalars][3], force[3], prev[3], prev2[3];
 
   KOKKOS_FORCEINLINE_FUNCTION void operator()(int p, int k) const {  // k: the block
     if (is_boundary(flags(p, k))) return;
@@ -139,17 +139,18 @@ struct BlockForceFill {
       block_cell_values<S, SS>(g, FView(), flags, table, sc, sc.buoy.f0[0], sc.buoy.f0[1], sc.buoy.f0[2],
                                nu, places.h, 1, p, k, u, ib, src);
     const T h = T(places.h);
-    T before[3] = {0, 0, 0}, now[3], v[3];
+    T before[3], before2[3], now[3], v[3];
     if (extrapolate)
-      for (int a = 0; a < S::dim; ++a) before[a] = T(prev[a](p, k));
+      for (int a = 0; a < S::dim; ++a) before[a] = T(prev[a](p, k)), before2[a] = T(prev2[a](p, k));
     for (int a = 0; a < S::dim; ++a) {
       v[a] = h * value.at(a, x, u, [&](int s) { return c[s](p, k); }, [&](int s) { return b[s][a](p, k); });
-      now[a] = extrapolate ? T(2) * v[a] - before[a] : v[a];
+      if (!extrapolate) before[a] = before2[a] = v[a];
+      now[a] = v[a] + (before[a] - before2[a]);
       if (base[a].data() != nullptr) now[a] += T(base[a](p, k));
     }
     for (int a = 0; a < S::dim; ++a) {
       force[a](p, k) = Real(now[a]);
-      if (flow) prev[a](p, k) = Real(v[a]);
+      if (flow) prev[a](p, k) = Real(v[a]), prev2[a](p, k) = Real(before[a]);
     }
   }
 };
@@ -218,7 +219,7 @@ struct ViscosityColumns {
 
 // ---- a grid that changes (refined_rebuild.hpp) ------------------------------------------------------
 // The force of a formula in the interior cells of new blocks, from the density, momentum and scalars that
-// moved there (rows of mom); prev as after a step.
+// moved there (rows of mom); prev and prev2: as if it had been the same before.
 template <class S, int B, class T, class CView, class MView, class List, class Places>
 struct NewBlockForce {
   using Shape = BlockShape<S::dim, B>;
@@ -228,7 +229,7 @@ struct NewBlockForce {
   List blocks;  // per block: the old one or -1, the slot in mom
   MView mom;
   bool flow;
-  CView base[3], b[kMaxScalars][3], force[3], prev[3];
+  CView base[3], b[kMaxScalars][3], force[3], prev[3], prev2[3];
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int k = idx / Shape::interior, r = idx - index_t(k) * Shape::interior;
     if (blocks(k, 0) >= 0) return;
@@ -246,7 +247,7 @@ struct NewBlockForce {
       if (rho != 0.0)  // else a boundary cell
         v = T(places.h) * value.at(a, x, u, [&](int s) { return mom(row, kMoments<S::dim> + s * kScalarMoments<S::dim>); },
                                    [&](int s) { return b[s][a](p, k); });
-      if (flow) prev[a](p, k) = Real(v);
+      if (flow) prev[a](p, k) = prev2[a](p, k) = Real(v);
       force[a](p, k) = Real(base[a].data() != nullptr ? v + T(base[a](p, k)) : v);
     }
   }
