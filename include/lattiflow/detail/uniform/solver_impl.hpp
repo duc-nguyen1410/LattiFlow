@@ -1310,6 +1310,7 @@ class KokkosSolver final
   LinkIdx link_row_;
   std::array<BoundaryType, kMaxBoundaryIds> types_{};  // as given to add / update_boundary()
   std::set<CellId> interpolated_;  // bodies whose walls are interpolated
+  CellId vessel_ = kFluid;         // the wall of the shape with the fluid inside
   FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   LinkQ link_q_;
   // Immersed-boundary bodies, their markers and the IBM force field.

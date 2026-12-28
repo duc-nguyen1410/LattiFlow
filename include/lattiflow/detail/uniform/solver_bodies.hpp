@@ -230,6 +230,7 @@ auto KokkosSolver<S, Exec, Real>::add_body(const detail::Raster& r, const Geomet
   const CellId id = add_boundary({BoundaryType::Wall});
   if (ids_host_.empty()) ids_host_.assign(std::size_t(cells_), kFluid);
   for (std::int64_t c : r.inside) ids_host_[std::size_t(c)] = id;
+  if (o.fluid_inside) vessel_ = id;
   if (o.method != WallMethod::Staircase) {  // Auto / Interpolated for a static body
     interpolated_.insert(id);
     for (const auto& L : r.links) {
@@ -270,12 +271,14 @@ void KokkosSolver<S, Exec, Real>::mark_opening(CellId id, const Opening& opening
   const auto centre = [](int x, int y, int z) {
     return std::array<double, 3>{x + 0.5, y + 0.5, S::dim == 3 ? z + 0.5 : 0.0};
   };
-  std::vector<std::size_t> cells;
+  std::vector<std::size_t> cells, wall;
   bool fluid = false;  // in front of the opening
   for (int x = 0; x < n[0]; ++x)
     for (int y = 0; y < n[1]; ++y)
       for (int z = 0; z < n[2]; ++z) {
-        if (!detail::behind_opening(o, centre(x, y, z))) continue;
+        const auto kind = detail::opening_cell(o, centre(x, y, z));
+        if (kind == detail::OpeningCell::Wall) wall.push_back(index(x, y, z));
+        if (kind != detail::OpeningCell::Opening) continue;
         cells.push_back(index(x, y, z));
         for (int i = 1; i < S::Q && !fluid; ++i) {
           const int a = x + S::cx(i), b = y + S::cy(i), c = z + S::cz(i);
@@ -286,6 +289,8 @@ void KokkosSolver<S, Exec, Real>::mark_opening(CellId id, const Opening& opening
       }
   if (!fluid) detail::opening_without_fluid();
   for (std::size_t c : cells) ids_host_[c] = id;
+  for (std::size_t c : wall)
+    if (!is_boundary(ids_host_[c])) ids_host_[c] = vessel_;
   // The links into these cells ended at the wall of the vessel.
   for (const auto& [cell, row] : link_rows_) {
     const int x = int(cell / (std::int64_t(n[1]) * n[2])), y = int((cell / n[2]) % n[1]), z = int(cell % n[2]);

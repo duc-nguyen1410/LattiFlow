@@ -42,7 +42,8 @@ struct Placement {
 };
 
 // A flat cut through a vessel (GeometryOptions::fluid_inside) where fluid enters or leaves: a disc,
-// in 2D a line. Its boundary cells are those up to 2 level-0 cells behind it. See mark_opening().
+// in 2D a line. Its boundary cells are those up to 2 level-0 cells behind it; around and behind them
+// a layer of 2 cells of wall closes off what the vessel holds behind the cut. See mark_opening().
 struct Opening {
   std::array<double, 3> centre{0.0, 0.0, 0.0};
   std::array<double, 3> normal{1.0, 0.0, 0.0};  // points into the fluid; any length
@@ -65,12 +66,14 @@ inline double before_opening(const Opening& o, const std::array<double, 3>& x) {
 }
 // Cells whose centre lies in the cut (to rounding) belong to the opening.
 constexpr double kOpeningEdge = 1e-3;
-inline bool behind_opening(const Opening& o, const std::array<double, 3>& x) {
+enum class OpeningCell { None, Opening, Wall };  // Wall: only a cell of fluid becomes one
+inline OpeningCell opening_cell(const Opening& o, const std::array<double, 3>& x) {
   const double s = before_opening(o, x);
-  if (s > kOpeningEdge || s < -2.0) return false;
+  if (s > kOpeningEdge || s < -4.0) return OpeningCell::None;
   double r2 = -s * s;
   for (int a = 0; a < 3; ++a) r2 += (x[a] - o.centre[a]) * (x[a] - o.centre[a]);
-  return r2 <= o.radius * o.radius;
+  if (s >= -2.0 && r2 <= o.radius * o.radius) return OpeningCell::Opening;
+  return r2 <= (o.radius + 2.0) * (o.radius + 2.0) ? OpeningCell::Wall : OpeningCell::None;
 }
 [[noreturn]] void opening_without_fluid();
 

@@ -60,9 +60,17 @@ def test_slanted_channel():
 
 
 def test_the_vessel_may_go_on_behind_the_cut():
-    """The flow between the cuts is the same as in a vessel that ends there."""
-    a, b = channel(16)[0], channel(16, ends=2.3)[0]
-    assert abs(along(a, 0.5, 0.3)[1] - along(b, 0.5, 0.3)[1]).max() < 1e-3
+    """The flow between the cuts is the same as in a vessel that ends there; behind them the fluid stays at rest."""
+    a = channel(16)[0]
+    for refine in (None, []):
+        b = channel(16, ends=2.3, refine=refine)[0]
+        assert abs(along(a, 0.5, 0.3)[1] - along(b, 0.5, 0.3)[1]).max() < 1e-3
+        x, y = np.meshgrid((np.arange(64) + 0.5) / 16 - 2, (np.arange(64) + 0.5) / 16 - 2, indexing="ij")
+        s = x * np.cos(0.5) + y * np.sin(0.5)
+        behind = (np.abs(s) > 1.5 + 4.5 / 16) & (b.geometry() == 0)
+        assert behind.sum() > 50
+        assert np.abs(b.velocity()[:, behind]).max() < 1e-12
+        assert np.ptp(b.density()[behind]) < 1e-12
 
 
 def test_blocks_give_the_same_flow():

@@ -273,15 +273,21 @@ void RefinedKokkosSolver<S, Exec, Real, B>::mark_wall_bodies(int level,
     }
   }
   const double h = std::ldexp(1.0, -level);
+  CellId vessel = kFluid;
+  for (const WallBody& w : wall_bodies_)
+    if (w.fluid_inside) vessel = w.id;
   for (const auto& [id, o] : openings_) {
     std::size_t k = 0;
     for (const auto& c : corners)
       for (int cz = 0; cz < ez; ++cz)
         for (int cy = 0; cy < extent; ++cy)
-          for (int cx = 0; cx < extent; ++cx, ++k)
-            if (behind_opening(o, {(wrapped(c[0] + cx, g[0]) + 0.5) * h, (wrapped(c[1] + cy, g[1]) + 0.5) * h,
-                                   D == 3 ? (wrapped(c[2] + cz, g[2]) + 0.5) * h : 0.0}))
-              ids[k] = id;
+          for (int cx = 0; cx < extent; ++cx, ++k) {
+            const OpeningCell kind =
+                opening_cell(o, {(wrapped(c[0] + cx, g[0]) + 0.5) * h, (wrapped(c[1] + cy, g[1]) + 0.5) * h,
+                                 D == 3 ? (wrapped(c[2] + cz, g[2]) + 0.5) * h : 0.0});
+            if (kind == OpeningCell::Opening) ids[k] = id;
+            if (kind == OpeningCell::Wall && !is_boundary(ids[k])) ids[k] = vessel;
+          }
   }
 }
 

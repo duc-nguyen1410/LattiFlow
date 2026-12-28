@@ -437,7 +437,7 @@ _NO_VESSEL = ('mark_opening: an opening is cut into a vessel: add that first, ad
 
 
 def _behind_opening(centre, normal, radius, x, y, z):
-    """The cells of an opening as the solver marks them (geometry.hpp, behind_opening)."""
+    """The cells of an opening as the solver marks them (geometry.hpp, opening_cell)."""
     d = [p - c for p, c in zip((x, y, z), centre)]
     s = sum(a * b for a, b in zip(d, normal))
     return (s <= 1e-3) & (s >= -2.0) & (sum(a * a for a in d) - s * s <= radius**2)
@@ -1103,7 +1103,7 @@ class Solver:
 
         The cells up to 2 cells behind the cut become the inlet or outlet. The
         vessel may end at the cut or go on behind it; what lies further behind
-        is cut off. An inlet or outlet that is not along an axis is a
+        is closed off by a wall and stays at rest. An inlet or outlet that is not along an axis is a
         staircase of cells: its place is right to about half a cell, the
         amount of fluid through it is not affected by that.
         """
