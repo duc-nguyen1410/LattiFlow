@@ -10,8 +10,8 @@ import numpy as _np
 from . import _core
 from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
-from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _check_wetted, _damping_parts,
-                     _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
+from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _check_vessel, _check_wetted,
+                     _damping_parts, _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
                      _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
                      initialize, load_stl)
@@ -313,7 +313,9 @@ class RefinedSolver:
 
     @property
     def blocks(self) -> list[tuple[int, tuple[float, ...], float]]:
-        """(level, lower corner, edge length) of every block, level-0 units."""
+        """(level, lower corner, edge length) of every block, level-0 units. Of
+        the blocks without fluid around a vessel (``fluid="inside"`` of
+        :meth:`add_geometry`) one per level is in the list: it stands for all."""
         self._ready()
         return [(lv, tuple(lo[: self.dim]), size) for lv, lo, size in self._c.blocks()]
 
@@ -400,7 +402,7 @@ class RefinedSolver:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0) -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -470,8 +472,18 @@ class RefinedSolver:
         for :meth:`boundary_force`. Call before :meth:`build`.
         contact_angle: with two fluids, for "staircase" only, as in
         :meth:`Solver.add_geometry`.
+        fluid: "inside" makes the shape a vessel with the fluid inside and
+        solid cells everywhere else, as in :meth:`Solver.add_geometry`. Its
+        whole wall must lie inside one level like that of a body. Blocks
+        without fluid are then not made, which saves their memory and time:
+        a thin vessel in a large box costs about as much as the vessel. All
+        results are the same as with these blocks. They are made with
+        ``method="staircase"``, with two fluids and with
+        :meth:`set_adaptive_refinement`; :meth:`rebuild` is an error without
+        them.
         """
         _check_wetted(contact_angle, method, porosity)
+        vessel = _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity)
         key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
         _combinations.adding(self, *[key] * (key is not None))
         kind = self._wall_method(method, velocity, angular_velocity, porosity, spring)
@@ -492,7 +504,7 @@ class RefinedSolver:
             self._regrid("add_geometry with adaptive refinement")
         id = self._call(RefinedSolver._add_geometry,
                         (shape, scale, offset, method, velocity, angular_velocity, porosity,
-                         permeability, forchheimer, spring, max_level), {})
+                         permeability, forchheimer, spring, max_level, vessel), {})
         return _wetted(self, id, contact_angle)
 
     def _wall_method(self, method, velocity, angular_velocity, porosity=None, spring=None):
@@ -505,9 +517,12 @@ class RefinedSolver:
             kind = "ibm" if spring is not None or any(c != 0.0 for c in v + w) else "interpolated"
         return kind
 
-    def _inside(self, shape, scale, off):
+    def _inside(self, shape, scale, off, vessel=False):
         """``inside(x, y, z)``: True where the points (level-0 units) are in
-        the shape placed by ``scale`` and ``off``."""
+        the shape placed by ``scale`` and ``off``; ``vessel``: outside it."""
+        if vessel:
+            inside = self._inside(shape, scale, off)
+            return lambda x, y, z: ~inside(x, y, z)
         if self.dim == 3:
             if isinstance(shape, (str, _os.PathLike)):
                 shape = load_stl(shape)
@@ -536,13 +551,13 @@ class RefinedSolver:
                              "domain (check its placement and scale)")
 
     def _add_geometry(self, shape, scale, offset, method, velocity, angular_velocity,
-                      porosity, permeability, forchheimer, spring, max_level=None):
+                      porosity, permeability, forchheimer, spring, max_level=None, vessel=False):
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if self.dim == 3 and isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
         id = self._add_shape(shape, scale, off, str(method).lower(), velocity, angular_velocity,
-                             porosity, permeability, forchheimer, spring, max_level)
+                             porosity, permeability, forchheimer, spring, max_level, vessel)
         points = shape[0] if isinstance(shape, tuple) and len(shape) == 2 else shape
         points = _np.asarray(points.vertices if isinstance(points, Mesh) else points, dtype=_np.float64)
         points = float(scale) * points[:, :self.dim] + off[:self.dim]
@@ -555,7 +570,7 @@ class RefinedSolver:
         return id
 
     def _add_shape(self, shape, scale, off, method, velocity, angular_velocity,
-                   porosity, permeability, forchheimer, spring, max_level=None):
+                   porosity, permeability, forchheimer, spring, max_level=None, vessel=False):
         if porosity is not None:
             _check_porous_shape(method, permeability)
             if velocity is not None or angular_velocity is not None or spring is not None:
@@ -585,7 +600,7 @@ class RefinedSolver:
             if velocity is not None or angular_velocity is not None or spring is not None:
                 raise ValueError("add_geometry: a staircase body does not move; give "
                                  "method='ibm' for a moving body")
-            inside = self._inside(shape, scale, off)
+            inside = self._inside(shape, scale, off, vessel)
             id = self.add_boundary("wall")
             self._solid_shapes.append((id, inside))
             return id
@@ -593,9 +608,9 @@ class RefinedSolver:
         walls = self._wall_method(method, velocity, angular_velocity,
                                   spring=spring) == "interpolated"
         if walls:  # the solver marks the cells; `inside` is for the ids this class reports
-            self._wall_shapes.append([None, self._inside(shape, scale, off)])
+            self._wall_shapes.append([None, self._inside(shape, scale, off, vessel)])
         try:
-            id = self._add_body(shape, scale, off, method, v, w, spring, ibm=not walls)
+            id = self._add_body(shape, scale, off, method, v, w, spring, ibm=not walls, vessel=vessel)
         except Exception:
             if walls:
                 self._wall_shapes.pop()
@@ -614,7 +629,7 @@ class RefinedSolver:
                 self._c.set_porous_coverage(zone, *cover)
                 moving[3] = level
 
-    def _add_body(self, shape, scale, off, method, v, w, spring, ibm):
+    def _add_body(self, shape, scale, off, method, v, w, spring, ibm, vessel=False):
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
         elif isinstance(shape, tuple) and len(shape) == 2:
@@ -624,7 +639,7 @@ class RefinedSolver:
                 spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0, 3)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
-                                           float(scale), off, method, v, w, sp, dof)
+                                           float(scale), off, method, v, w, sp, dof, vessel)
             if ibm:
                 _experimental("An immersed body on a refined grid in 3D")
             if spring is not None:
@@ -635,7 +650,7 @@ class RefinedSolver:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
         sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2, 2)
         return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                            off, method, v, w, sp, dof)
+                                            off, method, v, w, sp, dof, vessel)
 
     @_setup()
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:

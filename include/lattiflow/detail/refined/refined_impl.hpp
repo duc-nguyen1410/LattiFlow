@@ -551,6 +551,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
   struct Level {
     int nblocks = 0;
     std::vector<std::array<int, 3>> coords;  // block coordinates at this level
+    LeftOut solid;                           // blocks of solid cells that are not made
+    // fn(block coordinates, block) for every place of this level, also those left out.
+    template <class Fn>
+    void for_each_place(Fn&& fn) const {
+      for (int b = 0; b < nblocks; ++b) fn(coords[b], b);
+      for (const auto& c : solid.places) fn(c, solid.block);
+    }
     FView cur, old;                          // populations at t and (after a step) t - dt
     FlagView flags;
     FlagView inner_ids;  // flags, the cells beside a boundary marked as boundary cells
@@ -915,7 +922,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // Blocks per level, the memory check, then the tables (refined_layout.hpp)
   // copied to the device.
-  void create_levels(const std::set<Key>& leaves);
+  // leave_out: without the blocks of solid cells around a vessel.
+  void create_levels(const std::set<Key>& leaves, bool leave_out);
+
+  // Take these blocks out of the lists of a level (LeftOut).
+  void leave_out_solid(int level, LevelTables& t) const;
 
   // Inlet profile velocities (set_boundary_profile) of every level, at the
   // cells whose id has a profile, halo cells included: the function at the

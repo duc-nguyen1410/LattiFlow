@@ -43,6 +43,10 @@ All notable changes to LattiFlow are listed here. The format follows
   `add_boundary`, and in `add_geometry(..., method="staircase")`, e.g. `sim.set_boundary("y-", "wall", contact_angle=60)`: water that
   spreads on glass, drops on a coated surface. Regular grid in 2D and 3D, refined grid in 2D; `update_boundary` changes it during a
   run. Without the argument every wall has 90 degrees, as before. Example: `examples/drop_on_a_wall.py`. C++: `Boundary::contact_angle`.
+- Flow inside a shape: `add_geometry("artery.stl", fluid="inside")` makes the fluid cells inside the closed surface and the solid
+  outside it, with the wall at its exact position, in 2D (a closed polygon) and 3D, on a regular and a refined grid. Before, the
+  surface had to be put as a hole into a solid box. On a refined grid the blocks without fluid are not made, which saves their memory
+  and time; the results are the same. C++: `GeometryOptions::fluid_inside`.
 - The phase of two fluids is a field by name on a regular grid too (`Solver.mean("phase")`, `extra=("phase",)` of `write_vtk`).
 - One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
   and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run

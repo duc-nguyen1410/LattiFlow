@@ -54,7 +54,8 @@ struct Directions {
 // that is cell (0, 0, 0) of the grid (a window of a larger lattice; cell
 // indices count from it). A window gives the cells and fractions of the whole
 // lattice exactly, for the cells it holds.
-//   inside: cell indices (C order) whose centre is inside the body;
+//   inside: cell indices (C order) whose centre is inside the body, or with fluid_inside
+//           (the shape is a vessel, all around it is solid) those whose centre is outside it;
 //   links:  for fluid cells next to the body, the fraction q in (0, 1] of the
 //           link from the cell centre along c[i] to the surface.
 struct Raster {
@@ -68,9 +69,9 @@ struct Raster {
 };
 
 Raster rasterize(const Mesh& mesh, const Placement& place, std::array<int, 3> n,
-                 const Directions& dirs, std::array<int, 3> lo = {0, 0, 0});
+                 const Directions& dirs, std::array<int, 3> lo = {0, 0, 0}, bool fluid_inside = false);
 Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3> n,
-                 const Directions& dirs, std::array<int, 3> lo = {0, 0, 0});
+                 const Directions& dirs, std::array<int, 3> lo = {0, 0, 0}, bool fluid_inside = false);
 
 }  // namespace detail
 }  // namespace lattiflow

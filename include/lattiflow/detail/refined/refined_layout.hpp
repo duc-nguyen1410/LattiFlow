@@ -29,10 +29,19 @@ namespace lattiflow::detail {
 
 using BlockKey = std::array<int, 4>;  // level, bx, by, bz (block coordinates at that level)
 
+// Blocks that are not made because every cell in them is solid (outside a vessel, GeometryOptions::
+// fluid_inside). One such block is made for all of them: the blocks beside them read that one, and
+// so do the outputs. In the list of neighbours it is a block like any other (-1: another level).
+struct LeftOut {
+  std::vector<std::array<int, 3>> places;  // block coordinates
+  int block = -1;                          // the block made for them, or -1: nothing is left out
+};
+
 // One level's blocks and tables (host).
 struct LevelTables {
   int nblocks = 0;
   std::vector<std::array<int, 3>> coords;  // block coordinates at this level
+  LeftOut solid;
   std::vector<CellId> flags;               // (cell, block): cell ids, halo included
   std::vector<HaloEntry> halo;             // halo cells fed by another level
   std::vector<int> mom_cells;              // cell, block, cell, block, ...: moment records

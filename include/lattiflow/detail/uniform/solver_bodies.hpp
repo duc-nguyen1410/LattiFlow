@@ -128,7 +128,8 @@ auto KokkosSolver<S, Exec, Real>::add_geometry(const Mesh& mesh, const GeometryO
   if (S::dim != 3)
     throw std::invalid_argument("lattiflow::add_geometry: a Mesh needs a 3D lattice (use a "
                                 "Polygon in 2D)");
-  auto r = detail::rasterize(mesh, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs());
+  check_vessel(o);
+  auto r = detail::rasterize(mesh, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs(), {0, 0, 0}, o.fluid_inside);
   if (uses_ibm(o)) return add_ibm_body(make_markers(mesh, o.placement, kIbmSpacing, kIbmRetraction), r, o);
   return add_body(r, o);
 }
@@ -139,7 +140,8 @@ auto KokkosSolver<S, Exec, Real>::add_geometry(const Polygon& polygon,
   if (S::dim != 2)
     throw std::invalid_argument("lattiflow::add_geometry: a Polygon needs a 2D lattice (use a "
                                 "Mesh in 3D)");
-  auto r = detail::rasterize(polygon, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs());
+  check_vessel(o);
+  auto r = detail::rasterize(polygon, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs(), {0, 0, 0}, o.fluid_inside);
   if (uses_ibm(o)) return add_ibm_body(make_markers(polygon, o.placement, kIbmSpacing, kIbmRetraction), r, o);
   return add_body(r, o);
 }
@@ -222,6 +224,9 @@ auto KokkosSolver<S, Exec, Real>::add_body(const detail::Raster& r, const Geomet
   if (r.inside.empty())
     throw std::invalid_argument("lattiflow::add_geometry: the body covers no cell centre (check "
                                 "its placement and size)");
+  if (o.fluid_inside && r.inside.size() == std::size_t(cells_))
+    throw std::invalid_argument("lattiflow::add_geometry: the shape holds no cell centre (check its "
+                                "placement and size)");
   const CellId id = add_boundary({BoundaryType::Wall});
   if (ids_host_.empty()) ids_host_.assign(std::size_t(cells_), kFluid);
   for (std::int64_t c : r.inside) ids_host_[std::size_t(c)] = id;

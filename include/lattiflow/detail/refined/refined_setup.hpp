@@ -80,17 +80,24 @@ void RefinedKokkosSolver<S, Exec, Real, B>::build(const GeometryFn& geometry,
           for (int cx = 0; cx < e; ++cx, ++k)
             if (inside(cx) && inside(cy) && (D == 2 || inside(cz)) && ids[k] == kFluid)
               ids[k] = ibm[k];
+    // Refinement::near of a vessel is for its wall, not for the solid cells far from the fluid.
+    const std::ptrdiff_t per = std::ptrdiff_t(e) * e * ez;
+    for (const WallBody& w : wall_bodies_)
+      for (auto own = ids.begin(); w.fluid_inside && own != ids.end(); own += per)
+        if (std::all_of(own, own + per, [&](CellId id) { return id == w.id; })) std::fill(own, own + per, kFluid);
     return ids;
   };
   const std::set<Key> leaves = make_leaves<D, B>(nb_, refinement, eval);
   try {
-    create_levels(leaves);
+    create_levels(leaves, !refinement.adaptive && !two_.on);
     fill_profiles();
     std::vector<std::vector<std::array<int, 3>>> coords;
+    std::vector<LeftOut> solid;
     for (const auto& l : levels_) coords.push_back(l.coords);
+    for (const auto& l : levels_) solid.push_back(l.solid);
     using Change = typename RefinedIbm<S, Exec, Real, B>::Change;
     if (refinement.adaptive) ibm_.at_next_change(Change::Later);
-    ibm_.built(coords, nb_);
+    ibm_.built(coords, nb_, solid);
     fill_flow({}, 1.0, 0.0, 0.0, 0.0);
     restart_ = [this] { fill_flow({}, 1.0, 0.0, 0.0, 0.0); };
     if (two_.on) set_phase({}, {});
@@ -325,17 +332,51 @@ std::vector<CellId> RefinedKokkosSolver<S, Exec, Real, B>::eval_geometry(int lev
 }
 
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::create_levels(const std::set<Key>& leaves) {
+void RefinedKokkosSolver<S, Exec, Real, B>::leave_out_solid(int level, LevelTables& t) const {
+  constexpr std::size_t kAtOnce = 1024;  // blocks, for the memory of the geometry function
+  for (const WallBody& w : wall_bodies_) {
+    if (!w.fluid_inside) continue;
+    std::vector<std::array<int, 3>> made;
+    for (std::size_t first = 0; first < t.coords.size(); first += kAtOnce) {
+      const std::size_t n = std::min(kAtOnce, t.coords.size() - first);
+      std::vector<std::array<int, 3>> corners;
+      for (std::size_t b = first; b < first + n; ++b)
+        corners.push_back({t.coords[b][0] * B, t.coords[b][1] * B, t.coords[b][2] * B});
+      const std::vector<CellId> ids = eval_geometry(level, corners, B);
+      for (std::size_t b = 0; b < n; ++b) {
+        const auto own = ids.begin() + std::ptrdiff_t(b * Shape::interior);
+        const bool solid = std::all_of(own, own + Shape::interior, [&](CellId id) { return id == w.id; });
+        if (solid && t.solid.block >= 0) {
+          t.solid.places.push_back(t.coords[first + b]);
+          continue;
+        }
+        if (solid) t.solid.block = int(made.size());
+        made.push_back(t.coords[first + b]);
+      }
+    }
+    t.coords = std::move(made);
+    t.nblocks = int(t.coords.size());
+    return;  // one vessel per grid: a second one makes the first solid
+  }
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::create_levels(const std::set<Key>& leaves, bool leave_out) {
   std::vector<LevelTables> t = block_lists(leaves);
   const int nlev = int(t.size());
   levels_.assign(nlev, Level{});
   for (int L = 0; L < nlev; ++L) {
+    if (leave_out) leave_out_solid(L, t[L]);
     levels_[L].nblocks = t[L].nblocks;
     levels_[L].coords = t[L].coords;
+    levels_[L].solid = t[L].solid;
   }
 
   require_free(memory_bytes());
-  make_tables<D, B>(BlockTree<D>(nb_, t), t, geometry_eval());
+  BlockTree<D> tree(nb_, t);
+  for (int L = 0; L < nlev; ++L)
+    for (const auto& c : t[L].solid.places) tree.nodes[tree.make({L, c[0], c[1], c[2]})].block = t[L].solid.block;
+  make_tables<D, B>(tree, t, geometry_eval());
   make_wall_links(t);
 
   has_boundaries_ = false;

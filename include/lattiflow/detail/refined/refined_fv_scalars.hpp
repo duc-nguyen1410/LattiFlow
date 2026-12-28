@@ -31,15 +31,17 @@ void RefinedKokkosSolver<S, Exec, Real, B>::alloc_fv(int s) {
   if (!any_fv()) {
     std::vector<std::vector<std::array<int, 3>>> coords;
     std::vector<NbrView> nbr;
+    std::vector<LeftOut> solid;
     std::vector<Kokkos::View<CellId**, Kokkos::LayoutLeft, Kokkos::HostSpace>> ids;
     for (const Level& l : levels_) {
       coords.push_back(l.coords);
       nbr.push_back(l.nbr);
+      solid.push_back(l.solid);
       ids.push_back(Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags));
     }
     fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
       return ids[L](Shape::index(x, y, z), b);
-    });
+    }, solid);
     fv_geometry(ids);
     for (Level& l : levels_) l.given = l.force;
     for (Level& l : levels_) l.given_state = l.force_state;

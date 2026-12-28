@@ -192,6 +192,29 @@ void fill_rows(std::vector<std::vector<double>>& crossings, const std::array<int
     }
 }
 
+// Fluid inside the shape: the cells outside it are the solid ones.
+void swap_sides(std::vector<std::uint8_t>& inside, std::vector<std::int64_t>& list) {
+  list.clear();
+  for (std::size_t c = 0; c < inside.size(); ++c)
+    if ((inside[c] ^= 1) != 0) list.push_back(std::int64_t(c));
+}
+
+// A vessel with a hole in its surface has no inside: rays through the hole count wrongly.
+void require_closed(const std::vector<V3>& v, const std::vector<std::array<int, 3>>& tris) {
+  std::map<V3, int> ids;
+  std::map<std::pair<int, int>, int> edges;  // -> number of triangles with this edge
+  for (const auto& t : tris) {
+    int id[3];
+    for (int k = 0; k < 3; ++k) id[k] = ids.try_emplace(v[t[k]], int(ids.size())).first->second;
+    for (int k = 0; k < 3; ++k) ++edges[std::minmax(id[k], id[(k + 1) % 3])];
+  }
+  const auto open = std::count_if(edges.begin(), edges.end(), [](const auto& e) { return e.second % 2 != 0; });
+  if (open > 0)
+    throw std::invalid_argument("lattiflow::add_geometry: fluid inside a shape needs a closed surface, and " +
+                                std::to_string(open) + " edges of this mesh belong to one triangle only. Close "
+                                "the ends of the vessel, outside the box if the flow enters or leaves there");
+}
+
 // Links: for every inside cell s and direction k, the fluid cell f = s - c_k
 // gets the fraction q of its link f -> f + c_k at which `hit` finds the surface.
 template <class Hit>
@@ -218,12 +241,13 @@ void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::
 }  // namespace
 
 Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3> n,
-                 const Directions& d, std::array<int, 3> lo) {
+                 const Directions& d, std::array<int, 3> lo, bool fluid_inside) {
   if (mesh_in.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
   std::vector<V3> v(mesh_in.vertices.size());
   for (std::size_t k = 0; k < v.size(); ++k)
     for (int a = 0; a < 3; ++a) v[k][a] = place.scale * mesh_in.vertices[k][a] + place.offset[a];
   const auto& tris = mesh_in.triangles;
+  if (fluid_inside) require_closed(v, tris);
 
   // Crossings of the +x ray through every (y, z) row centre.
   std::vector<std::vector<double>> crossings(std::size_t(n[1]) * n[2]);
@@ -252,6 +276,7 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
   Raster r;
   std::vector<std::uint8_t> inside(std::size_t(n[0]) * n[1] * n[2], 0);
   fill_rows(crossings, n, lo, inside, r.inside);
+  if (fluid_inside) swap_sides(inside, r.inside);
 
   // Triangles binned in boxes of 4 cells for the link intersections.
   constexpr int kBin = 4;
@@ -303,7 +328,7 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
 }
 
 Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3> n,
-                 const Directions& d, std::array<int, 3> lo) {
+                 const Directions& d, std::array<int, 3> lo, bool fluid_inside) {
   const std::size_t np = poly.points.size();
   if (np < 3) throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
   std::vector<std::array<double, 2>> p(np);
@@ -326,6 +351,7 @@ Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3>
   Raster r;
   std::vector<std::uint8_t> inside(std::size_t(n[0]) * n[1] * n[2], 0);
   fill_rows(crossings, n, lo, inside, r.inside);
+  if (fluid_inside) swap_sides(inside, r.inside);
   // Nearest crossing of the segment a + s dir with the polygon edges.
   const auto hit = [&](const V3& a, const V3& dir) {
     double best = 2.0;

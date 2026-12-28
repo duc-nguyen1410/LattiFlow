@@ -999,6 +999,11 @@ void links_stay(const TransferPlan<S::dim>& plan, const std::vector<LevelTables>
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
   if (two_.on) return;  // check_two_fluids()
+  for (const Level& l : levels_)
+    if (l.solid.block >= 0)
+      throw std::logic_error(std::string("lattiflow::RefinedSolver::") + call +
+                             ": build() left out the blocks around the vessel (fluid inside a shape). For new "
+                             "blocks during a run give build() Refinement::adaptive");
   const char* no = ibm_.num_bodies() > 0 && call == std::string("rebuild") ? "immersed bodies (IBM)"
                    : !avg_.levels.empty()             ? "time averages (start_averaging)"
                                                       : nullptr;

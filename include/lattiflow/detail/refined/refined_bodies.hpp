@@ -92,6 +92,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_geometry(const Mesh& mesh,
     throw std::invalid_argument("lattiflow::RefinedSolver::add_geometry: a Mesh needs a 3D "
                                 "lattice (use a Polygon in 2D)");
   if (mesh.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+  check_vessel(o);
   if (is_wall_body(o)) return add_wall_body(mesh, o);
   return add_ibm(
       [mesh, pl = o.placement](double f) {
@@ -111,6 +112,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_geometry(const Polygon& poly,
                                 "lattice (use a Mesh in 3D)");
   if (poly.points.size() < 3)
     throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
+  check_vessel(o);
   if (is_wall_body(o)) return add_wall_body(poly, o);
   return add_ibm(
       [poly, pl = o.placement](double f) {
@@ -212,7 +214,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_wall_body(const Body& body,
         "the refinement is static and build() marks the cells of the body. After build() "
         "only immersed boundary bodies (WallMethod::IBM) can be added");
   const CellId id = add_boundary({BoundaryType::Wall});
-  wall_bodies_.push_back(make_wall_body(id, body, o.placement));
+  wall_bodies_.push_back(make_wall_body(id, body, o.placement, o.fluid_inside));
   return id;
 }
 
@@ -245,7 +247,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::mark_wall_bodies(int level,
   for (int w = 0; w < int(wall_bodies_.size()); ++w) {
     std::array<int, 3> lo, n;
     body_window(wall_bodies_[w], level, g, D, lo, n);
-    if (n[0] <= 0 || n[1] <= 0 || n[2] <= 0) continue;
+    const bool all = wall_bodies_[w].fluid_inside;  // solid everywhere but inside the shape
+    if (!all && (n[0] <= 0 || n[1] <= 0 || n[2] <= 0)) continue;
     const auto reaches = [&](int c, int a) {  // cells c .. c + extent - 1 (periodic) meet the window
       for (int i = 0; i < (a < D ? extent : 1); ++i) {
         const int v = wrapped(c + i, g[a]);
@@ -256,7 +259,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::mark_wall_bodies(int level,
     const WallRaster* r = nullptr;
     std::size_t k = 0;
     for (const auto& c : corners) {
-      if (!(reaches(c[0], 0) && reaches(c[1], 1) && reaches(c[2], 2))) {
+      if (!all && !(reaches(c[0], 0) && reaches(c[1], 1) && reaches(c[2], 2))) {
         k += std::size_t(extent) * extent * ez;
         continue;
       }
@@ -275,8 +278,10 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::make_wall_links(const std::vector<LevelTables>& t) {
   if (wall_bodies_.empty()) return;
   std::vector<long long> cells(wall_bodies_.size(), 0);
+  long long all = 0;
   for (int L = 0; L < int(t.size()); ++L) {
     Level& l = levels_[L];
+    all += (long long)(l.nblocks) * Shape::interior;
     std::vector<const WallRaster*> rasters(wall_bodies_.size(), nullptr);
     for (int w = 0; w < int(wall_bodies_.size()); ++w)
       if (auto it = wall_rasters_.find({w, L}); it != wall_rasters_.end()) rasters[w] = &it->second;
@@ -302,6 +307,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::make_wall_links(const std::vector<Le
                                    Kokkos::MemoryTraits<Kokkos::Unmanaged>>(lt.q.data(), rows,
                                                                             S::Q));
   }
+  for (std::size_t w = 0; w < wall_bodies_.size(); ++w)
+    if (wall_bodies_[w].fluid_inside && cells[w] == all)
+      throw std::invalid_argument("lattiflow::add_geometry: the shape holds no cell centre (check its "
+                                  "placement and size)");
   for (std::size_t w = 0; w < wall_bodies_.size(); ++w)
     if (cells[w] == 0)
       throw std::invalid_argument(

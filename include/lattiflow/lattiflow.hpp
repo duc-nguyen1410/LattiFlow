@@ -261,7 +261,20 @@ struct GeometryOptions {
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
   SpringMount spring;  // mass > 0: spring-mounted body (IBM)
+  // The shape is a vessel: the fluid is inside it and every cell outside it is solid. The surface must
+  // be closed. Only at rest, with Interpolated (Auto) or Staircase walls.
+  bool fluid_inside = false;
 };
+
+// Whether a vessel is given together with what only a body in the flow can have.
+inline void check_vessel(const GeometryOptions& o) {
+  if (!o.fluid_inside) return;
+  bool moves = o.method == WallMethod::IBM || o.spring.mass > 0;
+  for (int a = 0; a < 3; ++a) moves = moves || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
+  if (moves)
+    throw std::invalid_argument("lattiflow::add_geometry: a shape with the fluid inside does not move: no velocity, "
+                                "angular_velocity, spring or WallMethod::IBM");
+}
 
 // The part of a unit cell that a porous shape fills, on a grid fixed to the shape:
 // values[i + n[0] (j + n[1] k)] is that part for a cell with its centre at

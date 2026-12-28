@@ -66,10 +66,13 @@ struct WallBody {
   std::variant<Polygon, Mesh> shape;
   Placement place;
   std::array<double, 3> lo{0.0, 0.0, 0.0}, hi{0.0, 0.0, 0.0};  // box around the placed body
+  bool fluid_inside = false;  // GeometryOptions::fluid_inside: the cells outside the shape are solid
 };
 
-inline WallBody make_wall_body(CellId id, std::variant<Polygon, Mesh> shape, const Placement& place) {
+inline WallBody make_wall_body(CellId id, std::variant<Polygon, Mesh> shape, const Placement& place,
+                               bool fluid_inside = false) {
   WallBody b;
+  b.fluid_inside = fluid_inside;
   b.id = id;
   b.place = place;
   bool first = true;
@@ -90,16 +93,17 @@ inline WallBody make_wall_body(CellId id, std::variant<Polygon, Mesh> shape, con
 }
 
 // The body at one level: the window (lower corner and size, in that level's
-// cells) that holds it, which cells of the window are inside, and the links.
+// cells) that holds it, which cells of the window are solid, and the links.
 struct WallRaster {
+  bool outside = false;  // whether the cells around the window are solid (fluid inside the shape)
   std::array<int, 3> lo{0, 0, 0}, n{0, 0, 0};
-  std::vector<std::uint8_t> inside;  // window cells, C order
+  std::vector<std::uint8_t> inside;  // window cells, C order: solid
   std::vector<Raster::Link> links;   // cell: index in the window (C order)
   bool has(int x, int y, int z) const {
     x -= lo[0];
     y -= lo[1];
     z -= lo[2];
-    if (x < 0 || y < 0 || z < 0 || x >= n[0] || y >= n[1] || z >= n[2]) return false;
+    if (x < 0 || y < 0 || z < 0 || x >= n[0] || y >= n[1] || z >= n[2]) return outside;
     return inside[(std::size_t(x) * n[1] + y) * n[2] + z] != 0;
   }
 };
@@ -122,6 +126,7 @@ inline void body_window(const WallBody& b, int level, const std::array<int, 3>& 
 inline WallRaster rasterize_body(const WallBody& b, int level, const std::array<int, 3>& grid,
                                  int dim, const Directions& dirs) {
   WallRaster w;
+  w.outside = b.fluid_inside;
   body_window(b, level, grid, dim, w.lo, w.n);
   if (w.n[0] <= 0 || w.n[1] <= 0 || w.n[2] <= 0) {
     w.n = {0, 0, 0};
@@ -131,7 +136,8 @@ inline WallRaster rasterize_body(const WallBody& b, int level, const std::array<
   Placement p = b.place;
   p.scale *= f;
   for (double& v : p.offset) v *= f;
-  Raster r = std::visit([&](const auto& s) { return rasterize(s, p, w.n, dirs, w.lo); }, b.shape);
+  Raster r = std::visit([&](const auto& s) { return rasterize(s, p, w.n, dirs, w.lo, b.fluid_inside); },
+                        b.shape);
   w.inside.assign(std::size_t(w.n[0]) * w.n[1] * w.n[2], 0);
   for (std::int64_t c : r.inside) w.inside[std::size_t(c)] = 1;
   w.links = std::move(r.links);

@@ -321,8 +321,9 @@ lattiflow::GeometryOptions make_geometry_options(double scale, std::array<double
                                                  std::array<double, 3> velocity,
                                                  std::array<double, 3> angular_velocity,
                                                  std::array<double, 4> spring,
-                                                 std::array<bool, 3> dof) {
+                                                 std::array<bool, 3> dof, bool fluid_inside = false) {
   lattiflow::GeometryOptions o;
+  o.fluid_inside = fluid_inside;
   o.spring.mass = spring[0];  // spring = (mass, stiffness, damping ratio, unused)
   o.spring.stiffness = spring[1];
   o.spring.damping = spring[2];
@@ -557,22 +558,22 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
-                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
            })
       .def("add_geometry_polygon",
            [](PySolver& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
-                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
            })
       .def("set_body_motion",
            [](PySolver& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
@@ -1176,22 +1177,22 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
-                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
            })
       .def("add_geometry_polygon",
            [](PyRefined& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
-                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
            })
       .def("set_body_motion",
            [](PyRefined& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {

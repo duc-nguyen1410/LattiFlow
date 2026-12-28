@@ -196,7 +196,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_adaptive_refinement(const Adapti
 // The shapes at rest of r.near: cells with the id of a wall or of a porous zone. The blocks at a
 // shape, those with its cells in them or within kNearMargin cells as make_leaves() looks, must be
 // on one level, that of the shape (level -1: the finest level found at it, at least max_level).
-// They are added to `keep`, so that they stay whole. Else an error that names the shape, its
+// They are added to `keep`, so that they stay whole. Blocks of solid cells around a vessel may be
+// coarser. Else an error that names the shape, its
 // level, the level found and the place.
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::shapes_at_rest(const AdaptiveRefinement& r,
@@ -210,6 +211,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::shapes_at_rest(const AdaptiveRefinem
     bool inside;  // cells of the shape in the block itself
   };
   std::vector<std::vector<At>> at(shapes.size());
+  const auto is_vessel = [this](CellId id) {
+    return std::any_of(wall_bodies_.begin(), wall_bodies_.end(),
+                       [&](const WallBody& w) { return w.id == id && w.fluid_inside; });
+  };
   constexpr int m = kNearMargin, e = B + 2 * m, ez = D == 3 ? e : 1;
   for (int L = 0; L < num_levels(); ++L) {
     std::vector<std::array<int, 3>> corners;
@@ -218,7 +223,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::shapes_at_rest(const AdaptiveRefinem
     const std::vector<CellId> ids = eval_geometry(L, corners, e);
     std::size_t k = 0;
     for (const auto& c : levels_[L].coords) {
-      std::vector<char> near(shapes.size(), 0), inside(shapes.size(), 0);
+      std::vector<char> near(shapes.size(), 0);
+      std::vector<int> inside(shapes.size(), 0);  // cells
       for (int z = 0; z < ez; ++z)
         for (int y = 0; y < e; ++y)
           for (int x = 0; x < e; ++x, ++k) {
@@ -227,11 +233,13 @@ void RefinedKokkosSolver<S, Exec, Real, B>::shapes_at_rest(const AdaptiveRefinem
             for (std::size_t i = 0; i < shapes.size(); ++i)
               if (ids[k] == shapes[i].id) {
                 near[i] = 1;
-                inside[i] = inside[i] || own;
+                inside[i] += own;
               }
           }
       for (std::size_t i = 0; i < shapes.size(); ++i)
-        if (near[i]) at[i].push_back({{L, c[0], c[1], c[2]}, bool(inside[i])});
+        if (near[i])
+          at[i].push_back({{L, c[0], c[1], c[2]},
+                           inside[i] > 0 && !(inside[i] == Shape::interior && is_vessel(shapes[i].id))});
     }
   }
   for (std::size_t i = 0; i < shapes.size(); ++i) {

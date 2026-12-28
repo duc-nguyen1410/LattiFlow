@@ -418,6 +418,20 @@ def _check_wetted(contact_angle, method, porosity):
                          "the only one that works with two fluids")
 
 
+def _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity) -> bool:
+    """Whether a shape of add_geometry has the fluid inside; what does not go with it is an error."""
+    if fluid not in ("outside", "inside"):
+        raise ValueError(f'add_geometry: fluid is "outside" or "inside" of the shape, got {fluid!r}')
+    if fluid == "inside" and porosity is not None:
+        raise ValueError('add_geometry: a shape with fluid="inside" is not porous; add the porous part as '
+                         "a shape of its own")
+    if fluid == "inside" and (str(method).lower() == "ibm" or any(
+            a is not None for a in (velocity, angular_velocity, spring))):
+        raise ValueError('add_geometry: a shape with fluid="inside" does not move: no velocity, '
+                         'angular_velocity, spring or method="ibm"')
+    return fluid == "inside"
+
+
 def _wetted(sim, id, contact_angle):
     """The body ``id`` of add_geometry with its contact angle."""
     if contact_angle != 90:
@@ -909,7 +923,7 @@ class Solver:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0) -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -982,6 +996,18 @@ class Solver:
             :meth:`add_boundary`; only for ``method="staircase"``, the bodies
             that work with them.
 
+        fluid: "outside" (default: the shape is a body in the flow) or
+            "inside": the shape is a vessel, e.g. the surface of an artery.
+            The fluid is inside it, and every cell whose centre is outside it
+            is solid, up to the faces of the box; also cells of an earlier
+            inlet or outlet there. The wall is at its exact position as for
+            a body (``method`` "auto", "interpolated" or "staircase"), and
+            :meth:`boundary_force` gives the force of the fluid on it. The
+            surface must be closed; where the flow enters or leaves through a
+            face of the box, let the shape reach beyond that face. The vessel
+            does not move and is not porous. One vessel per grid: a second
+            one would make the first solid.
+
         Call after setting ``geometry`` (which replaces bodies too).
         """
         if max_level is not None:
@@ -990,6 +1016,7 @@ class Solver:
                              "to Solver and call set_adaptive_refinement() "
                              '(lattiflow.Simulation: refine="adaptive")')
         _check_wetted(contact_angle, method, porosity)
+        vessel = _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity)
         key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
         _combinations.adding(self, *[key] * (key is not None))
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
@@ -1029,7 +1056,7 @@ class Solver:
                 spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0, 3)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
-                                           float(scale), off, method, v, w, sp, dof)
+                                           float(scale), off, method, v, w, sp, dof, vessel)
             if spring is not None:
                 _experimental("A spring-mounted body in 3D")
             self._in_use |= {key} - {None}
@@ -1039,7 +1066,7 @@ class Solver:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
         sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2, 2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                          off, method, v, w, sp, dof)
+                                          off, method, v, w, sp, dof, vessel)
         self._in_use |= {key} - {None}
         return _wetted(self, id, contact_angle)
 

@@ -165,15 +165,18 @@ class RefinedWeno {
            std::size_t(Block::cells) * ((Dim + 1) * (1 + bounded) * sizeof(Real) + 2 * sizeof(double));
   }
 
-  // Tables of every level. flag_at(L, b, x, y, z): id of an interior cell.
+  // Tables of every level. flag_at(L, b, x, y, z): id of an interior cell. solid: per level, the
+  // blocks that are not made (LeftOut), or nothing.
   template <class FlagAt>
   void build(const std::array<int, 3>& nb, const std::vector<std::vector<std::array<int, 3>>>& coords,
-             const std::vector<NbrView>& nbr, const FlagAt& flag_at) {
+             const std::vector<NbrView>& nbr, const FlagAt& flag_at, const std::vector<LeftOut>& solid = {}) {
     const int nlev = int(coords.size());
     levels.assign(nlev, Level{});
     std::vector<std::map<std::array<int, 3>, int>> index(nlev);
     for (int L = 0; L < nlev; ++L)
       for (int b = 0; b < int(coords[L].size()); ++b) index[L][coords[L][b]] = b;
+    for (int L = 0; L < int(solid.size()); ++L)
+      for (const auto& c : solid[L].places) index[L][c] = solid[L].block;
     const auto find = [&](int L, const std::array<int, 3>& g) {  // block of cell g, or -1
       if (L < 0 || L >= nlev) return -1;
       const auto it = index[L].find({g[0] / B, g[1] / B, Dim == 3 ? g[2] / B : 0});

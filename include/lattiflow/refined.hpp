@@ -141,7 +141,7 @@ class RefinedSolver {
   virtual std::string backend() const = 0;
   virtual int num_levels() const = 0;  // after build()
   virtual double tau(int level) const = 0;
-  virtual std::vector<BlockInfo> blocks() const = 0;
+  virtual std::vector<BlockInfo> blocks() const = 0;  // one per level for all left out around a vessel
   virtual long long num_cells() const = 0;        // cells of all levels
   virtual long long num_fluid_cells() const = 0;  // fluid cells of all levels
   virtual std::size_t memory_bytes() const = 0;

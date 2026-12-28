@@ -380,13 +380,15 @@ class RefinedIbm {
   // every level (coords: block coordinates per level; nb0: level-0 blocks per
   // direction), then the bodies as at_next_change() said (Change::Place if it
   // was not called).
-  void built(const std::vector<std::vector<std::array<int, 3>>>& coords, std::array<int, 3> nb0) {
+  // solid: per level, the blocks that are not made (LeftOut), or nothing.
+  void built(const std::vector<std::vector<std::array<int, 3>>>& coords, std::array<int, 3> nb0,
+             const std::vector<LeftOut>& solid = {}) {
     const Change how = next_;
     next_ = Change::Place;
     nb0_ = nb0;
     if (how == Change::Keep) return keep(coords);
     lev_.assign(coords.size(), LevelData{});
-    for (std::size_t L = 0; L < coords.size(); ++L) lookup(lev_[L], coords[L]);
+    for (std::size_t L = 0; L < coords.size(); ++L) lookup(lev_[L], coords[L], solid.empty() ? LeftOut{} : solid[L]);
     built_ = true;
     for (int k = 0; k < int(bodies_.size()); ++k)
       place(k, how == Change::File ? "load_checkpoint" : "build", how == Change::Place);
@@ -1023,14 +1025,16 @@ class RefinedIbm {
   }
 
   // The block lookup of one level from the coordinates of its blocks.
-  static void lookup(LevelData& l, const std::vector<std::array<int, 3>>& coords) {
+  static void lookup(LevelData& l, const std::vector<std::array<int, 3>>& coords, const LeftOut& solid = {}) {
     l.nblocks = int(coords.size());
+    std::vector<std::array<int, 3>> places = coords;
+    places.insert(places.end(), solid.places.begin(), solid.places.end());
     int hi[3] = {0, 0, 0};
     for (int a = 0; a < 3; ++a) {
       l.lo[a] = 1 << 30;
       hi[a] = -1;
     }
-    for (const auto& c : coords)
+    for (const auto& c : places)
       for (int a = 0; a < 3; ++a) {
         l.lo[a] = std::min(l.lo[a], c[a]);
         hi[a] = std::max(hi[a], c[a]);
@@ -1038,10 +1042,10 @@ class RefinedIbm {
     for (int a = 0; a < 3; ++a) l.n[a] = l.nblocks ? hi[a] - l.lo[a] + 1 : 1;
     if (!l.nblocks) l.lo[0] = l.lo[1] = l.lo[2] = 0;
     l.host_blk.assign(std::size_t(l.n[0]) * l.n[1] * l.n[2], l.nblocks);
-    for (int k = 0; k < l.nblocks; ++k) {
-      const auto& c = coords[k];
+    for (int k = 0; k < int(places.size()); ++k) {
+      const auto& c = places[k];
       l.host_blk[c[0] - l.lo[0] + std::size_t(l.n[0]) * (c[1] - l.lo[1] + std::size_t(l.n[1]) *
-                                                         (c[2] - l.lo[2]))] = k;
+                                                         (c[2] - l.lo[2]))] = k < l.nblocks ? k : solid.block;
     }
     l.blk = LocView();  // locator() makes it again
   }

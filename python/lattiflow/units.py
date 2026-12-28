@@ -2094,7 +2094,7 @@ class Simulation:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0) -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
         moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
         spring and moves under the force of the fluid (``spring``). With
@@ -2205,6 +2205,23 @@ class Simulation:
             With two fluids (:meth:`add_phase_field`), as in
             :meth:`set_boundary`; only for ``method="staircase"``, the bodies
             that work with them.
+        fluid : {"outside", "inside"}
+            "inside": the shape is a vessel, not a body. The fluid is inside
+            it and everything outside it is solid, so the surface of an
+            artery from a scan can be used as it is::
+
+                sim.set_boundary("x-", "velocity", velocity=(0.2, 0, 0))
+                sim.set_boundary("x+", "pressure")
+                wall = sim.add_geometry("artery.stl", scale=1e-3, fluid="inside")
+
+            The surface must be closed. Where blood enters or leaves through
+            a face of the box, let the vessel reach beyond that face; the
+            condition of the face then acts on the part inside the vessel.
+            The wall is at its exact position between the cells
+            (``method="staircase"``: in steps of one cell). It does not move
+            and is not porous. On a refined grid (``refine=[]`` is enough)
+            the blocks without fluid are not made: a thin vessel in a large
+            box then costs about as much as the vessel, not the box.
         """
         if self._refined and (self._fluids is not None or contact_angle != 90):
             raise NotImplementedError(_FLUID_BODIES)
@@ -2223,6 +2240,8 @@ class Simulation:
             place["max_level"] = max_level
         if contact_angle != 90:
             place["contact_angle"] = contact_angle
+        if fluid != "outside":
+            place["fluid"] = fluid
         if porosity is not None or permeability is not None or forchheimer is not None:
             if porosity is not None and permeability is None:
                 raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "

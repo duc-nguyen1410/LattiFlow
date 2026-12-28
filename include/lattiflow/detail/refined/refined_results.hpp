@@ -214,7 +214,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::locate(const std::vector<std::array<
   std::vector<std::vector<std::array<int, 3>>> found(num_levels());
   std::vector<std::map<std::array<int, 3>, int>> index(num_levels());
   for (int L = 0; L < num_levels(); ++L)
-    for (int b = 0; b < levels_[L].nblocks; ++b) index[L][levels_[L].coords[b]] = b;
+    levels_[L].for_each_place([&](const auto& c, int b) { index[L][c] = b; });
   for (std::size_t k = 0; k < cells.size(); ++k) {
     const auto& c = cells[k];
     for (int d = 0; d < 3; ++d)
@@ -262,13 +262,11 @@ template <class S, class Exec, class Real, int B>
 template <class Fn>
 void RefinedKokkosSolver<S, Exec, Real, B>::for_each_sample(int L, int M, Fn&& fn) const {
   const auto n = grid(M);
-  const Level& l = levels_[L];
-  for (int b = 0; b < l.nblocks; ++b)
+  levels_[L].for_each_place([&](const std::array<int, 3>& at, int b) {
     for (int r = 0; r < Shape::interior; ++r) {
       int x, y, z;
       Shape::coords(r, x, y, z);
-      const std::array<int, 3> g = {l.coords[b][0] * kB + x, l.coords[b][1] * kB + y,
-                                    l.coords[b][2] * kB + z};
+      const std::array<int, 3> g = {at[0] * kB + x, at[1] * kB + y, at[2] * kB + z};
       if (L >= M) {
         const int s = L - M;
         const std::size_t o =
@@ -286,6 +284,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::for_each_sample(int L, int M, Fn&& f
             }
       }
     }
+  });
 }
 
 template <class S, class Exec, class Real, int B>
@@ -331,11 +330,12 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::level_box(int L) const -> LevelBox {
   if (l.coords.empty()) return box;  // refined everywhere
   std::array<int, 3> hi{0, 0, 0};
   box.lo = {INT_MAX, INT_MAX, D == 3 ? INT_MAX : 0};
-  for (const auto& c : l.coords)
+  l.for_each_place([&](const std::array<int, 3>& c, int) {
     for (int d = 0; d < D; ++d) {
       box.lo[d] = std::min(box.lo[d], c[d] * kB);
       hi[d] = std::max(hi[d], (c[d] + 1) * kB);
     }
+  });
   for (int d = 0; d < 3; ++d) box.n[d] = d < D ? hi[d] - box.lo[d] : 1;
   box.owned.assign(std::size_t(box.n[0]) * box.n[1] * box.n[2], 0);
   for_each_box_cell(L, box, [&](int, int, std::size_t o) { box.owned[o] = 1; });
@@ -712,15 +712,15 @@ template <class S, class Exec, class Real, int B>
 template <class Fn>
 void RefinedKokkosSolver<S, Exec, Real, B>::for_each_box_cell(int L, const LevelBox& box,
     Fn&& fn) const {
-  const Level& l = levels_[L];
-  for (int b = 0; b < l.nblocks; ++b)
+  levels_[L].for_each_place([&](const std::array<int, 3>& at, int b) {
     for (int r = 0; r < Shape::interior; ++r) {
       int x, y, z;
       Shape::coords(r, x, y, z);
-      const int g[3] = {l.coords[b][0] * kB + x - box.lo[0], l.coords[b][1] * kB + y - box.lo[1],
-                        D == 3 ? l.coords[b][2] * kB + z - box.lo[2] : 0};
+      const int g[3] = {at[0] * kB + x - box.lo[0], at[1] * kB + y - box.lo[1],
+                        D == 3 ? at[2] * kB + z - box.lo[2] : 0};
       fn(b, r, (std::size_t(g[0]) * box.n[1] + g[1]) * box.n[2] + g[2]);
     }
+  });
 }
 
 }  // namespace lattiflow::detail
