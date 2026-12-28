@@ -3,7 +3,7 @@
 Source: `include/lattiflow/detail/cell/weno_scalar.hpp` (the face fluxes and one
 Runge-Kutta stage), `include/lattiflow/detail/cell/link_flux.hpp` (the mass flux),
 `include/lattiflow/detail/cell/scalar_bounds.hpp` (the limiter of `bounds`)
-and `include/lattiflow/detail/uniform/solver_impl.hpp` (`advance_fv()`, the windows of
+and `include/lattiflow/detail/uniform/solver_fv_scalars.hpp` (`advance_fv()`, the windows of
 flow steps). Selected with
 `add_scalar(diffusivity, scheme="fv")` or `scheme="weno5"` (Python),
 `add_scalar(diffusivity, ScalarScheme::Muscl)` or `ScalarScheme::Weno5` (C++). How to use it:

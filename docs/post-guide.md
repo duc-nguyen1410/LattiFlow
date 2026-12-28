@@ -687,7 +687,7 @@ fields, $\Sigma_{2,ab} = \sum d_a d_b$ gives the covariance
 $\overline{a'b'} = \Sigma_{2,ab}/n - \Sigma_{1,a}\Sigma_{1,b}/n^2$. Of the
 $c(c+1)/2$ products of $c$ components, product $(i, j \ge i)$ is stored at
 `pair_index(i, j, c)` $= ic - i(i-1)/2 + (j - i)$ (`detail/output/reductions.hpp`,
-`accumulate_samples`; `covariance` in `solver_impl.hpp`).
+`accumulate_samples`; `covariance` in `solver_results.hpp`).
 
 **Check** ([`averaging.py`](post/averaging.py), Fig. 5). (a) In NumPy,
 2000 samples of $1 + A(\ldots)$: the one-pass rms has relative error 1e-14

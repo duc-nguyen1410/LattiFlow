@@ -17,10 +17,10 @@ Boundary cells report their boundary's values. Every output path
 (`density()`, `velocity()`, `scalar()`, `level_values()`, VTK) calls this one
 function, so they agree exactly.
 
-The solver (`refined_impl.hpp`) maps cells to a chosen output level:
+The solver (`refined_results.hpp`) maps cells to a chosen output level:
 `for_each_sample()` averages finer cells and repeats coarser ones.
 
-## Zero-copy arrays and probes (refined_impl.hpp)
+## Zero-copy arrays and probes (refined_results.hpp)
 
 One level at a time: the blocks of a level are not one rectangular array.
 

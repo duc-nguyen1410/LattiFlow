@@ -169,7 +169,7 @@ $\mathbf F_L = 2^{-L}\mathbf F$, so on one level a force changed by
 $\mathbf D$ starts half a step after the last one: the next step gains
 $(\mathbf F_{old} + \mathbf F_{new})/2$. On a finer level half a step is
 shorter and the new force would start earlier than on level 0.
-`start_changed_force()` (`refined_impl.hpp`) writes the state at the change as
+`start_changed_force()` (`refined_forcing.hpp`) writes the state at the change as
 that of the velocity $\mathbf u - \mathbf D/2\rho$ with the new force. The
 populations of level 0 are then unchanged, and
 

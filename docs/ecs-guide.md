@@ -146,7 +146,7 @@ flattened into one numpy (or CuPy) vector. `FlowMap.state()` reads them with
 `Solver.populations(field)` and `FlowMap.set_state(x)` writes them back with
 `Solver.set_populations(values, field)`. Those two calls, in C++
 `populations()` and `set_populations()` in
-`include/lattiflow/detail/uniform/solver_impl.hpp`, are the only hooks the ECS layer
+`include/lattiflow/detail/uniform/solver_state.hpp`, are the only hooks the ECS layer
 needs, together with `Solver.run(steps)`. They copy the whole population
 array (in double precision) between the device and the host. Wall cells are
 not in $x$; they keep the values they had when the `FlowMap` was made.

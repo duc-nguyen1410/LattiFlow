@@ -769,7 +769,7 @@ $\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} = \mathbf{F}_{body} + \sum_s
 $C_s(\mathbf{x})$ is the value stored by the scalar update of the previous
 step (one step lag, which is consistent with the first-order coupling).
 
-**Code:** `KokkosSolver::forcing()` in `solver_impl.hpp`; `Forcing::at()` in `forcing.hpp`.
+**Code:** `KokkosSolver::forcing()` in `solver_forcing.hpp`; `Forcing::at()` in `forcing.hpp`.
 
 Choosing τ, τ_s and g from Ra and Pr, and validation: [scalar-porous-guide.md §4](scalar-porous-guide.md#4-boussinesq-buoyancy).
 
@@ -915,7 +915,7 @@ Measured: Schäfer–Turek cylinder (D = 20 cells) drag error +0.06 % versus
 index (`link_row_`, −1 for most cells) into a small table of $q$ values per
 direction (`link_q_`, −1 where a link does not hit a body).
 
-**Code:** `interpolated_bb()` and `apply_boundaries()` in `boundary.hpp`; `KokkosSolver::add_body()` in `solver_impl.hpp`.
+**Code:** `interpolated_bb()` and `apply_boundaries()` in `boundary.hpp`; `KokkosSolver::add_body()` in `solver_bodies.hpp`.
 
 ## 12. Force and torque by momentum exchange
 
@@ -945,7 +945,7 @@ channel walls, a moving lid), not for free-slip or partial-slip walls.
 
 *Every link of a wall carries momentum across it; the sum over the links is the force. Click the picture to enlarge it.*
 
-**Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
+**Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_bodies.hpp`.
 
 ## 13. Immersed boundary method (moving bodies)
 
@@ -1055,7 +1055,7 @@ depends on the number of markers, not on the grid size.
 **Code:** `ibm_markers.hpp` (`make_markers`, `merge_markers`) and `ibm.hpp`
 (`peskin4`, `IbmMoments`, `IbmInterpolate`, `IbmSpread`, `IbmMove`) in
 `include/lattiflow/detail/`, and
-`KokkosSolver::ibm_forcing()`, `ibm_move()`, `ibm_force()` in `solver_impl.hpp`.
+`KokkosSolver::ibm_forcing()`, `ibm_move()`, `ibm_force()` in `solver_bodies.hpp`.
 
 ### 13.1 Spring-mounted bodies (fluid–structure interaction)
 
@@ -1381,7 +1381,7 @@ work.
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
 `make_tables`), `refined_step.hpp` (`BlockStreamCollide`),
 `refined_moments.hpp` (`StoreMoments`), `level_coupling.hpp` (`HaloFill`,
-`rebuild`, `to_coarse`), `refined_impl.hpp` (`create_levels`, `step_level`);
+`rebuild`, `to_coarse`), `refined_setup.hpp` (`create_levels`), `refined_impl.hpp` (`step_level`);
 see [algorithms/refinement.md](algorithms/refinement.md). API in
 `include/lattiflow/refined.hpp`.
 
@@ -1423,7 +1423,7 @@ validation: [refined-ibm-guide.md](refined-ibm-guide.md).
 
 **Code:** `include/lattiflow/detail/refined/refined_ibm.hpp` (`RefinedIbm`,
 `BlockLocator`, `BlockIbmMoments`, `IbmAccumulate`), hooks in
-`refined_impl.hpp` (`step_level`, `ibm_forcing`) and `refined_step.hpp`
+`refined_impl.hpp` (`step_level`), `refined_bodies.hpp` (`ibm_forcing`) and `refined_step.hpp`
 (`RefinedIbmField`); see [algorithms/refined_ibm.md](algorithms/refined_ibm.md).
 
 ## 15. Output: VTK files

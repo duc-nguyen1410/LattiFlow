@@ -53,11 +53,11 @@ Outputs in double, C order: $\phi$, $\rho(\phi)$, $p$ and $\mathbf{u}$ of the
 last step (empty view = skip). Boundary cells report $\phi = 0$,
 $\rho = \rho_L$, $p = 0$ and the wall velocity.
 
-## In the solver (`solver_impl.hpp`)
+## In the solver (`solver_phase.hpp`)
 
 `add_phase_field()` allocates `ph_h_`, `ph_h_next_`, `ph_phi_`, `ph_p_`,
 `ph_u_[3]` and sets $\phi = 0$; `set_phase()` calls `fill_phase()`;
-`run_phase_steps()` runs the two kernels and swaps; `density()`,
+`run_phase_steps()` (`solver_advance.hpp`) runs the two kernels and swaps; `density()`,
 `velocity()`, `pressure()`, `phase()` and `device_density()` /
 `device_velocity()` read `compute_phase_outputs()`. `phase_check_support()`
 refuses, before a run, what the two-phase step does not handle (scalars,

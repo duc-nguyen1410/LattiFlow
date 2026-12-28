@@ -219,7 +219,7 @@ measures it. (Chopard, Falcone & Latt 2009 discuss this term and how to
 remove it with a correction; LattiFlow does not correct it.)
 
 **Code:** $\omega_s$ = `1 / (diffusivity / SS::cs2 + 0.5)` in `add_scalar()`
-(`solver_impl.hpp`); the relaxation in `ScalarSet::update()` (`scalar.hpp`).
+(`solver_scalars.hpp`); the relaxation in `ScalarSet::update()` (`scalar.hpp`).
 
 ### 2.4 Coupling to the flow: the mass flux ρu
 
@@ -747,7 +747,7 @@ $$
 The code folds the reference values into the uniform part:
 $\mathbf F = \mathbf f + \sum_s \mathbf b_s C_s(\mathbf x)$ with
 $\mathbf b_s = -\mathbf g\beta_s$ and $\mathbf f = \mathbf F_{body} + \sum_s\mathbf g\beta_sC_{0,s}$
-(`KokkosSolver::forcing()` in `solver_impl.hpp`; `Forcing::at()` in
+(`KokkosSolver::forcing()` in `solver_forcing.hpp`; `Forcing::at()` in
 `forcing.hpp`). Note that the force is $\rho_0\mathbf g\beta\Delta C$ with
 the constant $\rho_0 = 1$, not the local LBM density ρ — the Boussinesq form.
 

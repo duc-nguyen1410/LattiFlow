@@ -226,7 +226,7 @@ M = c_s^2\left(\frac{1}{\omega_\phi} - \frac12\right),\qquad c_s^2 = \tfrac13,
 \qquad\text{so}\qquad \omega_\phi = \frac{1}{3M + \tfrac12}, \tag{2.4}
 $$
 
-set in `phase_params()` of [`solver_impl.hpp`](../include/lattiflow/detail/uniform/solver_impl.hpp)
+set in `phase_params()` of [`solver_phase.hpp`](../include/lattiflow/detail/uniform/solver_phase.hpp)
 (`pp.omega_phi = 1 / (3 M + 0.5)`). The velocity $\mathbf u$ is the fluid
 velocity of the same cell and time step (§3). Where $|\nabla\phi| < 10^{-12}$
 (far from any interface) the normal is undefined and the code sets $R_i = 0$.
@@ -617,7 +617,7 @@ steps, instead of 0.86 to 1.29 with the start pressure of `Simulation.set_phase`
 ## 4. One time step as the code does it
 
 A time step of the regular `Solver` with a phase field is `run_phase_steps()`
-in `solver_impl.hpp`, which launches two kernels of
+in `solver_advance.hpp`, which launches two kernels of
 [`phase_step.hpp`](../include/lattiflow/detail/uniform/phase_step.hpp) and swaps
 buffers ([algorithms/phase_step.md](algorithms/phase_step.md)). The buffers
 `f_` / `f_next_` hold $g_i$; `ph_h_` / `ph_h_next_` hold $h_i$, both as
@@ -1309,7 +1309,7 @@ dp = 5.0272e-05  sigma/R = 5.0000e-05  error +0.54 %  max|u| = 6.9e-09  mass dri
 (both kinds), outflow and zero-gradient boundaries, free-slip and partial-slip
 walls, velocity profiles, immersed (IBM) and interpolated bounce-back bodies,
 sponge layers, a drag or a rotation, a body force per cell, the Smagorinsky model and
-the HRR collision (`phase_check_support()` in `solver_impl.hpp`). `probe()` and
+the HRR collision (`phase_check_support()` in `solver_phase.hpp`). `probe()` and
 `run_probes()` are not available either, nor are `boundary_force()`, `nusselt()`,
 `dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
 viscosity and one density. No-slip walls work, at rest or moving, with a 90°

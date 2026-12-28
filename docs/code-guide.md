@@ -95,7 +95,9 @@ CUDA compiler.
    textbook algorithm, one call per step.
 4. **`include/lattiflow/detail/uniform/solver_impl.hpp`**: `KokkosSolver`, the class
    behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
-   loop); the rest are setters and getters.
+   loop). Its other functions are in files by topic beside it: `solver_setup.hpp`,
+   `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`,
+   `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_results.hpp`, `solver_state.hpp`.
 5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`
    picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
@@ -121,7 +123,7 @@ CUDA compiler.
    | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
    | `refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
    | `refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
-   | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
+   | `refined_impl.hpp` | `RefinedKokkosSolver`: `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`; its other functions by topic in `refined_setup.hpp`, `refined_bodies.hpp`, `refined_scalars.hpp`, `refined_fv_scalars.hpp`, `refined_forcing.hpp`, `refined_results.hpp`, `refined_state.hpp` | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
 

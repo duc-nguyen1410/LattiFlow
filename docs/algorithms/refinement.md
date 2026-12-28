@@ -74,7 +74,7 @@ Populations cannot be copied between levels: their non-equilibrium part scales
 with τΔx. LattiFlow sends **moments** and rebuilds the populations on the other
 side: [level_coupling.md](level_coupling.md).
 
-## Other pieces (refined_impl.hpp)
+## Other pieces
 
 | Name | Role |
 |---|---|

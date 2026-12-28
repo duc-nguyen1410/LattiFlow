@@ -517,7 +517,7 @@ To follow a signal every step without leaving the loop, use
 
 ### 5.1 Getters that copy to the host
 
-| Python | C++ | What it does (`solver_impl.hpp`) | Bytes to the host |
+| Python | C++ | What it does (`solver_results.hpp`) | Bytes to the host |
 |---|---|---|---|
 | `density()` | `density()` | allocates a device `ScalarView` (zero-filled by Kokkos), runs `compute_moments`, `deep_copy` into a new `std::vector` | 8 per cell |
 | `velocity()` | `velocity()` | the same with a `VectorView` of `dim` components | 8 dim per cell |
@@ -670,7 +670,7 @@ other ([collision](algorithms/collision.md#two-opposite-directions-at-a-time-col
 
 ### 6.4 Immersed boundary (IBM) bodies
 
-`ibm_forcing()` and `ibm_move()` (`solver_impl.hpp`) run around the flow
+`ibm_forcing()` and `ibm_move()` (`solver_bodies.hpp`) run around the flow
 kernel every step:
 
 1. copy the body states to the device (`deep_copy` from a host mirror);
@@ -708,7 +708,7 @@ and the halo cells are extra memory.
 
 ### 6.6 Phase field
 
-`run_phase_steps()` (`solver_impl.hpp`, kernels in `phase_step.hpp`) runs two
+`run_phase_steps()` (`solver_advance.hpp`, kernels in `phase_step.hpp`) runs two
 kernels per step: `phase_sum` ($\phi = \sum_i h_i$ after streaming, stored per
 cell) and `phase_stream_collide` (both distributions $g$ and $h$, the
 interface force from $\nabla\phi$ and $\nabla^2\phi$, the collisions). It
