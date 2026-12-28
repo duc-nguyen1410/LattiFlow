@@ -97,6 +97,8 @@ towards a target value, harder the further away the solution is.
 *A domain and the calls that set its faces, the body in it, the finer cells and
 the start.*
 
+Domains with curved walls, such as a bend or a pipe: [Domains](domains.md).
+
 `sim.set_boundary(face, kind, ...)` with the face `"x-"`, `"x+"`, `"y-"`, `"y+"`
 (3D also `"z-"`, `"z+"`). Axes are periodic where `Simulation(..., periodic=)`
 says so.
