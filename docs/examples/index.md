@@ -886,9 +886,9 @@ its subfolder `build/`.
 The times on the cards are for the default settings on 8 CPU threads of a
 workstation that was running other jobs at the same time (`stokes_ekman.py`:
 one thread; `room_air.py`, `river_outfall.py`, `heart_waves.py`,
-`wind_farm.py`, `capillary_pulse.py` and `planet_core.py`: 16 threads;
-`branching_vessel.py`: 20 threads). The docstring of each script states the
-equations it solves and names a longer or finer run.
+`wind_farm.py`, `capillary_pulse.py` and `planet_core.py`: 16 threads). The
+docstring of each script states the equations it solves and names a longer or
+finer run.
 
 **How the inputs are given.** The scripts set the flow up with
 `lattiflow.Simulation` ([units guide](../units-guide.md)): they give lengths,

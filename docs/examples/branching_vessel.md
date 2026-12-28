@@ -1,5 +1,5 @@
-% TODO before the push: replace every XX by the numbers of the final run, take both pictures from it, and
-% compare the set-up table and the included lines with the final script.
+% TODO before the push: replace every XX (first column: default run, second: run on a GPU with 16 cells) and
+% take both pictures from the run with 16 cells.
 
 # Blood in a branching artery
 
@@ -32,7 +32,7 @@ $$
 | Inlet | parabolic profile with the mean speed $U\,(1 + 0.6 \sin(2\pi t / T))$, $U$ = 0.1 m/s (`--speed`), $T$ = 0.8 s; it starts from rest within a tenth of a beat |
 | Outlets | the same pressure at all four ends |
 | Reynolds number | 92 at the mean speed, 148 at the largest inflow |
-| Grid | 16 cells across the first piece (`--cells`), 10 to 11 across the ends |
+| Grid | 12 cells across the first piece (`--cells`), 7 to 8 across the ends |
 | Length of the run | 1.25 beats (`--beats`). The end is the largest inflow of the second beat |
 
 ### The set-up in three steps
@@ -57,7 +57,8 @@ $$
 - **Ends.** An opening takes either `velocity=` or `pressure=`, a number or a function of time. The vessel may
   go on behind the cut; the blood there stays at rest.
 - **Grid.** `refine=[]` divides the box into blocks of 16 × 16 × 16 cells. Blocks without fluid need no memory
-  and no time. With twice the cells (`--cells 32`) 343 of 3000 blocks are stored.
+  and no time. The picture shows the grid with `--cells 16`: 112 of 624 blocks are stored. With `--cells 32`
+  it is 343 of 3000.
 
 ## Reference
 
@@ -79,17 +80,18 @@ The wall and the openings are also tested alone, against the exact flow in a sla
 :width: 100%
 ```
 
-*The largest inflow of the second beat. Left: the speed, and the share of the blood that leaves through each
+*The largest inflow of the second beat, with 16 cells across. Left: the speed, and the share of the blood that leaves through each
 end. Right: the shear stress on the wall. It is low where the vessel widens before a fork, and high on the
 inner walls right behind it.*
 
-| | LattiFlow | Straight tubes |
-|---|---|---|
-| Share of the four ends, from top to bottom | XX, XX, XX, XX % | 34.2, 21.6, 21.2, 23.0 % |
-| All four ends together | XX % | 100 % |
-| Stress on the wall, middle value | XX Pa | 1.72 Pa |
+| | 12 cells | 16 cells | Straight tubes |
+|---|---|---|---|
+| Share of the four ends, from top to bottom | XX, XX, XX, XX % | XX, XX, XX, XX % | 34.2, 21.6, 21.2, 23.0 % |
+| All four ends together | XX % | XX % | 100 % |
+| Stress on the wall, middle value | XX Pa | XX Pa | 1.72 Pa |
 
-The numbers are from the run on a CPU that is printed below. The script gets them with two calls:
+The run with 12 cells is the default, the one with 16 made the pictures. The script gets these numbers with two
+calls:
 
 ```python
 sim.flow_rate(inlet)               # m³/s that enter; below 0 at an outlet
@@ -97,7 +99,9 @@ sim.surface_shear_stress(wall)     # Pa, one vector for each triangle
 ```
 
 The blood that enters is XX % of the mean speed times the area of the vessel, because the cut consists of
-whole cells.
+whole cells. On the way a curved wall at its exact place loses a little blood, so the four ends do not add up
+to 100 %. A wall of whole cells, `add_geometry(..., method="staircase")`, loses nothing, but its place is less
+exact.
 
 ## Run it
 
@@ -107,25 +111,28 @@ From the repository root, after the
 
 ```bash
 python examples/branching_vessel.py
+# the picture and the film of this page
+python examples/branching_vessel.py --device gpu --cells 16 --gif branching_vessel.gif
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
-| `--cells` | `16` | cells across the first piece |
+| `--cells` | `12` | cells across the first piece |
 | `--beats` | `1.25` | length of the run in beats |
 | `--speed` | `0.1` | mean speed at the inlet (m/s) |
+| `--gif` | | also save a film of the last beat under this name |
 
 The default command prints, besides its progress lines:
 
 ```text
-XX triangles, 112 blocks of 16 x 16 x 16 cells
+XX triangles, XX blocks of 16 x 16 x 16 cells
 enters XX ml/s; leaves through the four ends: XX %, XX %, XX %, XX %, in all XX %
 largest speed XX m/s, stress on the wall: middle value XX Pa, 99 % below XX Pa
 saved build/branching_vessel.png
 ```
 
-It takes about XX s on 20 threads of a CPU. The script also warns that the relaxation time is close to 0.5;
+It takes about XX s on 8 threads of a CPU. The script also warns that the relaxation time is close to 0.5;
 this run stays stable.
 
 ## References
