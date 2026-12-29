@@ -120,7 +120,8 @@ void KokkosSolver<S, Exec, Real>::check_ice(const char* what) const {
   else if (!link_rows_.empty()) no = "bodies with interpolated walls (use the staircase wall)";
   else if (next_porous_ > kFirstPorousId) no = "porous zones";
   else if (adj_.active() || sadj_.active() || shape_.active()) no = "the adjoint";
-  for (const int s : {ice_.law.temperature, ice_.law.salt}) {
+  const int used[] = {ice_.law.temperature, ice_.law.salt};
+  for (const int s : used) {
     if (s < 0 || !no.empty()) continue;
     if (scalars_[s].prandtl > 0.0) no = "an eddy diffusivity";
     else if (source_on(s)) no = "a source, a sponge, a reaction or a formula that reads a scalar";
