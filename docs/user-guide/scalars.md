@@ -38,6 +38,33 @@ In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
 VTK output includes the scalars automatically (`scalar`, or `scalar0`,
 `scalar1`, … when there are several).
 
+## Finite volumes for a sharp scalar
+
+By default a scalar has populations of its own, like the flow. For a sharp scalar of very low diffusivity, such as
+salt, finite volumes can move it instead: fluxes between neighbouring cells.
+
+```python
+sim.add_scalar(1e-4, scheme="weno5", bounds=(0, 1))
+```
+
+`"weno5"` is the more accurate scheme, and `"fv"` never leaves the bounds of the start and the walls
+([which one](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). Most features take both kinds of scalar:
+
+| Feature | `scheme="lattice"`, the default | `scheme="fv"`, `"weno5"` |
+|---|---|---|
+| Given values and fluxes at walls, sources, reactions, sponge layers, buoyancy, eddy diffusivity | yes | yes |
+| Shapes at rest, averages, refined and adaptive grids | yes | yes |
+| Diffusivity in lattice units | no fixed limit | at most 1/8 in 2D and 1/12 in 3D, halved with each level of refinement |
+| [Checkpoint](checkpoint.md) | yes | on a refined grid only |
+| [`lattiflow.ecs`](../ecs-guide.md) | yes | on a uniform grid only |
+| Bodies that move, `method="ibm"` | yes | no |
+| [Porous](porous-media.md) zones and shapes | yes | no |
+| Viscosity per cell, `set_viscosity` | yes | no |
+| Optimization with the [adjoint](../adjoint-guide.md) | yes | no |
+
+A call that does not work with such a scalar stops with an error that says so. All pairs of features:
+[what works together](combinations.md).
+
 ## Source terms and sponge layers
 
 ```python

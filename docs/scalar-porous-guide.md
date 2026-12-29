@@ -1126,6 +1126,11 @@ Its last terms take out what is not pressure:
 $\mathbf j = \rho\mathbf u$ and $\mathbf F$ of both cells come from their $f^*$ by (P8), with $a + b|\mathbf w|$, at
 most ½, in place of $a + b|\mathbf u|$. The opposite link gets the same amount with the other sign, so mass is conserved.
 
+In a flow straight through a flat surface, (P10) and the momentum balance give the jump of Bernoulli's equation with the
+pore velocity $u/\varepsilon$: the pressure falls by $\tfrac12\rho u^2(1/\varepsilon^2 - 1)$ where the fluid enters the
+pores, and rises by as much where it leaves them. Measured at a slab with the porosities 0.7, 0.4 and 0.25: 0.99 to 1.02
+of this.
+
 **Code:** `porous_side()` (ρ, **j** and **F** of a cell), `porous_link()` (P11) and `porous_surface()` (P10) in
 `flow_cell.hpp`. `porous_jump()` of the solvers calls them before the step ([time step](algorithms/time_step.md)).
 
@@ -1269,7 +1274,7 @@ $K \to 0$ the motion tends to that of an immersed body with the mass of matrix
 plus fluid inside: 2.5 to 4.8 % in the displacement for Darcy numbers up to
 10⁻⁴.
 
-Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells (tests:
+Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells, if the row does not say otherwise (tests:
 `python/tests/test_porous_motion.py`, `test_porous_motion_refined.py`):
 
 | Check | Result |
@@ -1282,10 +1287,16 @@ Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells (tests:
 | noise of the force while the shape crosses cells (r.m.s. about a running mean, over the mean; measured with a prototype of the method), Darcy numbers 10⁻², 10⁻³, 10⁻⁴ | 1.3 × 10⁻⁴, 7.0 × 10⁻⁴, 1.4 × 10⁻³; with whole cells marked instead 3.3 × 10⁻³, 1.0 × 10⁻², 2.6 × 10⁻² |
 | cylinder that oscillates, KC = 5, Re 100, $\varepsilon = 1$, 16 against 32 cells per diameter: amplitude of the force | 0.1 % at a Darcy number of 10⁻², 6.5 % at 10⁻⁴ |
 | in 3D on level 1 of a refined grid, a sphere of 16 cells of that level, $\varepsilon = 0.6$: with velocity 0 against the same sphere at rest; moving through fluid at rest against the stream | 1.5 %; 0.04 % |
+| pressure jump at the faces of a slab over the exact one of §5.5, mean of both faces | zone at rest: 0.99 to 1.02; shape with velocity 0: 0.98 at $\varepsilon = 0.7$, 0.91 at 0.4, 0.80 to 0.85 at 0.25 |
+| a disc that moves through fluid at rest against the zone at rest in a stream: box of 6 × 4 diameters, 16 and 32 cells per diameter, $\varepsilon = 0.4$, Darcy number 0.08, with BGK, TRT, MRT and HRR | −3.2 to −1.8 % (Re below 0.2), −3.0 to +0.4 % (Re 3 and 6), −1.5 to +4.0 % (Re 13), −3.2 to +12 % (Re 26) |
+| the same at $\varepsilon = 0.25$, Darcy number 0.2, with TRT | −4.7 and −2.8 % (Re below 0.2), +7 % (Re 3), +10 % (Re 6), +16 % (Re 13), +25 % (Re 26) |
+| the same at Re 13 with 16, 32 and 64 cells per diameter, with TRT | +3.3, +1.7, +2.2 % at $\varepsilon = 0.4$; +16, +10, +13 % at 0.25 |
 
-The difference of 8 % comes from the pressure that is lost where the fluid enters the
-pores. It depends on the form of the edge, which is sharp for marked cells and one cell wide
-for a shape that moves ([known issue 48](known-issues.md)).
+**The edge in faster flow.** A zone at rest has a sharp edge and the exact pressure jump of §5.5. The edge of a
+shape that moves is one cell wide on every grid. At low porosity the jump there is too small, and a finer grid
+does not help ([known issue 64](known-issues.md)). It shows in the force when much fluid flows through the pores.
+The force can be too low (Re 100, $\varepsilon = 0.4$) or too high ($\varepsilon = 0.25$), and the error grows
+with the Reynolds number.
 
 **Limits.** A moving porous shape cannot be used together with checkpoints,
 sponge layers, finite-volume scalars, two fluids or the adjoint; each gives an

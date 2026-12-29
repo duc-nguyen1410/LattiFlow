@@ -127,13 +127,21 @@ an immersed body: `body_position`, `body_displacement`, `body_velocity`,
 - A porosity below about 0.3 can make the model unstable at ordinary speeds, for
   zones at rest too ([known issue 43](../known-issues.md)).
 
-Measured on a cylinder of 32 cells (Re 20 and 100, Darcy numbers 10⁻² to 10⁻⁴): a
-shape with velocity 0 has the force of the same shape marked on the cells within
-1.6 % at the porosities 1, 0.7 and 0.4, and a shape that moves through fluid at rest
-has the force of the shape at rest in a stream within 0.2 %. One case is worse: at
-porosity 0.4, Re 100 and the Darcy number 10⁻² the differences are 8 % and 2 %,
-because the pressure lost where the fluid enters the pores depends on the form of the
-edge ([known issue 48](../known-issues.md)). Equations and more numbers:
+**Accuracy.** A shape that moves has an edge one cell wide, on every grid. A zone at rest has a sharp one. Where
+fast fluid enters a medium of low porosity, the wide edge gives too small a pressure loss, and a finer grid does not
+help ([known issue 64](../known-issues.md)). Force on a disc that moves, against the same disc as a zone at rest in a
+stream (the Darcy number is the permeability over the square of the diameter):
+
+| Flow | Porosity | Difference |
+|---|---|---|
+| Re 100 at Darcy numbers 10⁻² to 10⁻⁴, Re 20 at 10⁻² | 1 and 0.7 | −0.7 to +1.8 % |
+| Re 100 at 10⁻³ and 10⁻⁴, Re 20 at 10⁻² | 0.4 | −1.0 to +1.4 % |
+| Re 100 at 10⁻² | 0.4 | −6.4 % |
+| Re 13 and 26 at 0.08 | 0.4 | −3 to +12 % |
+| Re 3, 13 and 26 at 0.2 | 0.25 | +7, +16 and +25 % |
+| Re below 0.2, at 0.08 and 0.2 | 0.4 and 0.25 | −2 to −5 % |
+
+For a shape that stays at rest leave `velocity=` out: then it is a zone at rest. Equations and more numbers:
 [guide §5.9](../scalar-porous-guide.md#59-a-porous-shape-that-moves).
 
 ## Zone ids in the geometry array
