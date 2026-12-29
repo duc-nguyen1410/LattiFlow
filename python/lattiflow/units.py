@@ -2748,6 +2748,8 @@ class Simulation:
             the water, melting makes it fresher; the ice at the start holds no salt. Water freezes beside
             ice or a wall, elsewhere it can be colder than its melting point.
 
+        Notes
+        -----
         See also :meth:`liquid_fraction`. ``solver.total_scalar(i)`` of the temperature is the heat of
         water and ice with the latent heat; without heat through the walls it stays the same. That of the
         salinity is the salt of both. :meth:`scalar` gives the salt that a cell of ice holds, per volume.

@@ -1082,8 +1082,6 @@ class KokkosSolver final
   void check_ice(const char* what) const;
   IceLaw<Real> ice_law() const;
   void advance_ice(int steps);
-  double total_heat() const;
-  double total_salt() const;
   bool is_ice_salt(int s) const { return ice_.on && s == ice_.law.salt; }
 
  public:  // the steps below: CUDA lambdas need a public enclosing function
@@ -1160,6 +1158,8 @@ class KokkosSolver final
 
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;
+  double total_heat() const;
+  double total_salt() const;
 
  private:
   Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fv_cells() const {
