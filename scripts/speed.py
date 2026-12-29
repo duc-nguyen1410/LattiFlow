@@ -3,7 +3,7 @@
     python scripts/speed.py --label 0.4.0 --out speed.csv      # adds lines to speed.csv
 
 Run the versions in turn on one machine, more than once, and compare the medians: the speed of a GPU changes with
-its model, its driver and the other programs on the node. A case that a version does not have is left out.
+its model, its driver and the other programs on the node. A case that a version or a build does not have is left out.
 """
 import argparse
 import csv
@@ -72,9 +72,9 @@ for case in (flow_2d, flow_3d, body_2d, convection_3d, refined_3d, reaction_2d):
     for precision in ("double", "single"):
         try:
             sim = case(precision)
-        except AttributeError as error:
-            print(f"{case.__name__}: not in this version ({error})")
-            break
+        except (AttributeError, RuntimeError) as error:      # RuntimeError: e.g. a build without single precision
+            print(f"{case.__name__} {precision}: not in this version or build ({error})")
+            continue
 
         def timing(steps):
             start = time.perf_counter()

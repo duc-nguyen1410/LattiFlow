@@ -91,11 +91,11 @@ def simulate(model):
     sim = lf.Simulation((L, L, L), ref_length=L, cells=args.cells, ref_velocity=1.0, viscosity=nu,
                         density=1.0, lattice_velocity=0.1, device=args.device, **MODELS[model])
     sim.set_velocity(start)
-    history, frames = [(0.0, 0.5 * np.mean(np.sum(sim.velocity()**2, axis=0)))], [vorticity(sim)]
+    history, frames = [(0.0, sim.kinetic_energy())], [vorticity(sim)]
     run = runner.Runner(sim, stop_time=args.time)         # prints the progress lines
 
     def energy(run):
-        e = 0.5 * np.mean(np.sum(sim.velocity()**2, axis=0))
+        e = sim.kinetic_energy()
         history.append((sim.time, e))
         if not e < 1.01 * history[0][1]:                  # also true for nan
             run.stop("the energy rose above the start")

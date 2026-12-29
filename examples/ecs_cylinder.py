@@ -13,7 +13,7 @@ takes the simulation and counts in time steps.
     python examples/ecs_cylinder.py                 # 20 cells across the diameter
     python examples/ecs_cylinder.py --diameter 16 --velocity 0.05
     python examples/ecs_cylinder.py --diameter 32 --refine 1     # fine cells only near the wake
-Writes cyl_re100_D<D>/: log.txt, results.json, state.npy.
+Writes cyl_re<Re>_D<D>/ (cyl_re100_D20/): log.txt, results.json, state.npy, fields.npz.
 """
 import argparse
 import json
@@ -49,7 +49,7 @@ m = 2**args.refine
 if args.diameter % m:
     p.error(f"--refine {args.refine} needs a diameter that is a multiple of {m}")
 cells, U = args.diameter // m, args.velocity
-out = Path(f"cyl_re100_D{args.diameter}{args.tag or (f'_refine{args.refine}' if m > 1 else '')}")
+out = Path(f"cyl_re{args.re:g}_D{args.diameter}{args.tag or (f'_refine{args.refine}' if m > 1 else '')}")
 out.mkdir(exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                     handlers=[logging.FileHandler(out / "log.txt", "w"), logging.StreamHandler()])
@@ -121,9 +121,10 @@ if neg.size:
     bubble = x_end - 0.5
 else:
     bubble = 0.0
+nekecs = args.re == 100                      # its values are for this Reynolds number
 log.info(f"invariance ||F^kT(x) - x|| / ||x||: {invariance}")
 log.info(f"symmetry: max |v(y) + v(-y)| / U on the centreline {vc:.2e}; "
-         f"recirculation length {bubble:.3f} D (nekecs 6.19 D), drag coefficient {drag:.4f}")
+         f"recirculation length {bubble:.3f} D{' (nekecs 6.19 D)' if nekecs else ''}, drag coefficient {drag:.4f}")
 
 results = dict(D=args.diameter, U=U, Re=args.re, nx=nx, ny=ny, refine=args.refine,
                cells=sim.num_cells, state_size=fmap.size(), tau=sim.units.tau, steps=steps, T=T,
@@ -142,7 +143,8 @@ if args.arnoldi:
     for i in range(min(len(lam), max(6, 2 * args.modes))):
         log.info(f"  {lam[i].real:+.6f} {lam[i].imag:+.6f}i   |mu| {abs(st.multiplier[i]):.6f}"
                  f"   residual {st.residual[i]:.1e}")
-    log.info("nekecs: +0.127049 +- 0.740684i")
+    if nekecs:
+        log.info("nekecs: +0.127049 +- 0.740684i")
     np.save(out / "leading_mode.npy", st.modes[:, 0])
     # velocity of each mode from the solver output: (u(x + a m) - u(x)) / a;
     # one mode per conjugate pair (Im >= 0). In lattice units on the whole grid, as
@@ -162,7 +164,8 @@ if args.arnoldi:
     fields = np.array(fields, dtype=np.float32)          # (mode, re/im, component, x, y)
     np.savez_compressed(out / "fields.npz", base=u0, mode_re=fields[0, 0], mode_im=fields[0, 1],
                         modes=fields, eigenvalues=lam[keep], residuals=st.residual[keep],
-                        geometry=fmap._geometry, D=args.diameter, U=U, cx=14.5 * args.diameter, cy=ny / 2 * m,
+                        geometry=fmap._geometry, D=args.diameter, U=U,
+                        cx=14.5 * args.diameter - 0.5, cy=ny / 2 * m - 0.5,   # the origin, counted from the centre of cell 0
                         eigenvalue=lam[0])
     results.update(eigenvalues=[[float(l.real), float(l.imag)] for l in lam[:20]],
                    ritz_residuals=[float(v) for v in st.residual[:20]],

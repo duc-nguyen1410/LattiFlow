@@ -52,7 +52,7 @@ if args.check:
     sim.run(time=200.0)
     U, V = start["U"], start["V"]
     lap = lambda c: sum(np.roll(c, s, a) for a in (0, 1) for s in (1, -1)) - 4 * c
-    steps = int(np.ceil(sim.time / 0.2))
+    steps = int(np.ceil(sim.time / min(0.2, 0.2 * h**2 / Du)))      # explicit Euler: stable below h^2 / (4 Du)
     for _ in range(steps):
         s = sim.time / steps
         U, V = U + s * (Du / h**2 * lap(U) + rates["U"](U, V)), V + s * (Dv / h**2 * lap(V) + rates["V"](U, V))

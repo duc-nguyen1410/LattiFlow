@@ -83,9 +83,9 @@ cylinder = sim.add_geometry(
 print(sim)
 print(f"KC = {KC:g}, beta = {beta:g}, Re = {KC * beta:g}: {per_period} steps per period")
 
-force = []
+force, every = [], per_period // 100                       # 100 samples per period
 run = runner.Runner(sim, stop_step=steps)                  # prints the progress lines
-run.add_callback(lambda run: force.append(sim.force(cylinder)[0]), runner.EverySteps(1))
+run.add_callback(lambda run: force.append(sim.force(cylinder)[0]), runner.EverySteps(every))
 x, y = sim.coordinates()
 view = np.ix_(np.abs(x) < 2, np.abs(y) < 1.5)              # the part of the domain shown
 
@@ -102,8 +102,8 @@ if args.gif:                                               # the last period, 40
 run.run()
 
 # Split the force of the last two periods into the two parts.
-t = (np.arange(steps) + 0.5) * sim.units.dt                # the middle of each step
-last = slice(-2 * per_period, None)
+t = (every * np.arange(1, len(force) + 1) - 0.5) * sim.units.dt    # the middle of each step sampled
+last = slice(-2 * per_period // every, None)
 mass = np.pi / 4                                           # of the fluid displaced, per length
 parts = -mass * omega * np.stack([np.cos(omega * t), np.sin(omega * t)], axis=1)
 (added_mass, friction), *_ = np.linalg.lstsq(parts[last], np.array(force)[last], rcond=None)

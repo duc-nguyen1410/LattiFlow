@@ -43,8 +43,8 @@ the wall at its exact position, and no-slip channel walls.
 
 Both runs sample the velocity at a probe 2 D behind the cylinder during the
 second half of the run. The script prints, for each run, the mean streamwise
-velocity there (negative inside the recirculation zone), the amplitude of
-the cross-stream velocity, the Strouhal number St = f D / U of the vortex
+velocity there (negative inside the recirculation zone), the peak-to-peak range
+of the cross-stream velocity, the Strouhal number St = f D / U of the vortex
 shedding once the wake sheds, the number of cells (with --adaptive: at the end)
 and the solver time. It saves cylinder_refined.png (vorticity with the block outlines).
 
@@ -136,7 +136,7 @@ def probe(sim, level=None):
 
 
 def table_row(sim, run, t, u, v):
-    return dict(St=strouhal(np.array(t), np.array(v)), u=np.mean(u), amp=np.ptp(v),
+    return dict(St=strouhal(np.array(t), np.array(v)), u=np.mean(u), range=np.ptp(v),
                 cells=sim.num_cells, seconds=run.solver_seconds)
 
 
@@ -182,10 +182,10 @@ if args.gif:           # about 50 frames, in the second half of the run
 run.run()
 results["refined"] = table_row(ref, run, *signal)
 
-print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {ref.solver.device}")
-print(f"{'':10s} {'wake u/U':>9s} {'wake v amp/U':>13s} {'St':>7s} {'cells':>9s} {'solver s':>9s}")
+print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {ref.device}")
+print(f"{'':10s} {'wake u/U':>9s} {'wake v p-p/U':>13s} {'St':>7s} {'cells':>9s} {'solver s':>9s}")
 for name, r in results.items():
-    print(f"{name:10s} {r['u']:9.4f} {r['amp']:13.4f} {r['St']:7.4f} {r['cells']:9d} "
+    print(f"{name:10s} {r['u']:9.4f} {r['range']:13.4f} {r['St']:7.4f} {r['cells']:9d} "
           f"{r['seconds']:9.2f}")
 if np.isnan(results["refined"]["St"]):
     print("the wake does not shed yet (St nan): run longer, e.g. --steps 30000")

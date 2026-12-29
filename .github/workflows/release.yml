@@ -81,8 +81,10 @@ jobs:
           name: wheels-linux
           path: dist/
       - run: pip install --only-binary lattiflow --no-index --find-links dist --no-deps lattiflow
-      - run: pip install numpy pytest scipy matplotlib
-      - run: cd "$RUNNER_TEMP" && python -m pytest -q -p no:cacheprovider "$GITHUB_WORKSPACE/python/tests"
+      - run: pip install numpy pytest scipy matplotlib h5py vtk pillow
+      # Without single precision its tests would be skipped, not fail.
+      - run: python -c "import lattiflow; assert lattiflow._core.single_precision_available()"
+      - run: cd "$RUNNER_TEMP" && python -m pytest -q -rs -p no:cacheprovider "$GITHUB_WORKSPACE/python/tests"
 
   # A wheel for Windows itself (Microsoft compiler, Kokkos with C++ threads), Python 3.12 and
   # newer. A failure here stops the upload: a release without this wheel makes pip compile
@@ -120,12 +122,32 @@ jobs:
         with:
           name: wheels-windows
           path: dist/
-      - run: pip install dist/*.whl pytest scipy matplotlib
-      - run: cd "$RUNNER_TEMP" && python -m pytest -q -p no:cacheprovider "$GITHUB_WORKSPACE/python/tests"
+      - run: pip install dist/*.whl pytest scipy matplotlib h5py vtk pillow
+      - run: python -c "import lattiflow; assert lattiflow._core.single_precision_available()"
+      - run: cd "$RUNNER_TEMP" && python -m pytest -q -rs -p no:cacheprovider "$GITHUB_WORKSPACE/python/tests"
+
+  # The source package is what pip compiles on Windows with Python 3.10 and 3.11, which have no wheel.
+  sdist-windows:
+    if: inputs.from_run == ''
+    needs: sdist
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist/
+      - run: pip install dist/*.tar.gz
+      - run: python -c "import lattiflow; print(lattiflow.__version__)"
 
   pypi:
     if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
-    needs: [sdist, wheels, test-linux, wheels-windows, test-windows]
+    needs: [sdist, sdist-windows, wheels, test-linux, wheels-windows, test-windows]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -136,6 +158,11 @@ jobs:
           path: dist/
           pattern: "{sdist,wheels-*}"
           merge-multiple: true
+      - name: Check that the tag is the version
+        run: |
+          version=$(basename dist/lattiflow-*.tar.gz .tar.gz); version=${version#lattiflow-}
+          echo "tag $GITHUB_REF_NAME, version $version"
+          test "$GITHUB_REF_NAME" = "v$version"
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   # Takes the files that an earlier run has built and tested, and uploads them with "publish". That

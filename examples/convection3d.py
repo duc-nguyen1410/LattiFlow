@@ -28,7 +28,7 @@ Fields (uint8) and frames go to build/media/<case>3d/field_*.npy and
 frame_*.png, with meta.json (grid, steps, run time; the grid with its two
 layers of wall cells is that of sim.solver).
 Re-render with examples/render3d.py; combine the examples with
-examples/make_3d_animation.py.
+examples/make_3d_animation.py. Needs the Python package vtk.
 """
 import argparse
 import json
@@ -53,6 +53,8 @@ args = p.parse_args()
 H = args.height
 out = pathlib.Path(f"build/media/{args.case}3d")
 out.mkdir(parents=True, exist_ok=True)
+for old in [*out.glob("field_*.npy"), *out.glob("frame_*.png")]:      # of an earlier run
+    old.unlink()
 
 if args.case == "rbc":
     Ra, Pr = 3e5, 0.71
@@ -62,7 +64,7 @@ if args.case == "rbc":
     scalars = [("T", kappa, 1.0, 1.0, 0.0)]            # hot bottom, cold top
     speed, lattice_speed = 1.0, 0.05      # the free-fall speed is 0.05 cells per time step
     title = "Rayleigh-Benard convection, Ra = 3e5"
-    warmup, every = args.warmup or 30_000, args.every or 400
+    warmup, every = 30_000 if args.warmup is None else args.warmup, args.every or 400
 else:
     Ra, Pr, Le, R = 1e5, 1.0, 4.0, 2.0    # Rayleigh number of the salt: Ra Le / R = 2e5
     nu = (Pr / Ra) ** 0.5                 # viscosity: the coefficient in front of lap u
@@ -75,7 +77,7 @@ else:
     speed = 0.4
     lattice_speed = speed * 0.05 / (nu * H)
     title = "Salt fingers, Ra_S = 2e5, Le = 4"
-    warmup, every = args.warmup or 40_000, args.every or 2_000
+    warmup, every = 40_000 if args.warmup is None else args.warmup, args.every or 2_000
 
 # ref_length, ref_velocity: the reference length (the layer height) and the largest speed
 # expected, which is lattice_velocity cells per time step.

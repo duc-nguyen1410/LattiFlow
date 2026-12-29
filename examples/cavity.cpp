@@ -100,10 +100,15 @@ int main(int argc, char** argv) {
     const double mass0 = sim->total_mass();
 
     // Run in chunks and report how much the centre-line profile still changes.
+    // u on the line x = 1/2: the mean of the two columns next to it. With an odd N the line goes
+    // through column m: this one and half of its two neighbours.
     auto centre = [&]() {
       const auto u = sim->velocity();
       std::vector<double> c(N);
-      for (int y = 1; y <= N; ++y) c[y - 1] = 0.5 * (u[at(N / 2, y)] + u[at(N / 2 + 1, y)]) / U;
+      const int m = (N + 1) / 2;
+      for (int y = 1; y <= N; ++y)
+        c[y - 1] = (N % 2 ? 0.25 * (u[at(m - 1, y)] + 2 * u[at(m, y)] + u[at(m + 1, y)])
+                          : 0.5 * (u[at(m, y)] + u[at(m + 1, y)])) / U;
       return c;
     };
     std::vector<double> prev = centre();

@@ -30,6 +30,8 @@ p.add_argument("--every", type=float, default=0.5, help="time between frames (D 
 args = p.parse_args()
 out = pathlib.Path("build/media/wake2d")
 out.mkdir(parents=True, exist_ok=True)
+for old in out.glob("frame_*.png"):      # of an earlier run
+    old.unlink()
 
 sim = lf.Simulation(
     x=(-5, 15), y=(-2.5, 2.5), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
