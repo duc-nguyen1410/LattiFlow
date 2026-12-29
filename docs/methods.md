@@ -827,7 +827,8 @@ $$
 
 $E_i$ is the pressure in the two populations of the link; in a fluid at rest it is
 $3 w_i\,p\,[\varepsilon(\mathbf{x}) + \varepsilon(\mathbf{x} - \mathbf{c}_i)]$. $E_i^{other}$ takes out
-what is not pressure: the momentum flux, the viscous stress, the drag and the given force.
+what is not pressure: the momentum flux, the viscous stress, the drag and the given force
+([formula](scalar-porous-guide.md#55-partial-and-full-porosity-and-the-limits-of-the-model)).
 The opposite link gets the same amount with the other sign. So mass is conserved, a
 uniform pressure at rest is an exact steady state, and the exchange is stable down to
 $\tau = 1/2$. Inside a zone `pressure()` returns $\varepsilon p$.

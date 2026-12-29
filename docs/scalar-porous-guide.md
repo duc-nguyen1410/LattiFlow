@@ -164,6 +164,9 @@ $\mathbf j$ term has three $\mathbf c$'s and vanishes).
 The equilibrium has no $\mathbf u\mathbf u$ term. That makes it simple and
 cheap, and it costs a small, known error (§2.3).
 
+If the scalar has a reference value $C_0$ (`add_scalar(reference=)`), the flux carries only $C - C_0$:
+$h_i^{eq} = w_i\left[C + (C - C_0)\,\mathbf c_i\cdot\mathbf j/c_s^2\right]$ ([why](algorithms/scalar.md)).
+
 **Code:** `scalar_feq()` in `include/lattiflow/detail/cell/scalar.hpp`.
 
 ### 2.3 Collision, and where the diffusivity comes from
@@ -589,20 +592,21 @@ population:
 
 | Case | max \|Δf\| | max \|Δh\| | max \|Δu\| of `velocity()` |
 |---|---|---|---|
-| D2Q5, periodic, body force | 1.7e-16 | 8.3e-17 | |
-| D3Q7, periodic | 2.8e-16 | 8.3e-17 | |
-| D2Q5, walls (value, zero flux, outflow) | 1.1e-16 | 5.6e-17 | |
+| D2Q5, periodic, body force | 1.7e-16 | 1.1e-16 | |
+| D3Q7, periodic | 2.8e-16 | 5.6e-17 | |
+| D2Q5, walls (value, zero flux, outflow) | 1.1e-16 | 8.3e-17 | |
 | D3Q7, walls | 2.2e-16 | 8.3e-17 | |
-| D2Q9, buoyancy | 2.2e-16 | 8.3e-17 | |
-| D3Q19, buoyancy | 2.2e-16 | 8.3e-17 | |
-| D2Q9, porous (Ergun $F_\varepsilon$) + walls | 2.2e-16 | 8.3e-17 | 1.0e-17 |
-| D2Q9, porous Darcy + buoyancy | 1.1e-16 | 8.3e-17 | 6.9e-18 |
-| D3Q19, porous ($F_\varepsilon = 0.3$) | 2.8e-16 | 8.3e-17 | 4.9e-17 |
+| D2Q9, buoyancy | 2.2e-16 | 1.1e-16 | |
+| D3Q19, buoyancy | 2.2e-16 | 5.6e-17 | |
+| D2Q9, porous (Ergun $F_\varepsilon$) + walls | 2.2e-16 | 8.3e-17 | 6.9e-18 |
+| D2Q9, porous Darcy + buoyancy | 1.1e-16 | 1.1e-16 | 6.9e-18 |
+| D3Q19, porous ($F_\varepsilon = 0.3$) | 2.2e-16 | 8.3e-17 | 5.6e-17 |
 
 All differences are round-off (largest 2.8·10⁻¹⁶; the script prints `OK`
 in 2 s). The check is sensitive: with $c_s^2 = 1/3$ instead of $1/4$ for
-D3Q7 the scalar populations differ by 1.9·10⁻², and with ε = 1 in the
-porous velocity (P6) the flow populations differ by 1.6·10⁻³.
+D3Q7 the scalar populations differ by up to 3.0·10⁻². With ε = 1 in the
+porous velocity (P6) the flow populations differ by up to 2.0·10⁻³, and without the
+rule at the surface of a zone (P10) by up to 2.3·10⁻³.
 
 ### 3.2 Diffusion of a Gaussian, and the order of accuracy
 
@@ -1087,8 +1091,7 @@ $$
   staircase, and ε jumps at the cell face. Graded media need several zones.
 - **At the surface of a zone the pressure $p$ is continuous**, not
   $\varepsilon p$. The force $p\,\nabla\varepsilon$ of the pressure on the solid part
-  acts on the links through the surface
-  ([methods §9](methods.md#9-porous-media-brinkmanforchheimer)), so the pressure
+  acts on the links through the surface (P10), so the pressure
   drop of a bed across a channel follows Darcy's and Ergun's law. `pressure()`
   gives $\varepsilon p$ inside a zone.
 - LattiFlow does **not** implement the "partial bounce-back" or gray-lattice
@@ -1099,6 +1102,32 @@ $$
   $\nu_e \ne \nu$, it cannot be set per zone.
 - **Refined grids:** $K$ is given in level-0 units and scaled per level; a
   zone must lie inside one level ([Porous media in brief](user-guide/porous-media.md)).
+
+**The rule at the surface of a zone.** The momentum flux of a cell holds $\varepsilon p$. Without more,
+$\varepsilon p$ would be the same on both sides of the surface, and $p$ would jump. After streaming, each link through
+the surface gets the missing force. A prime marks the cell $\mathbf x - \mathbf c_i$, from which the link comes:
+
+$$
+f_i \leftarrow f_i + E_i\,\frac{\varepsilon - \varepsilon'}{\varepsilon + \varepsilon'} , \tag{P10}
+$$
+
+$$
+E_i = f_i^{*\prime} + f^*_{\bar i} - 2w_i - w_i\,(Q_i + Q_i') + w_i V_i . \tag{P11}
+$$
+
+$E_i$ is the pressure in the two populations of the link; in a fluid at rest it is $3w_i\,p\,(\varepsilon + \varepsilon')$.
+Its last terms take out what is not pressure:
+
+- $Q_i = \left[\tfrac92(\mathbf c_i\cdot\mathbf j)^2 - \tfrac32 j^2\right]/(\rho\varepsilon)$ is the momentum flux.
+- $V_i = 18\,\nu\,\mathbf c_i\cdot(\mathbf j - \mathbf j') + \tfrac{27}{8}\,h_i\,\mathbf c_i\cdot(\mathbf F - \mathbf F')$
+  is the viscous stress. Its second part, with $h_i = |\mathbf c_i|^2 - 1 - (d-1)/3$ in $d$ dimensions, is a
+  correction, because the force jumps at the surface.
+
+$\mathbf j = \rho\mathbf u$ and $\mathbf F$ of both cells come from their $f^*$ by (P8), with $a + b|\mathbf w|$, at
+most ½, in place of $a + b|\mathbf u|$. The opposite link gets the same amount with the other sign, so mass is conserved.
+
+**Code:** `porous_side()` (ρ, **j** and **F** of a cell), `porous_link()` (P11) and `porous_surface()` (P10) in
+`flow_cell.hpp`. `porous_jump()` of the solvers calls them before the step ([time step](algorithms/time_step.md)).
 
 ### 5.6 Choosing K, ε and F_ε in lattice units
 
@@ -1528,6 +1557,8 @@ paper forms. None is a bug; they are choices to be aware of.
    porous model of Guo & Zhao (2005).
 6. **Effective viscosity $\nu_e = \nu$** in (P2) (§5.5).
 7. **Drag with the molecular ν** even with the Smagorinsky model (§5.2).
+8. **Pressure at the surface of a porous zone** (§5.5). (P2) has the pressure force $\nabla(\varepsilon p)$. The rule
+   (P10) adds $p\,\nabla\varepsilon$ there, the pressure on the solid part.
 
 ---
 

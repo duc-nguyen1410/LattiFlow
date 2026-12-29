@@ -230,6 +230,7 @@ def main():
     part4()
     part5to7()
     print("all checks passed" if not failed else f"FAILED: {sorted(set(failed))}")
+    raise SystemExit(bool(failed))
 
 
 if __name__ == "__main__":
