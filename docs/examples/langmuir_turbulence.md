@@ -124,15 +124,18 @@ without the start of the program:
 | LattiFlow, `--speed 0.2 --precision single` | 14400 of 1 s | 14 s | 14 s |
 | LattiFlow 0.3.2 | 36000 of 0.4 s | 78 s | 74 s |
 | LattiFlow 0.3.2, `--precision single` | 36000 of 0.4 s | 46 s | 44 s |
-| Oceananigans | 2155 and 2445 | 34 s | 37 s |
+| Oceananigans | 2155 and 2445 | 22 s | 25 s |
 
 The rows without a version are from the development version of 0.4.0 of 25 December 2026. Each of
-these runs was made twice, and the two times differ by at most 5 %. The rows of 0.3.2 and of
-Oceananigans are earlier runs on the same type of GPU, one run each.
+these runs was made twice, and the two times differ by at most 5 %. The rows of 0.3.2 are earlier
+runs on the same type of GPU, one run each. Oceananigans ran twice on 29 December 2026, in turn with
+LattiFlow 0.5.0, which took 37 s and 35 s. Its own clock says 34 s and 36 s, but it also counts the
+initialization and the first step, 11 s in every start of the program. An earlier version of this page
+gave those times without saying so.
 
 Oceananigans runs in double precision. In double precision and with the default scheme LattiFlow takes
-3 s longer with waves and about as long without them; with `fv`, a cheaper scheme for the
-buoyancy, both codes take about the same time. Single precision saves about a third of the time.
+1.4 to 1.7 times as long; `fv`, a cheaper scheme for the buoyancy, saves 2 to 4 s of that. In single
+precision, or with `--speed 0.2`, LattiFlow takes about as long as Oceananigans.
 
 The faster runs give the same picture: the largest $\langle w'w' \rangle / u_*^2$ is 3.11 (double),
 3.43 (single) and 3.55 (`fv`) with waves, 1.61, 1.59 and 1.47 without, inside the range of the
@@ -143,7 +146,7 @@ waves, and 1.31 and 1.35 without, a little below that range (Oceananigans: 1.45)
 the flow may cross only a small part of a cell in one step. The script lets 0.2 m/s cross
 0.08 of a cell, which gives a step of 0.4 s. Oceananigans solves for the pressure, has no sound
 waves, and may let the flow cross a whole cell: steps of about 6 s. One LattiFlow step is
-cheaper, about 1 ms against about 15 ms, but there are 15 to 17 times as many.
+cheaper, about 1 ms against about 10 ms, but there are 15 to 17 times as many.
 
 **Where the time goes.** Time per step on the A30, double precision:
 

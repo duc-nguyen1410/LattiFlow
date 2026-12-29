@@ -140,6 +140,8 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- Page of the Langmuir example: the run time given for Oceananigans contained the 11 s of its start. Without them LattiFlow takes
+  1.4 to 1.7 times as long in double precision, and about as long in single precision.
 - Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
   cores of that Python (known issue 46).
 - CPU runs that almost stopped with the default number of threads when other programs were busy: the default is now one thread per
