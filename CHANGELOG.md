@@ -124,7 +124,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - Porous zones and porous shapes at rest: the pressure is continuous at their surface. Before, porosity x pressure was, and the
   pressure drop of a bed across a channel came out too small by the factor of the porosity (known issue 48). `boundary_force()` and
   `Simulation.force()` of a zone contain the pressure on its solid part. Results of flows through or around a porous body with a
-  porosity below 1 change.
+  porosity below 1 change. The surface of a zone takes extra time: on an RTX 2000 Ada, with a zone over a quarter of a box of
+  160 x 160 x 160 cells, a step takes 1.13 (double) or 1.6 (single precision) times as long as in 0.4.0; in 2D at most 1.05 times.
 - Porous shapes that move (`velocity=`, `spring=`): the pressure on their solid part acts on the shape and on the fluid. Before, the
   shape felt the drag alone, and the force came out too small, for a disc in slow flow by 24 % at porosity 0.4 (known issue 48).
 - Scalars with a large constant part, such as 300 K: `add_scalar(reference=300)` leaves the constant out of the transport, so that
