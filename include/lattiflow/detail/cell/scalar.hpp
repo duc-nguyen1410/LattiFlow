@@ -157,6 +157,14 @@ KOKKOS_FORCEINLINE_FUNCTION void reaction_rates(int n, const Real* m, const Real
     for (int s = 0; s < n; ++s) r[s] = rate(s, [&](int q) { return c[q]; });
   }
 }
+// The same for one scalar, rate(value), with d = 1 / (1 + sg / 2): arrays and more divisions cost 6 to 8 % of the
+// step on a GPU.
+template <class Real, class Rate>
+KOKKOS_FORCEINLINE_FUNCTION Real reaction_rate(Real m, Real d, const Rate& rate) {
+  Real r = 0;
+  for (int k = 0; k < 2; ++k) r = rate((m + Real(0.5) * r) * d);
+  return r;
+}
 
 template <class SS, class Real, class FView, class CView>
 struct ScalarSetBase {
@@ -250,18 +258,16 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
     Real h[SS::Q], c, Q;
     const Real m = pull(s, x, y, z, nx, ny, nz, flags, table, h);
     if constexpr (React) {
-      Real r = 0;
-      if (react.mixed) {
+      Real a, sg, r = 0;
+      src.terms(s, x, y, z, jx, jy, jz, a, sg);
+      const Real d = Real(1) / (Real(1) + Real(0.5) * sg);
+      if (react.mixed)
         r = rates[s];
-      } else if (react.on(s)) {
-        Real a, sg;
-        src.terms(s, x, y, z, jx, jy, jz, a, sg);
-        a = m + Real(0.5) * a;
-        reaction_rates(
-            1, &a, &sg, [&](int, const auto& value) { return react.rate(s, x, y, z, [&](int) { return value(0); }); },
-            &r);
-      }
-      src.solve(s, x, y, z, jx, jy, jz, m, r, c, Q);
+      else if (react.on(s))
+        r = reaction_rate(m + Real(0.5) * a, d,
+                          [&](Real value) { return react.rate(s, x, y, z, [&](int) { return value; }); });
+      c = (m + Real(0.5) * (a + r)) * d;
+      Q = a + r - sg * c;
     } else {
       src.solve(s, x, y, z, jx, jy, jz, m, c, Q);
     }
