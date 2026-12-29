@@ -2357,7 +2357,7 @@ def ready_formulas():
     tiles = ((blood, "Blood", "bio", "viscosity boundary"), (mud, "Paint, mud, polymers", "rheology", "viscosity"),
              (fluids, "Water, air, oil", "materials", "properties"), (chemicals, "Chemistry", "chemistry", "reaction"),
              (populations, "Populations, plankton", "ecology", "reaction"), (spots, "Patterns and fronts", "patterns", "reaction"),
-             (sea, "The sea surface", "ocean", "boundary drift"), (mantle, "The Earth's mantle", "geo", "viscosity buoyancy"),
+             (sea, "The sea surface", "ocean", "boundary drift buoyancy"), (mantle, "The Earth's mantle", "geo", "viscosity buoyancy"),
              (smoke, "Wind and smoke", "atmosphere", "boundary source"), (heat, "Heating and cooling", "energy", "boundary source"),
              (grains, "Filters, packed beds", "porous", "resistance reaction"), (mixer, "Small channels", "microfluidics", "boundary"))
     for k, (sketch, title, module, gives) in enumerate(tiles):
@@ -2369,7 +2369,7 @@ def ready_formulas():
         sketch()
         x = x0 + 0.17
         for g in gives.split():
-            x += size(ax.text(x, y0 + 0.24, g, fontsize=10, color=terms[g], va="center", weight="bold"))[0] + 0.12
+            x += size(ax.text(x, y0 + 0.24, g, fontsize=9.4, color=terms[g], va="center", weight="bold"))[0] + 0.08
 
 
 @picture(7.3)

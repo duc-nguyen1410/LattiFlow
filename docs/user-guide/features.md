@@ -41,7 +41,7 @@ the method and validates it.
 |---|---|
 | Flow lattices | 2D: **D2Q9** · 3D: **D3Q19** (default), **D3Q27** (option for fully turbulent flows) |
 | Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux, outflow, fixed-flux and Robin (convective) boundaries; or, for a sharp scalar of very low diffusivity, finite volumes: second order with a limiter, which keeps a scalar between its bounds (`scheme="fv"`), or fifth-order WENO-Z (`scheme="weno5"`), also between given limits (`bounds=(0, 1)`), on regular and refined grids ([algorithm](../algorithms/weno_scalar.md)) |
-| Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
+| Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection; the density as a straight line, or the real one of seawater and of fresh water ([how](ready-formulas.md#the-sea-surface-ocean)) |
 | Precision | double (default) or single, chosen at run time |
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: not MPI). Experimental: `equilibrium="corrected"` for D3Q19 on a regular grid |
 | Boundaries | periodic, no-slip / moving walls, free slip (stress-free, symmetry), partial slip (Navier slip length), velocity inlet (uniform or per-cell profile, time-varying amplitude), pressure outlet or inlet, zero-gradient outlet; any cell can be a boundary ([guide](../boundaries/boundary-guide.md)) |

@@ -763,6 +763,10 @@ $\beta > 0$ and warm fluid rises; for salinity $\beta < 0$ in this sign
 convention (salty fluid sinks). Several scalars give double-diffusive
 convection (salt fingers).
 
+A density that is not a straight line enters through a formula for the body force, $\mathbf F = \mathbf g\,(\rho(T, S) - \rho_0)$,
+which each cell evaluates itself: `lattiflow.ocean.buoyancy` for seawater and for fresh water with its largest density
+at 4 °C ([example](examples/cold_water.md)).
+
 In the code the reference values are folded into the uniform part:
 $\mathbf{F} = \mathbf{f} + \sum_s \mathbf{b}_s C_s(\mathbf{x})$ with
 $\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} = \mathbf{F}_{body} + \sum_s \mathbf{g}\beta_s C_{0,s}$.

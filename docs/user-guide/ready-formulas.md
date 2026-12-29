@@ -212,7 +212,7 @@ Gray-Scott: J. E. Pearson, Science 261, 189 (1993).
 
 ## The sea surface: `ocean`
 
-Wind, waves and cooling at the top of the sea.
+Wind, waves and cooling at the top of the sea, and the density of seawater and fresh water.
 
 ```python
 from lattiflow import ocean
@@ -228,6 +228,9 @@ sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0,
 | `stokes_drift(amplitude, wavelength)` | drift of a wave on deep water | `set_stokes_drift` |
 | `surface_flux(heat_flux)` | cooling or heating of the surface, from W/m² | `scalar=` with `scalar_bc="flux"` |
 | `seawater_density(...)`, `seawater_expansion(...)` | density of seawater, and how it changes with heat and salt | `expansion=` of a scalar |
+| `buoyancy(gravity, temperature, salinity)` | the weight of the water from its real density, below | `acceleration=` of `set_body_force_field` |
+| `freshwater_density(temperature)` | density of fresh water from 0 to 10 °C, largest at 4 °C | plots and checks |
+| `density_ratio(...)`, `turner_angle(...)`, `flux_ratio(...)` | the numbers of double diffusion from differences or fluxes of heat and salt | your results |
 
 ```{image} ../ocean_surface.png
 :alt: Left: vertical speed near the surface, in bands along the wind
@@ -238,8 +241,32 @@ sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0,
 the Stokes drift over the depth.
 Script: [ocean_surface.py](../examples/ocean_surface.md).*
 
-Sources: wind stress, W. G. Large, S. Pond, J. Phys. Oceanogr. 11, 324 (1981); density,
-F. Roquet et al., J. Phys. Oceanogr. 45, 2564 (2015).
+**Water as it is.** `expansion=` makes the density a straight line in temperature and salinity. That is enough for
+small differences, but not near 4 °C, where fresh water is heaviest, or in polar seas. `ocean.buoyancy` puts
+the density itself into the force:
+
+```python
+# temperature in °C and salt in g/kg, both without expansion=
+sim.add_scalar(1.4e-7, name="T", reference=2.0)
+sim.add_scalar(1.0e-9, name="S", reference=34.0, scheme="weno5")
+# temperature=, salinity=: water like this feels no buoyancy
+sim.set_body_force_field(acceleration=ocean.buoyancy(
+    (0.0, -9.81), temperature=2.0, salinity=34.0))
+```
+
+Without `salinity=` it is fresh water, and only the temperature is read.
+
+```{image} ../cold_water.png
+:alt: Temperature in a box with 0 degrees above and 8 below: warm water convects in the lower part, a cold layer lies calmly at the top
+:width: 60%
+```
+
+*Fresh water between 0 °C above and 8 °C below. The black line is at 4 °C.
+Script: [cold_water.py](../examples/cold_water.md).*
+
+Sources: wind stress, W. G. Large, S. Pond, J. Phys. Oceanogr. 11, 324 (1981); density of seawater,
+F. Roquet et al., J. Phys. Oceanogr. 45, 2564 (2015); density of fresh water, B. Gebhart, J. C. Mollendorf, Deep-Sea
+Res. 24, 831 (1977), with the constants of Q. Wang et al., J. Fluid Mech. 870, 718 (2019).
 
 ## The Earth's mantle: `geo`
 

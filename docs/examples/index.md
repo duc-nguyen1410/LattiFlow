@@ -200,6 +200,19 @@ Plankton eats a nutrient where there is light. In still water it soon has no foo
 :::
 ::::
 
+::::{grid-item-card} Cold water under ice
+:link: cold_water
+:link-type: doc
+:img-top: ../cold_water.gif
+:img-alt: Temperature in a box of water. Warm plumes rise from the bottom and run into a cold layer at the top that stays calm
+:class-card: lf-short
+
+Water is heaviest at 4 °C. Warm water convects under a calm, cold layer. The heat flux is within 3 % of a published simulation.
+:::{card-footer}
+`cold_water.py` · 20 s
+:::
+::::
+
 ::::{grid-item-card} Salt fingers
 :link: salt_fingers
 :link-type: doc
@@ -865,7 +878,7 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 |---|---|---|
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py`; an inlet profile in `river_outfall.py` and `smoke_plume.py`; openings in any direction in `branching_vessel.py` | partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D), `branching_vessel.py` (flow inside a surface, 3D) | a body that rotates |
-| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)) |
+| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py`; the real density of water in `cold_water.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)) |
 | Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `branching_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py`, `room_air.py` and `river_outfall.py` (a source in one place) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
@@ -949,6 +962,7 @@ langmuir_turbulence
 stokes_ekman
 river_outfall
 plankton_bloom
+cold_water
 salt_fingers
 salt_fingers_gradient
 salt_fingers_unbounded

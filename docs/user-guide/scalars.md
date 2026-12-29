@@ -116,6 +116,10 @@ Ra = g β ΔC H³ / (ν D). Keep the free-fall velocity √(g β ΔC H) at or be
 about 0.1. In C++: `set_gravity(gx, gy, gz)` and
 `set_buoyancy(s, expansion, reference)`.
 
+A density that is no straight line, such as that of water near 4 °C, enters as a formula in the force:
+`ocean.buoyancy` for seawater and fresh water ([ready formulas](ready-formulas.md#the-sea-surface-ocean)), or
+[a function of your own](own-terms.md).
+
 ![Rayleigh–Bénard convection and salt fingers](../convection.png)
 
 *`examples/rayleigh_benard.py` and `examples/salt_fingers.py`: top, a layer heated from below at Ra = 10⁵; bottom,

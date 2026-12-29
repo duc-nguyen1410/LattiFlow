@@ -87,6 +87,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - User guide: the contact angle of two fluids at a wall, and which of the two schemes moves the interface, with a picture and
   a table; the multiphase guide derives both. Page of `drop_on_a_wall.py`; the page of the rising bubble shows both schemes
   side by side.
+- Ready formulas for the sea: the real density of seawater and fresh water as buoyancy, and the numbers of double diffusion. Page
+  of `cold_water.py`, water under ice, against published numbers.
 - Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
   scalar in its window of flow steps.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
