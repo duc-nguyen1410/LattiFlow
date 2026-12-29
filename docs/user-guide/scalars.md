@@ -69,7 +69,8 @@ sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))      # growth up to 1
 ```
 
 How to write and check it: [write your own terms](own-terms.md). Common laws are
-[ready to use](ready-formulas.md).
+[ready to use](ready-formulas.md). Lattice and finite-volume scalars can react, but all scalars
+of one reaction are of one kind.
 
 ## Give a large constant part as the reference
 

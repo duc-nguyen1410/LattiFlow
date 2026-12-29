@@ -53,9 +53,8 @@ def pipe(cells):
     sim.run(time=50)
     x, y = np.meshgrid(*sim.coordinates()[:2], indexing="ij")
     w, r = sim.velocity()[2], np.hypot(x, y)
-    error = 100 * np.abs(w - (1 - 4 * r**2)[..., None])[r < 0.5].max(axis=0)        # per layer
-    print(f"pipe, {cells} cells across: largest error {error[8]:.2f} % of the largest speed in the middle, "
-          f"{error[0]:.2f} % at the periodic side", flush=True)
+    error = np.abs(w - (1 - 4 * r**2)[..., None])[r < 0.5].max()
+    print(f"pipe, {cells} cells across: largest error {100 * error:.2f} % of the largest speed", flush=True)
     return x, y, w[..., 8], r > 0.5
 
 

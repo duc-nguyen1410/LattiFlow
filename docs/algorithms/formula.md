@@ -50,6 +50,7 @@ left at the end is the result.
 | force, `set_body_force_field` | before the step, into an array per cell | position and time of the new time level; velocity and scalars extrapolated, see below | `force_formula.hpp` |
 | viscosity, `set_viscosity` | before the step, into the relaxation rate of each cell | scalars, position, shear rate of the step before | `viscosity.hpp` |
 | reaction, `set_reaction` | inside the collision of the scalar | the value of this step, [solved in the cell](scalar.md#reactions-reactions-real-detail-formula-formula-hpp) | `formula.hpp` |
+| reaction of a finite-volume scalar | before each window of flow steps | the values at its start; gives the [mean rate of the window](weno_scalar.md#a-reaction-in-a-window) | `solver_fv_scalars.hpp` |
 
 **Force.** The collision needs the force of the new time level $n + 1$, but the velocity of that
 level is not known yet. With $G_n$ the formula evaluated with the last known values,
@@ -68,7 +69,13 @@ component.
 
 Measured with noise in a periodic box of 16 × 16 cells: with BGK a drag is stable up to $2(\tau - 1/2)$
 per time step, at most 0.33; with TRT up to 0.25 at $\tau = 0.501$ and 0.33 from $\tau = 0.505$ to 1.
-`set_drag` solves for the velocity of the new level and is stable up to 2.
+`set_drag` solves for the velocity of the new level and is stable up to 2. The analysis is in the
+[source and sponge guide](../source-sponge-guide.md#the-limit-of-a-drag-that-is-a-formula). A run warns above
+the limit: `drag_rate()` (`reactions.py`) takes the slope of the function at rest and at the largest speed.
+
+A finite-volume scalar has new values only at the ends of its window of $m$ steps. Its extrapolation goes to
+the mean time of the forces in the window, $(m + 1)/2$ steps after its start, and one step less if the
+function also reads the velocity (`fv_midpoint()`).
 
 **Viscosity.** The formula gives $\nu$, which is kept between `lowest` and `highest`. The cell then
 relaxes with its own rate $1/(3\nu + 1/2)$. The collision writes the shear rate for the next step

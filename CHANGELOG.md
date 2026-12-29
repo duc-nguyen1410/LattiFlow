@@ -82,6 +82,8 @@ All notable changes to LattiFlow are listed here. The format follows
   scripts as printed (`docs/pictures/own_terms_runs.py`).
 - User guide: page "Ready formulas for your field": what each of the twelve add-ons gives and for which call, the lines
   that matter, the picture of its example, and where the constants come from.
+- Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
+  scalar in its window of flow steps.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
   in place of lists typed by hand.
 - User guide: page "Domains": which domains work, a bend and a channel in any direction as complete scripts, pipes and

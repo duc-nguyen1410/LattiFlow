@@ -117,14 +117,10 @@ surface and runs as it is. Click the picture to enlarge it.*
 | | 32 across the gap | 0.40 % |
 | channel at 30 degrees between two openings, Re 40 | 16 across the channel | 2.25 % of the largest speed |
 | | 32 across the channel | 1.25 % |
-| round pipe in 3D, Re 100 | 16 across the pipe | 0.29 % of the largest speed |
-| | 32 across the pipe | 0.15 % |
+| round pipe in 3D, periodic along its axis, Re 100 | 16 across the pipe | 0.31 % of the largest speed |
+| | 32 across the pipe | 0.13 % |
 
 The first two cells next to the turning cylinder are left out: a wall that moves acts on the cells
 around it. In the slanted channel the last half width before each opening is left out: a slanted cut consists
 of whole cells, and its place is right to about half a cell. Script:
 [domains_runs.py](../pictures/domains_runs.py).
-
-One limit: where a curved wall crosses a **periodic** side of the box, the first layer of cells at this
-side does not get the exact place of the wall. In the pipe the error there is 1 to 2 % of the largest
-speed, with 16 to 32 cells across. The table holds the middle of the pipe.

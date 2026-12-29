@@ -58,9 +58,9 @@ precision.
 
 Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)) and,
 for the flow through an inlet, an outlet or an opening, by `boundary_flow(id)`.
-Works for any wall or velocity boundary with bounce-back (a body, a channel
-wall, a moving lid), not for free-slip or partial-slip walls. IBM bodies
-use `ibm_force()` instead ([ibm.md](ibm.md)).
+Works for walls (a body, a channel wall, a moving lid) and for velocity and
+pressure boundaries; at the other kinds `require_flow()` (`boundary_table.hpp`)
+raises an error. IBM bodies use `ibm_force()` instead ([ibm.md](ibm.md)).
 
 ## Refined grids: `BlockMomentumExchange` (`detail/refined/refined_force.hpp`)
 

@@ -51,8 +51,13 @@ flowchart LR
    k, the fluid cell $\mathbf{f} = \mathbf{s} - \mathbf{c}_k$ gets the fraction
    $q$ of its link $\mathbf{f} \to \mathbf{f} + \mathbf{c}_k$ where the segment
    first meets the surface (Möller–Trumbore ray–triangle test in 3D,
-   segment–segment in 2D). Triangles are binned (4×4×4 cells) for speed. No
-   hit (grazing link) → $q = ½$; $q$ is kept ≥ 10⁻³.
+   segment–segment in 2D). Triangles are binned (4×4×4 cells) for speed. A hit
+   within 10⁻⁶ beyond an end of the link still counts (`kOnLink`), so round-off cannot
+   miss a surface through a cell centre. No hit (grazing link) → $q = ½$; $q$ is kept ≥ 10⁻³.
+
+   A link **over a periodic side** crosses the side at its middle. Its first half sees the
+   shape at the fluid cell, its second half the shape at the inside cell on the other side.
+   If neither half hits, the part of the shape that goes on beyond the side counts.
 
 **Fluid inside the shape** (`GeometryOptions::fluid_inside`, Python `fluid="inside"`):
 `close_ends()` first, then steps 1 and 2 as for a body. `swap_sides()` then takes the
@@ -65,7 +70,8 @@ cells outside the shape as the solid ones, and step 3 is the same.
 | `inside` | cell indices (C order) whose centre is inside |
 | `links` | `{cell, dir, q}` for each fluid-cell link that hits the body |
 
-The body is not wrapped periodically: parts outside the grid are cut off.
+The cells of a body are not wrapped periodically: parts outside the grid are cut off. A body
+that crosses a periodic side is therefore given once for each side that it crosses.
 
 The optional last argument `lo` makes the grid a window of a larger lattice
 whose cell `lo` is cell (0, 0, 0) of the window. The cells and fractions are

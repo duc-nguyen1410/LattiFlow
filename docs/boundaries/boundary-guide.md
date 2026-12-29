@@ -544,8 +544,9 @@ units); call it before or after `build()`.
   normal is the local staircase normal, so the slip condition holds only
   approximately; curved slip walls (and slip on `add_geometry()` bodies, which
   use interpolated bounce-back or IBM) are not supported.
-- **Forces on slip walls.** `boundary_force()` (momentum exchange) assumes
-  bounce-back links and is not correct for free or partial slip walls.
+- **Forces on slip walls and outlets.** `boundary_force()` (momentum exchange) works for
+  walls, velocity and pressure boundaries. At free and partial slip walls, zero-gradient and
+  outflow boundaries and at `"pressure_extrapolated"` it raises an error.
 - **Partial slip and BGK.** With BGK the wall has the extra numerical slip $C$
   of (5), as plain bounce-back does; use TRT (`trt_lambda = 3/16`) for an
   exact slip length.

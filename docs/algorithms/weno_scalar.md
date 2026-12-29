@@ -199,7 +199,8 @@ scalar:
    left in this `run()`. The mass that crosses a cell in a window is then at most half of what it
    holds (a Courant number of 0.5).
    For all schemes but `"weno5"`, and for every scalar with `bounds`, also
-   $m\,(2 s + 4 d D + \max\sigma) \le 1$ ([Bounds](#bounds)).
+   $m\,(2 s + 4 d D + \max\sigma) \le 1$ ([Bounds](#bounds)). With a reaction also at most 0.1 of the time in
+   which it changes a value ([below](#a-reaction-in-a-window)).
 2. `fv_midpoint()`: the flow feels the buoyancy at the middle of the window
    (`ScalarField::c_mid`), extrapolated from the values now and one window ago,
    $C + \frac{m}{2 m_\text{prev}}(C - C_\text{prev})$; after `set_scalar`, $C$. A force from a
@@ -394,6 +395,30 @@ A scalar with `bounds` should not need parts, because its window is then made wi
 largest value of the window before, and the first window of every `run()` has one step. The window for a flow map,
 `fv_adaptive_window(margin=True)`, follows the same rule with the last window of the run before. The limiter takes the
 diffusivity of the face, $D + \bar\nu_t/Pr_t$, in the upwind flux too.
+
+### A reaction in a window
+
+A [reaction](formula.md) $R(C)$ changes with the scalar during the window. `fv_react()` gives the update one number
+per cell for it, the mean rate of the window, which goes in like a source ($Q$ above, stored in `q_react`). It comes from one
+step of the classical Runge-Kutta method in the cell (`window_rates()`, `formula.hpp`), over the $m$ steps of the window, for
+
+$$
+\frac{dC}{dt} = R(C) + T, \qquad
+T = \frac{C - C_\text{prev}}{m_\text{prev}} - R\!\left(\frac{C + C_\text{prev}}{2}\right) .
+$$
+
+$T$ is what else changed the cell in the window before: the stream, diffusion and sources. After `set_scalar` it is not
+known, and $T = 0$.
+
+- **Order.** Second order in the window. A decay of 0.01 per step beside a source, after 96 steps, has the errors
+  $1.2\cdot10^{-4}$, $3.0\cdot10^{-5}$, $7.6\cdot10^{-6}$ and $1.9\cdot10^{-6}$ with windows of 8, 4, 2 and 1 steps. With the rate at the start of the
+  window it would be first order.
+- **Totals.** All rates of a cell belong to the same values. What one scalar loses the other gets, to round-off.
+- **The window.** It holds at most `kFvReaction` = 0.1 of the time in which the reaction changes a value:
+  $m \le 0.1 / \max_s\sum_j |\partial R_s/\partial C_j|$, with the fastest cell (`reaction_speed_at()`). On a refined grid every
+  level has its own (`fv_windows()`). A window that `fv_window` fixes too long for this raises an error.
+- **One kind.** A lattice scalar has a new value after every step, a finite-volume scalar only after a window. A reaction between
+  the two would lose or make mass, so `set_reaction` raises an error.
 
 ### A fixed window, and the state between two runs
 

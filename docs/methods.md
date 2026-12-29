@@ -940,8 +940,9 @@ $$
 with the returning population computed by the same (interpolated) bounce-back
 rule as in the time step, and the torque arm taken at the wall point
 $\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
-$\mathbf{x}_c$. This works for any wall or velocity boundary with bounce-back (bodies,
-channel walls, a moving lid), not for free-slip or partial-slip walls.
+$\mathbf{x}_c$. This works for walls (bodies, channel walls, a moving lid) and for velocity and
+pressure boundaries. At slip walls, at outflow boundaries and at `"pressure_extrapolated"` the populations come
+back by other rules, and `boundary_force()` raises an error.
 
 ```{image} pictures/wall_force.png
 :alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both

@@ -64,8 +64,8 @@ force of the last two periods.
 | Length of the run | 4 periods (`--time`): 9600 time steps |
 
 The velocity of the cylinder is a function of time in
-`add_geometry(velocity=...)`, taken in the middle of every time step. After
-every time step the script reads the force of that step with `sim.force`.
+`add_geometry(velocity=...)`, taken in the middle of every time step. 100 times
+per period the script reads the force of the last step with `sim.force`.
 
 ## Reference
 

@@ -187,7 +187,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids (2D) their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too, the two fluids in 2D ([refined grids](#refined-grids)).
+All of these work on a refined grid (`refine=`) too, the two fluids in 2D ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -363,8 +363,7 @@ a force given later, or during a run, starts half a time step late.
 
 On a refined grid a function is evaluated once per time step of the coarsest
 level, and every level gets the value of the same time. Functions of time do not
-work with `run_probes`, the adjoint or `lattiflow.ecs`, and a force field not
-with immersed bodies on a refined grid (there `set_body_force(f(t))` does).
+work with `run_probes`, the adjoint or `lattiflow.ecs`.
 
 ### Walls, inlets and bodies that depend on time
 
