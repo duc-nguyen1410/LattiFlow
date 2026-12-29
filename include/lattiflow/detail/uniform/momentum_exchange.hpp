@@ -27,6 +27,7 @@ struct MomentumExchange {
   int nx, ny, nz;
   double centre[3];
   FView bc_u;  // inlet profile velocities, or empty
+  double rest;  // wall_force()
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < value_count; ++k) v[k] = 0;
@@ -62,7 +63,7 @@ struct MomentumExchange {
           for (int a = 0; a < 3; ++a) u[a] = double(bc_u(xs, ys, zs, a));
           return true;
         },
-        acc);
+        rest, acc);
   }
 };
 

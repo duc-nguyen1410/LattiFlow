@@ -30,11 +30,11 @@ def along(sim, angle, at, half=0.5, n=200, mass=False):
     return w, v[0] * t[0] + v[1] * t[1], v[1] * t[0] - v[0] * t[1]
 
 
-def channel(cells, angle=0.5, refine=None, ends=1.5, length=1.5, time=12.0, **opening):
+def channel(cells, angle=0.5, refine=None, ends=1.5, length=1.5, time=12.0, method="auto", **opening):
     """A channel of width 1 in the direction ``angle``, cut at -length and +length: an inlet and a pressure outlet."""
     sim = lf.Simulation(x=(-2, 2), y=(-2, 2), periodic=(False, False), ref_length=1.0, cells=cells, ref_velocity=1.0,
                         viscosity=0.1, device="cpu", **({} if refine is None else dict(refine=refine)))
-    sim.add_geometry(turned([(-ends, -0.5), (ends, -0.5), (ends, 0.5), (-ends, 0.5)], angle), fluid="inside")
+    sim.add_geometry(turned([(-ends, -0.5), (ends, -0.5), (ends, 0.5), (-ends, 0.5)], angle), fluid="inside", method=method)
     t = np.array([np.cos(angle), np.sin(angle)])
     opening = opening or dict(velocity=1.0, profile="parabolic")
     a = sim.add_opening(-length * t, t, 0.5, **opening)
@@ -59,11 +59,14 @@ def test_slanted_channel():
     assert np.ptp(flow) < 0.005 and abs(flow[1] - 1) < 0.02
 
 
-def test_the_vessel_may_go_on_behind_the_cut():
+@pytest.mark.parametrize("method", ["auto", "staircase"])
+def test_the_vessel_may_go_on_behind_the_cut(method):
     """The flow between the cuts is the same as in a vessel that ends there; behind them the fluid stays at rest."""
-    a = channel(16)[0]
+    a, cells = channel(16, method=method)[0], []
     for refine in (None, []):
-        b = channel(16, ends=2.3, refine=refine)[0]
+        b = channel(16, ends=2.3, refine=refine, method=method)[0]
+        cells.append(b.geometry())
+        assert b.num_fluid_cells == (cells[-1] == 0).sum()
         assert abs(along(a, 0.5, 0.3)[1] - along(b, 0.5, 0.3)[1]).max() < 1e-3
         x, y = np.meshgrid((np.arange(64) + 0.5) / 16 - 2, (np.arange(64) + 0.5) / 16 - 2, indexing="ij")
         s = x * np.cos(0.5) + y * np.sin(0.5)
@@ -71,6 +74,43 @@ def test_the_vessel_may_go_on_behind_the_cut():
         assert behind.sum() > 50
         assert np.abs(b.velocity()[:, behind]).max() < 1e-12
         assert np.ptp(b.density()[behind]) < 1e-12
+    assert np.array_equal(*cells)
+
+
+def test_an_opening_after_a_look_at_the_grid():
+    """geometry() makes the blocks; a vessel and its openings may still come after it."""
+    sim = lf.Simulation(x=(0, 2), y=(0, 2), periodic=(False, False), ref_length=1.0, cells=16, ref_velocity=1.0,
+                        viscosity=0.1, device="cpu", refine=[])
+    sim.geometry()
+    sim.add_geometry([(0.2, 0.5), (1.8, 0.5), (1.8, 1.5), (0.2, 1.5)], fluid="inside")
+    ids = [set(np.unique(sim.geometry()))]
+    for x, n in ((0.5, 1), (1.5, -1)):
+        sim.add_opening((x, 1.0), (n, 0), 0.5, pressure=0.0)
+        ids.append(set(np.unique(sim.geometry())))
+    assert ids == [{0, 2}, {0, 2, 3}, {0, 2, 3, 4}]          # 1: the walls of the box
+    sim.run(steps=2)
+    with pytest.raises(RuntimeError, match="after the run has started"):
+        sim.add_opening((1.0, 1.0), (1, 0), 0.5, pressure=0.0)
+
+
+@pytest.mark.parametrize("method", ["auto", "staircase"])
+def test_force_on_a_vessel_at_rest(method):
+    """The pressure at rest does not push, also with cells of two sizes at the two openings. In a steady flow the wall
+    carries the pressure drop, whatever the size of the cells is."""
+    along_wall = []
+    for refine in (None, [], [((32, 0), (64, 32), 1)], [((0, 0), (32, 32), 1)]):
+        s = lf.Solver((64, 32), tau=0.8, device="cpu", refine=refine)
+        w = s.add_geometry([(2, 8), (62, 8), (62, 24), (2, 24)], fluid="inside", method=method)
+        i, o = s.add_boundary("velocity", velocity=(0, 0)), s.add_boundary("pressure")
+        s.mark_opening(i, (8, 16), (1, 0), 8)
+        s.mark_opening(o, (56, 16), (-1, 0), 8)
+        s.run(5)
+        assert max(np.abs(s.boundary_force(id)[0]).max() for id in (w, i, o)) < 1e-12
+        s.update_boundary(i, velocity=(0.02, 0))
+        s.run(3000)
+        along_wall.append(s.boundary_force(w)[0][0])
+    assert along_wall[1] == pytest.approx(along_wall[0], rel=1e-9)
+    assert along_wall[2:] == pytest.approx([along_wall[0]] * 2, rel=0.03)
 
 
 def test_blocks_give_the_same_flow():
@@ -257,6 +297,9 @@ def test_errors(refine):
         with pytest.raises(ValueError, match=message):
             s.mark_opening(s.add_boundary("pressure"), centre, normal, radius)
             s.run(1)
+    s = vessel(refine)
+    with pytest.raises(ValueError, match="1..255"):
+        s.mark_opening(s.add_boundary("pressure") + 256, (4, 16), (1, 0), 8)
 
 
 def test_errors_of_add_opening():

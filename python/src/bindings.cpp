@@ -580,6 +580,7 @@ NB_MODULE(_core, m) {
            })
       .def("mark_opening",
            [](PySolver& p, int id, std::array<double, 3> centre, std::array<double, 3> normal, double radius) {
+             if (id < 1 || id > 255) throw std::invalid_argument("mark_opening: id must be 1..255");
              p.s().mark_opening(lattiflow::CellId(id), {centre, normal, radius});
            })
       .def("set_body_motion",
@@ -1209,6 +1210,7 @@ NB_MODULE(_core, m) {
            })
       .def("mark_opening",
            [](PyRefined& p, int id, std::array<double, 3> centre, std::array<double, 3> normal, double radius) {
+             if (id < 1 || id > 255) throw std::invalid_argument("mark_opening: id must be 1..255");
              p.s().mark_opening(lattiflow::CellId(id), {centre, normal, radius});
            })
       .def("set_body_motion",

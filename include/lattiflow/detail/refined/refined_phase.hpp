@@ -743,7 +743,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::check_two_fluids() const {
   if (*no)
     throw std::logic_error(std::string("lattiflow::RefinedSolver::run: ") + no +
                            " cannot be combined with a phase field");
-  const double most = std::ldexp(D == 2 ? 0.5 : 0.375, 1 - num_levels());  // as KokkosSolver::add_phase_field()
+  const double most = std::ldexp(kMostMobility<S>, 1 - num_levels());  // as KokkosSolver::add_phase_field()
   if (phase_volumes() && two_.fluids.mobility >= most)
     throw std::logic_error("lattiflow::RefinedSolver::run: scheme weno5 of the phase needs mobility < " +
                            std::to_string(most) + " with " + std::to_string(num_levels()) + " levels (got " +

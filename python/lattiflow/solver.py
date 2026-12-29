@@ -436,11 +436,13 @@ _NO_VESSEL = ('mark_opening: an opening is cut into a vessel: add that first, ad
               "(on a regular grid after setting geometry, which removes it)")
 
 
-def _behind_opening(centre, normal, radius, x, y, z):
-    """The cells of an opening as the solver marks them (geometry.hpp, opening_cell)."""
+def _behind_opening(centre, normal, radius, x, y, z, wall=False):
+    """The cells of an opening as the solver marks them (geometry.hpp, opening_cell). ``wall``: those and
+    the layer around and behind them, where fluid becomes wall."""
     d = [p - c for p, c in zip((x, y, z), centre)]
     s = sum(a * b for a, b in zip(d, normal))
-    return (s <= 1e-3) & (s >= -2.0) & (sum(a * a for a in d) - s * s <= radius**2)
+    more = 2.0 if wall else 0.0
+    return (s <= 1e-3) & (s >= -2.0 - more) & (sum(a * a for a in d) - s * s <= (radius + more)**2)
 
 
 def _wetted(sim, id, contact_angle):
@@ -1192,7 +1194,8 @@ class Solver:
         took from the fluid in the last step, the sum over its cells of
         ``rho eps (nu / K + F_eps |u| / sqrt(K)) u`` (Darcy and Forchheimer
         part) with the velocity ``u`` that :meth:`velocity` returns, and the
-        pressure on the solid part, 1 - eps. Not
+        pressure on the solid part, 1 - eps. With openings
+        (:meth:`mark_opening`) the pressure counts from that of density 1. Not
         available with a phase field or with shape links. Returns ``(force,
         torque)``: force has ``dim`` components; torque is a number in 2D, a
         3-vector in 3D."""
@@ -1336,13 +1339,18 @@ class Solver:
 
     def set_scalar(self, values, i: int = 0) -> None:
         """Set scalar ``i``: a number, or an array of shape ``shape``."""
-        if _np.isscalar(values):
-            self._c.set_scalar_uniform(float(values), int(i))
-            return
-        v = _np.asarray(values, dtype=_np.float64)
-        if v.shape != self.shape:
-            raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
-        self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
+        def change():
+            if _np.isscalar(values):
+                self._c.set_scalar_uniform(float(values), int(i))
+                return
+            v = _np.asarray(values, dtype=_np.float64)
+            if v.shape != self.shape:
+                raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
+            self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
+        if self._force_formula is not None or self._buoyancy_fields:  # a force that can read the scalar
+            self._keep_start(change)
+        else:
+            change()
 
     def scalar(self, i: int = 0) -> _np.ndarray:
         """Scalar ``i``, shape ``shape`` (boundary cells show their boundary value)."""
@@ -1659,10 +1667,10 @@ class Solver:
 
         scheme: how the phase is moved. ``"lattice"`` (default), by populations
         of its own; ``"weno5"``, by finite volumes, for the same equation: it
-        needs 25 values per cell in place of 40 in 2D (47 of 81 in 3D), keeps
+        needs 26 values per cell in place of 41 in 2D (47 of 81 in 3D), keeps
         the amount of each fluid to round-off and ``phi`` between 0 and 1 at a
         small mobility too, and takes more time per step. It needs a mobility
-        below 0.5 (2D) or 0.375 (3D). The first call chooses it.
+        below 0.375 (D3Q27: 0.346). The first call chooses it.
 
         Call after the geometry is set, then :meth:`set_phase`. Afterwards
         :meth:`density` is ``rho(phi)``, :meth:`velocity` the fluid velocity,

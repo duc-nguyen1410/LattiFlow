@@ -233,7 +233,7 @@ std::array<double, 7> KokkosSolver<S, Exec, Real>::link_sums(CellId id, std::arr
                            "(set_shape_links)");
   using Fn = MomentumExchange<S, Real, FView, FlagView, TableView, LinkIdx, LinkQ>;
   Fn fn{7, f_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
-        {centre[0], centre[1], centre[2]}, bc_u_};
+        {centre[0], centre[1], centre[2]}, bc_u_, openings_ ? 1.0 : 0.0};
   std::array<double, 7> out{};
   Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
                                                                                         7);
@@ -321,6 +321,7 @@ void KokkosSolver<S, Exec, Real>::mark_opening(CellId id, const Opening& opening
         }
       }
   if (!fluid) detail::opening_without_fluid();
+  openings_ = true;
   for (std::size_t c : cells) ids_host_[c] = id;
   for (std::size_t c : wall)
     if (!is_boundary(ids_host_[c])) ids_host_[c] = vessel_;

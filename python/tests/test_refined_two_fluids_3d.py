@@ -29,7 +29,7 @@ def on_blocks_of(s, a):
 
 
 def make(shape, level, refine, fluids, phi, scheme, pressure=None, gravity=(0.0, 0.0, 0.0), walls=False,
-         follow=False, angle=None, **options):
+         follow=False, angle=90.0, **options):
     """A refined solver, or with refine=None the regular one on the uniform grid of ``level``. The fluids (rho_light,
     rho_heavy, nu_light, nu_heavy, sigma, mobility) and the gravity are those of the finest cells; walls: one level-0
     cell at the lower and the upper side of the last axis; angle: contact angle of the lower one."""

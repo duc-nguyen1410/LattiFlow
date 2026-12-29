@@ -114,10 +114,23 @@ def test_a_drop_carried_through_the_box(shape, lattice, scheme, device):
         assert phi.min() > -1e-6 and phi.max() < 1 + 1e-6
 
 
+@pytest.mark.parametrize("lattice, most", [("D2Q9", 0.375), ("D3Q19", 0.375), ("D3Q27", 9 / 26)])
+def test_a_drop_at_the_largest_mobility(lattice, most):
+    """Just below the limit of finite volumes the phase stays between its bounds; at the limit there is an error."""
+    s = lattiflow.Solver((24,) * (2 if lattice == "D2Q9" else 3), lattice=lattice, device="cpu")
+    with pytest.raises(ValueError, match="mobility"):
+        s.add_phase_field(1.0, 1.0, 0.1, 0.1, 0.0, mobility=most, scheme="weno5")
+    s.add_phase_field(1.0, 1.0, 0.1, 0.1, 0.0, mobility=0.98 * most, scheme="weno5")
+    r = np.sqrt(sum((x + 0.5 - 12) ** 2 for x in np.indices(s.shape)))
+    s.set_phase(0.5 + 0.5 * np.tanh(2 * (7 - r) / 4.0))
+    s.run(400)
+    assert s.phase().min() > -1e-3 and s.phase().max() < 1.001
+
+
 def test_schemes_of_the_phase():
     s = lattiflow.Solver((16, 16), device="cpu")
-    with pytest.raises(ValueError, match="mobility < 0.5"):
-        s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3, mobility=0.5, scheme="weno5")
+    with pytest.raises(ValueError, match="mobility < 0.375"):
+        s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3, mobility=0.375, scheme="weno5")
     with pytest.raises(ValueError, match="lattice or weno5"):
         s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3, scheme="fv")
     s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3, scheme="weno5")

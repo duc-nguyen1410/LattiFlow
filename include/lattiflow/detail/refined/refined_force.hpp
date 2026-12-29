@@ -47,6 +47,7 @@ struct BlockMomentumExchange {
   NbrView nbr;          // same-level neighbour blocks (read_up)
   BlockLinks<typename FView::device_type> links;  // wall fractions, or empty
   FView bc_u;           // inlet profile velocities, or empty
+  double rest;          // wall_force()
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < value_count; ++k) v[k] = 0;
@@ -73,7 +74,7 @@ struct BlockMomentumExchange {
           for (int a = 0; a < 3; ++a) u[a] = double(bc_u(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), a, b));
           return true;
         },
-        acc);
+        rest, acc);
   }
 };
 

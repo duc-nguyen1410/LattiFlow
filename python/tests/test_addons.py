@@ -199,13 +199,14 @@ def test_numbers_of_double_diffusion():
     assert ocean.flux_ratio(-1.0, -equal / 2 / Le, *at) == pytest.approx(1 / (Le * 2.0))
 
 
+@pytest.mark.parametrize("precision", ["double", "single"])
 @pytest.mark.parametrize("salinity", [None, 34.0])
-def test_buoyancy_of_water(salinity):
+def test_buoyancy_of_water(salinity, precision):
     """One step from rest with uniform scalars: the acceleration of the density itself. Near the reference state
     it is the straight line of seawater_expansion()."""
     T = 1.0
-    for change in (3.0, 1e-3):
-        sim = box(ref_velocity=1e-3, viscosity=1e-5)
+    for change in (3.0, 1e-3) if precision == "double" else (3.0, 0.1, 1e-2):
+        sim = box(ref_velocity=1e-3, viscosity=1e-5, precision=precision)
         sim.add_scalar(1e-6, name="heat", initial=T + change, reference=T)
         names = ["heat"]
         if salinity:
@@ -218,9 +219,10 @@ def test_buoyancy_of_water(salinity):
         else:
             rho = ocean.freshwater_density(np.array([T, T + change]))
         expected = -9.81 * (rho[1] / rho[0] - 1) * sim.time
-        assert sim.velocity()[1] == pytest.approx(expected, rel=1e-6 if change > 1 else 1e-3)
+        assert sim.velocity()[1] == pytest.approx(expected, rel=(
+            1e-6 if change > 1 else 1e-3) if precision == "double" else 1e-3 / min(change, 1))
         assert abs(sim.velocity()[0]).max() < 1e-15
-    if salinity:
+    if salinity and precision == "double":
         a, b = ocean.seawater_expansion(T, salinity)
         assert expected == pytest.approx(9.81 * (a + b) * change * sim.time, rel=1e-3)
 

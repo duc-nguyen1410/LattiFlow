@@ -24,7 +24,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - `lattiflow.formula(f)`: a body force (`set_body_force_field`) or a scalar source (`set_scalar_source`, `add_scalar(source=)`) that the
   solver evaluates itself before every step, on the GPU too, in place of Python. A force can also read the velocity and the scalars:
   `sim.set_body_force_field(acceleration=lf.formula(lambda u, v, c: (-a * c * u, -a * c * v)))`. Second order in time. A run and
-  `lattiflow.check` warn when such a drag is too strong for the time step. Functions without the marker work as before. Regular and refined grids (every level at its own time), every scheme of a scalar. C++: `set_body_force_formula`, `set_scalar_source_formula`.
+  `lattiflow.check` warn when such a drag is too strong for the time step. Functions without the marker work as before. Regular and refined grids (every level at its own time); a force with every scheme
+  of a scalar, a source with the lattice scheme. C++: `set_body_force_formula`, `set_scalar_source_formula`.
 - `add_scalar(buoyancy=f)` with a function of the position: buoyancy whose direction changes in space, e.g. gravity towards a centre
   (C++ `Solver::set_buoyancy_field`). Regular and refined grids, every scheme of a scalar.
 - Water as it is: `ocean.buoyancy(gravity, temperature, salinity)`, the weight of seawater from its temperature and salinity as a force
@@ -53,7 +54,8 @@ All notable changes to LattiFlow are listed here. The format follows
   On an RTX 2000 Ada a regular grid runs 1.3 times as fast in single precision and 0.6 (2D) to 0.7 times (3D) in double; on a CPU it runs at
   about half the speed. C++: `PhaseField::scheme`. Option `--scheme` of `examples/rising_bubble.py`.
 - Two fluids on refined and adaptive grids in 3D too, with the calls of 2D: `refine=` or `set_adaptive_refinement(max_level=)`. The
-  finest level holds the interface, coarser blocks hold one fluid. Before, `add_phase_field` raised an error there.
+  finest level holds the interface, coarser blocks hold one fluid. Before, `add_phase_field` raised an error there. On refined grids
+  `Simulation` also takes bodies with `method="staircase"` next to two fluids.
 - Flow inside a shape: `add_geometry("artery.stl", fluid="inside")` makes the fluid cells inside the closed surface and the solid
   outside it, with the wall at its exact position, in 2D (a closed polygon) and 3D, on a regular and a refined grid. Before, the
   surface had to be put as a hole into a solid box. On a refined grid the blocks without fluid are not made, which saves their memory
@@ -62,7 +64,8 @@ All notable changes to LattiFlow are listed here. The format follows
   velocity=` or `pressure=)`, also as a function of time (a heartbeat) and with the profile of a long tube (`profile="parabolic"`), and
   `Solver.mark_opening` (C++ too). The mesh may be open or closed there; what it holds behind the cut is closed off. Regular and refined grids.
 - Results for a vessel: `flow_rate(id)`, the exact flow through an inlet or outlet (C++ `boundary_flow`), and
-  `Simulation.surface_shear_stress(id)`, the shear stress on each triangle of a curved wall (Pa). Example: `examples/branching_vessel.py`.
+  `Simulation.surface_shear_stress(id)`, the shear stress on each triangle of a curved wall (Pa). With an opening the pressure in
+  `force(id)` counts from its reference, so that a vessel at rest feels no force. Example: `examples/branching_vessel.py`.
 - The phase of two fluids is a field by name on a regular grid too (`Solver.mean("phase")`, `extra=("phase",)` of `write_vtk`).
 - One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
   and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run

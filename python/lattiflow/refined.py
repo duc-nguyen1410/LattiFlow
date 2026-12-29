@@ -144,7 +144,7 @@ class RefinedSolver:
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
-        self._vessel = False  # a shape with the fluid inside was added
+        self._vessel = False  # the id of the last shape with the fluid inside
         # every shape of add_geometry, whatever fills it: id -> [max_level or None, lower and upper
         # corner (level-0 cells), its cells are marked (a wall or a porous zone; else an immersed body)]
         self._levels = {}
@@ -569,7 +569,7 @@ class RefinedSolver:
         points = shape[0] if isinstance(shape, tuple) and len(shape) == 2 else shape
         points = _np.asarray(points.vertices if isinstance(points, Mesh) else points, dtype=_np.float64)
         points = float(scale) * points[:, :self.dim] + off[:self.dim]
-        self._vessel |= vessel
+        self._vessel = id if vessel else self._vessel
         moves = velocity is not None or angular_velocity is not None or spring is not None
         cells = (porosity is not None and not moves) or any(
             id == i for i, _ in self._solid_shapes + self._wall_shapes)
@@ -629,7 +629,6 @@ class RefinedSolver:
             self._wall_shapes[-1][0] = id
         return id
 
-    @_setup()
     def mark_opening(self, id: int, centre, normal, radius: float) -> None:
         """Let fluid in or out of a vessel through a flat cut in any direction,
         as :meth:`Solver.mark_opening`, before :meth:`build`.
@@ -641,12 +640,17 @@ class RefinedSolver:
 
         The cells of every level up to 2 level-0 cells behind the cut become
         the inlet or outlet."""
+        self._regrid("mark_opening")
+        self._call(RefinedSolver._mark_opening, (id, centre, normal, radius), {})
+
+    def _mark_opening(self, id, centre, normal, radius):
         if not self._vessel:
             raise RuntimeError(_NO_VESSEL)
         c, n = _vec3(centre, self.dim), _np.array(_vec3(normal, self.dim))
         self._c.mark_opening(int(id), c, n.tolist(), float(radius))
-        self._wall_shapes.append([int(id), _functools.partial(
-            _behind_opening, c, n / _np.linalg.norm(n), float(radius))])
+        behind = _functools.partial(_behind_opening, c, n / _np.linalg.norm(n), float(radius))
+        self._wall_shapes.append([int(id), behind])
+        self._solid_shapes.append((self._vessel, _functools.partial(behind, wall=True)))
 
     def _cover_zones(self, level_of):
         """The edge of a porous shape that moves is one cell of its level wide: its coverage grid
@@ -1278,9 +1282,14 @@ class RefinedSolver:
         level, shape = self._grid(level)
         return self._c.viscosity_field(level).reshape(shape)
 
-    @_setup(state=True)
     def _set_source_formula(self, i, op, value):
         """The source of scalar i from a recorded formula, next to the rate and velocity set before."""
+        if i in getattr(self, "_weno_scalars", ()):  # here, before the blocks exist, as on a regular grid
+            raise RuntimeError("set_scalar_source: a finite-volume scalar does not take a formula as source yet: "
+                               'give the function without lattiflow.formula, or the scalar scheme="lattice"')
+        self._call(RefinedSolver._source_formula, (i, op, value), {}, True)
+
+    def _source_formula(self, i, op, value):
         self._c.set_scalar_source_formula(i, op, value)
         self._sources[i] = self._sources.get(i, False) or bool(op)
         Solver._note_source(self, i, op)
@@ -1425,7 +1434,7 @@ class RefinedSolver:
         level M, divide its ``nu_light``, ``nu_heavy``, ``sigma`` and
         ``mobility`` by 2^M and multiply its gravity by 2^M.
         scheme: as there; with ``"weno5"`` the mobility on the finest level,
-        2^M times ``mobility``, must be below 0.5 (2D) or 0.375 (3D).
+        2^M times ``mobility``, must be below 0.375 (D3Q27: 0.346).
 
         Then :meth:`set_phase`. :meth:`density`, :meth:`velocity`,
         :meth:`pressure`, :attr:`gravity` and :attr:`body_force` as for

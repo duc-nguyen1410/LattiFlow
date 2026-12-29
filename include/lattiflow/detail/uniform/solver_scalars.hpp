@@ -58,8 +58,8 @@ int KokkosSolver<S, Exec, Real>::add_scalar(double diffusivity, ScalarScheme sch
                              " GiB is free on " + Exec::name());
   ScalarField f;
   if (any_reaction())
-    throw std::logic_error("lattiflow::add_scalar: a finite-volume scalar cannot be combined with a "
-                           "reaction (set_reaction) yet");
+    throw std::logic_error("lattiflow::add_scalar: a lattice scalar has a reaction (set_reaction), which cannot be "
+                           "combined with a finite-volume scalar yet: give all scalars a finite-volume scheme");
   f.fv = true;
   f.scheme = scheme;
   f.h = FView("lattiflow::h_fv", cfg_.nx, cfg_.ny, cfg_.nz, 0);

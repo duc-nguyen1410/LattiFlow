@@ -186,7 +186,7 @@ std::array<double, 7> RefinedKokkosSolver<S, Exec, Real, B>::link_sums(CellId id
                                                                             l.nblocks));
     BlockMomentumExchange<S, Real, FView, FlagView, TableView, WhereView, NbrView, B> fn{
         7, l.cur, l.flags, table_, coords, id, std::ldexp(1.0, -L),
-        {centre[0], centre[1], centre[2]}, l.nbr, l.links, l.bc_u};
+        {centre[0], centre[1], centre[2]}, l.nbr, l.links, l.bc_u, openings_.empty() ? 0.0 : 1.0};
     std::array<double, 7> sum{};
     Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
         sum.data(), 7);

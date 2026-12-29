@@ -394,10 +394,10 @@ struct PhaseField {
   double width = 4.0;      // interface width W (cells), typically 3 - 5
   double mobility = 0.02;  // M of the Allen-Cahn equation, > 0
   // How the phase is moved: Lattice, by populations of its own (Geier et al. 2015), or Weno5, by
-  // finite volumes with the equation of the phase unchanged: fewer values per cell (25 in place of
-  // 40 in 2D, 47 of 81 in 3D), the amount of each fluid kept to round-off; mobility below 0.5 in 2D
-  // and 0.375 in 3D. Chosen with the first add_phase_field(). On a refined grid
-  // the limit is that of the finest level: 0.5 / 2^M.
+  // finite volumes with the equation of the phase unchanged: fewer values per cell (26 in place of
+  // 41 in 2D, 47 of 81 in 3D), the amount of each fluid kept to round-off; mobility below 0.375
+  // (D3Q27: 0.346). Chosen with the first add_phase_field(). On a refined grid
+  // the limit is that of the finest level: divided by 2^M.
   ScalarScheme scheme = ScalarScheme::Lattice;
 };
 
@@ -684,7 +684,8 @@ class Solver {
   // For the id of a porous zone (add_porous()): the drag that the medium took
   // from the fluid in the last time step, the sum over the cells of the zone of
   // rho eps (nu / K + F_eps |u| / sqrt(K)) u, plus the pressure on its solid part at the end
-  // of the step, and the moment about `centre`. std::invalid_argument for a slip, outflow or
+  // of the step, and the moment about `centre`. With openings (mark_opening()) the pressure counts
+  // from that of density 1. std::invalid_argument for a slip, outflow or
   // extrapolated pressure boundary: the exchange there is not a force on a wall.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
@@ -784,8 +785,8 @@ class Solver {
   // Body force per unit volume from one formula per component, F(x, y, z, t, u, C_0, C_1, ...) in lattice
   // units, added to set_body_force_field(); an empty list removes it. Evaluated before every step
   // (detail/formula/force_formula.hpp), second order in time. Set it before the initial state. The formulas are
-  // not part of a checkpoint: set them again before load_checkpoint(). Lattice scalars of the regular
-  // Solver on one device; not with two fluids or the adjoint.
+  // not part of a checkpoint: set them again before load_checkpoint(). Regular and refined grids on one
+  // device; not with two fluids or the adjoint.
   virtual void set_body_force_formula(const std::vector<Formula>& /*force*/) {
     throw std::logic_error("lattiflow::set_body_force_formula: needs the regular Solver on one device");
   }
@@ -804,8 +805,8 @@ class Solver {
   // of (tau - 1/2) / 3; an empty Formula goes back to that. shear_rate = sqrt(2 S_ab S_ab), of the step
   // before. Values below `lowest` or above `highest` are set to these limits. The formula is evaluated
   // before every step, or once when it reads the position alone. The shear rate is part of a
-  // checkpoint, the formula is not: set it again before load_checkpoint(). Lattice scalars of the
-  // regular Solver on one device; not with LES, HRR, porous zones, two fluids or the adjoint.
+  // checkpoint, the formula is not: set it again before load_checkpoint(). Lattice scalars, regular and
+  // refined grids on one device; not with LES, HRR, porous zones, two fluids or the adjoint.
   virtual void set_viscosity(const Formula& /*nu*/, double /*lowest*/, double /*highest*/) {
     throw std::logic_error("lattiflow::set_viscosity: needs the regular Solver on one device (not with MPI)");
   }

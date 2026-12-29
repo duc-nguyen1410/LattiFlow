@@ -118,6 +118,7 @@ void KokkosSolver<S, Exec, Real>::set_geometry(const std::vector<CellId>& ids) {
     if (pm_.has(id)) moving_shape_marked(id);
   }
   ids_host_ = ids;
+  openings_ = false;
   link_rows_.clear();  // bodies added with add_geometry() are replaced too
   link_qs_.clear();
   link_row_ = LinkIdx();

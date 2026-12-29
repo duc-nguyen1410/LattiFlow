@@ -592,6 +592,60 @@ def test_a_force_in_time_from_the_first_step(last):
     assert all(np.array_equal(a, b) for a, b in zip(*seen))
 
 
+@both_schemes
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("angle", [90, 60])
+def test_a_drop_on_a_plate(scheme, angle, device):
+    """A plate of ``add_geometry(method="staircase")``: on one level the regular solver, and with blocks that follow the
+    drop the finest level everywhere, although coarse blocks lie beside the plate."""
+    plate, fluids = np.array([(10.2, -3.0), (86.2, -3.0), (86.2, 9.1), (10.2, 9.1)]), (1.0, 10.0, 0.05, 0.05, 2e-3, 0.02)
+
+    def add(s, scale=1):
+        s.add_geometry(scale * plate, method="staircase", contact_angle=angle)
+        return s
+    shape, phi, x = (96, 64), drop((48.0, 14.0), 7.0, 0), centres((96, 64), 0)
+    pair = [add(lf.Solver(shape, device=device, collision="trt", **more)) for more in ({}, dict(refine=[]))]
+    for s, start in zip(pair, (phi(*x), phi)):
+        two_fluids(s, 1, fluids[:4] + (0.0, 0.02))
+        s.set_phase(start)
+        s.run(0)                                        # then the forces start (see the top of the file)
+        two_fluids(s, 1, fluids, (1e-6, -2e-5))
+        s.run(30)
+    for name, size in (("phase", 1.0), ("velocity", 0.01)):
+        assert np.abs(getattr(pair[0], name)() - getattr(pair[1], name)()).max() < 1e-12 * size, name
+    whole, follow = [add(lf.Solver(shape, device=device, collision="trt", refine=boxes)) for boxes in ([((0, 0), shape, 1)], [])]
+    for s in (whole, follow):
+        two_fluids(s, 2, fluids, (2e-6, -2e-5))
+        if s is follow:
+            s.set_adaptive_refinement(max_level=1, every=8)
+        s.set_phase(drop((48.0, 14.0), 7.0, 1))
+        s.run(100)
+    assert 0 < (follow.level_map() == 1).mean() < 0.7
+    assert np.abs(on_blocks_of(follow, whole.phase()) - follow.phase()).max() < 5e-5
+    u = whole.velocity()
+    assert np.abs(on_blocks_of(follow, u) - follow.velocity()).max() < 1e-3 * np.abs(u).max()
+
+
+@pytest.mark.parametrize("last", ["body", "fluids"])
+def test_a_body_in_a_simulation(last):
+    """In metres and seconds, in either order of the calls: as the regular grid with the cells of the finest level."""
+    square, out = [(0.76, -0.1), (1.24, -0.1), (1.24, 0.41), (0.76, 0.41)], []
+    for cells, refine in ((64, None), (32, [])):
+        sim = lf.Simulation((2.0, 2.0), ref_length=1.0, cells=cells, ref_velocity=1.0, viscosity=0.02, density=1000.0,
+                            periodic=(True, False), device="cpu", refine=refine)
+        calls = [lambda: sim.add_phase_field(density=(100, 1000), viscosity=0.02, surface_tension=24.5),
+                 lambda: sim.add_geometry(square, method="staircase", contact_angle=60)]
+        for call in calls if last == "body" else calls[::-1]:
+            call()
+        if refine is not None:
+            sim.set_adaptive_refinement(max_level=1)
+        sim.set_phase(distance=lambda x, y: 0.3 - np.hypot(x - 1.0, y - 0.65))
+        sim.run(time=0.25)
+        out.append((sim.phase(), sim.phase() * sim.velocity()))
+    assert out[0][0].sum() == pytest.approx(out[1][0].sum(), rel=1e-9)
+    assert np.abs(out[0][0] - out[1][0]).max() < 5e-3        # the regular grid starts the forces half a step late
+
+
 def test_simulation_names_what_does_not_work():
     fluids = dict(density=(100, 1000), surface_tension=24.5)
     square = [(0.4, 1.4), (0.6, 1.4), (0.6, 1.6), (0.4, 1.6)]
@@ -606,15 +660,15 @@ def test_simulation_names_what_does_not_work():
         s.add_phase_field(**fluids)
 
     def body(s):
-        s.add_geometry(square, method="staircase")
+        s.add_geometry(square)
 
     def rule(s):
         s.set_adaptive_refinement(vorticity=0.1)
 
     for calls, error, text in (((two, rule), ValueError, "vorticity has no effect"),
                                ((rule, two), ValueError, "vorticity has no effect"),
-                               ((two, body), NotImplementedError, "bodies"),
-                               ((body, two), NotImplementedError, "bodies")):
+                               ((two, body), RuntimeError, 'method="staircase"'),
+                               ((body, two), RuntimeError, 'method="staircase"')):
         with pytest.raises(error, match=text):
             sim(*calls)
     s = sim(two, lambda s: s.set_adaptive_refinement(max_level=2))

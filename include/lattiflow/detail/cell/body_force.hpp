@@ -33,11 +33,13 @@ KOKKOS_FORCEINLINE_FUNCTION void add_force_at(const double (&r)[3], const double
 
 // The links of the fluid cell X (its place in cells of the level) into the wall `id`. f(j): f*_j of the
 // cell, links: as in boundary.hpp, inlet(i, u): the velocity of an inlet with a profile at x - c_i, false
-// if there is none. centre: of the torque, in the unit of h. acc: force, torque, mass into the fluid.
+// if there is none. centre: of the torque, in the unit of h. rest: density whose pressure does not count, 1 with
+// openings (mark_opening()): the wall of a vessel is open there, so that the pressure at rest would not cancel.
+// acc: force, torque, mass into the fluid.
 template <class S, class TableView, class NbrId, class OwnF, class Links, class Inlet>
 KOKKOS_INLINE_FUNCTION void wall_force(const TableView& table, CellId id, const int (&X)[3], double h,
                                        const double* centre, const NbrId& id_at, const OwnF& f,
-                                       const Links& links, const Inlet& inlet, double* acc) {
+                                       const Links& links, const Inlet& inlet, double rest, double* acc) {
   const auto& e = table(id);
   for (int k = 1; k < S::Q; ++k) {
     const int i = S::opp(k);  // the cell x + c_k = x - c_i: is it part of the wall?
@@ -58,7 +60,7 @@ KOKKOS_INLINE_FUNCTION void wall_force(const TableView& table, CellId id, const 
     const double plain = bounce_back<S>(i, fk, b, rho_w);
     const double back = e.type == kBcPressure ? pressure_link<S>(i, fk, b.rho, f)
                                               : interpolated_bb<double>(links, k, i, fk, fi, plain);
-    const double m = fk + back;  // f*_k + f_i
+    const double m = fk + back - 2.0 * rest * double(S::w(k));  // f*_k + f_i
     const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
     const double q = links.q(k) >= 0 ? links.q(k) : 0.5;
     double r[3];

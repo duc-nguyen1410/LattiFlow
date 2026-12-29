@@ -71,8 +71,13 @@ def seawater_density(temperature, salinity, depth=0.0):
 
         1026 - 0.1655 (1 + 0.02976 t + 1.497e-4 depth) t
              + 0.76554 (1 - 3.7457e-4 s - 1.109e-5 depth) s - 2.4341e-3 t s"""
+    return _S_EOS["rho0"] + _seawater(temperature, salinity, depth)
+
+
+def _seawater(temperature, salinity, depth):
+    """seawater_density() - 1026: small, so that single precision holds small differences of it."""
     c, t, s = _S_EOS, temperature - 10.0, salinity - 35.0
-    return (c["rho0"] - c["a0"] * (1.0 + 0.5 * c["l1"] * t + c["m1"] * depth) * t
+    return (-c["a0"] * (1.0 + 0.5 * c["l1"] * t + c["m1"] * depth) * t
             + c["b0"] * (1.0 - 0.5 * c["l2"] * s - c["m2"] * depth) * s - c["nu"] * t * s)
 
 
@@ -93,7 +98,11 @@ def freshwater_density(temperature):
 
     The form of B. Gebhart, J. C. Mollendorf, Deep-Sea Res. 24, 831 (1977), with the rounded constants of
     Q. Wang et al., J. Fluid Mech. (2019), doi 10.1017/jfm.2019.286."""
-    return 1000.0 * (1.0 - 9.30e-6 * abs(temperature - 4.0) ** 1.895)
+    return 1000.0 + _freshwater(temperature)
+
+
+def _freshwater(temperature):
+    return -9.30e-3 * abs(temperature - 4.0) ** 1.895
 
 
 def buoyancy(gravity, temperature: float, salinity: float | None = None, depth: float = 0.0, names=("T", "S")):
@@ -121,13 +130,14 @@ def buoyancy(gravity, temperature: float, salinity: float | None = None, depth: 
     """
     g = [_number("gravity", v) for v in gravity]
     T, S, z = _number("temperature", temperature), salinity, _number("depth", depth)
-    density = freshwater_density if S is None else lambda t, s: seawater_density(t, s, z)
+    weight = _freshwater if S is None else lambda t, s: _seawater(t, s, z)
     state = (T,) if S is None else (T, _number("salinity", S))
-    rho = density(*state)
+    start = weight(*state)
+    rho = (1000.0 if S is None else _S_EOS["rho0"]) + start
 
-    def force(*water):
-        lighter = density(*water) / rho - 1.0
-        return tuple(v * lighter if v else 0.0 for v in g)
+    def force(*water):  # the difference first: density / rho - 1 has few digits in single precision
+        heavier = (weight(*water) - start) / rho
+        return tuple(v * heavier if v else 0.0 for v in g)
     return formula(_named(names[:len(state)], force))
 
 

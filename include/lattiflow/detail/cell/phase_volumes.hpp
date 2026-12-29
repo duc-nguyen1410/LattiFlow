@@ -21,6 +21,10 @@
 namespace lattiflow::detail {
 
 constexpr int kPhaseReach = 3;  // cells along an axis that one step reads on each side
+// The mobility from which this step is unstable: 2 / sum_i 6 w_i (1 - cos k . c_i) for the wave k that changes
+// fastest, (pi, pi) in 2D, (pi, pi, 0) on D3Q19 and (pi, pi, pi) on D3Q27.
+template <class S>
+constexpr double kMostMobility = S::Q == 27 ? 9.0 / 26.0 : 0.375;
 
 // phi(dx, dy, dz), wall(dx, dy, dz): phase of the cell at that distance, and whether it is a wall;
 // s(a, dx, dy, dz), u(a, dx, dy, dz): component a of s and u there. M: mobility.

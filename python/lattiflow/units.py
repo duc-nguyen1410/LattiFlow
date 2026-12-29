@@ -92,8 +92,6 @@ _USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the s
 _FLUID_FACES = "two fluids (add_phase_field) need walls or periodic faces, not '{}' on face {}"
 _FLUID_FOLLOW = ("set_adaptive_refinement(): with two fluids (add_phase_field) the finest level lies "
                  "around the interface; vorticity has no effect then, leave it out")
-_FLUID_BODIES = ("bodies and porous zones (add_geometry) are not available with two fluids "
-                 "(add_phase_field) on a refined grid yet; use a uniform grid")
 
 
 class UnitsWarning(UserWarning):
@@ -1853,7 +1851,7 @@ class Simulation:
         zones, bodies other than method="staircase", faces other than walls
         and periodic ones, a sponge or a large-eddy model.
 
-        On a refined grid (no bodies) the interface must lie in the finest
+        On a refined grid the interface must lie in the finest
         level: ``refine=[]`` with :meth:`set_adaptive_refinement` moves that level with it, and
         a box of ``refine`` that is large enough holds it in one place. The run
         stops with an error if the interface comes to the edge of the level.
@@ -1861,8 +1859,6 @@ class Simulation:
         level.
         """
         _combinations.adding(self.solver, "two_fluids")
-        if self._refined and self._bodies:
-            raise NotImplementedError(_FLUID_BODIES)
         if self._flow is not None:
             raise NotImplementedError("two fluids (add_phase_field) start from rest: they cannot "
                                       "be used with background_velocity yet")
@@ -2262,8 +2258,6 @@ class Simulation:
             the blocks without fluid are not made: a thin vessel in a large
             box then costs about as much as the vessel, not the box.
         """
-        if self._refined and (self._fluids is not None or contact_angle != 90):
-            raise NotImplementedError(_FLUID_BODIES)
         if max_level is not None and not self._refined:
             raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
                              'adaptive refinement: give refine="adaptive" to Simulation (or refine=[] '
@@ -3347,7 +3341,8 @@ class Simulation:
 
         For walls, bodies, velocity and pressure boundaries. A free-slip or
         partial-slip face, an outflow and an extrapolated pressure boundary
-        raise an error. With a Stokes drift the force on a
+        raise an error. With an opening (:meth:`add_opening`) the pressure in
+        the force is that of :meth:`pressure`, 0 at rest. With a Stokes drift the force on a
         wall of the vertical axis is the one of u: it includes the viscous
         stress of u_s.
         """
@@ -3887,7 +3882,8 @@ class Simulation:
 
         The slope of the velocity at the wall comes from points 1.75, 3 and 4.25 cells above the
         face (the first two where the third is not in the fluid). ``nan`` where there is no fluid:
-        at an opening, behind it, and in a gap narrower than about 5 cells. A viscosity from
+        at an opening, and in a gap narrower than about 5 cells. Fluid that a vessel holds behind an
+        opening is at rest, with the stress 0: leave it out of a mean by ``position``. A viscosity from
         :meth:`set_viscosity` is taken at the shear rate on the wall.
 
         In a round pipe the mean stress was 6, 2 and 1 per cent too small with 8, 16 and 32 cells

@@ -261,6 +261,11 @@ def test_errors(device):
     with pytest.raises(ValueError, match="finite"):
         r.add_scalar(0.05)
         r._set_buoyancy_field(0, lambda x, y: (x / 0.0, y), 0.0)
+    for refine in (None, []):  # at the call, not at the start of the run
+        sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.05, periodic=(True, True),
+                            device=device, refine=refine)
+        with pytest.raises(RuntimeError, match="finite-volume scalar"):
+            sim.add_scalar(0.01, scheme="weno5", source=lf.formula(lambda x, t: x * t))
 
 
 # ---- reactions -------------------------------------------------------------------------------

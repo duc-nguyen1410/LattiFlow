@@ -84,7 +84,7 @@ void KokkosSolver<S, Exec, Real>::add_phase_field(const PhaseField& p) {
     throw std::logic_error("lattiflow::add_phase_field: the scheme of the phase cannot change after "
                            "the first call");
   if (volumes) {
-    const double most = S::dim == 2 ? 0.5 : 0.375;  // where the diffusion of one forward step is unstable
+    const double most = detail::kMostMobility<S>;
     if (p.mobility >= most)
       throw std::invalid_argument("lattiflow::add_phase_field: scheme weno5 needs mobility < " +
                                   std::to_string(most) + " (got " + std::to_string(p.mobility) + ")");

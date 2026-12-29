@@ -67,6 +67,24 @@ def test_a_force_across_the_flow_and_a_quadratic_drag_stay_bounded(device):
         assert np.abs(u - u.mean(axis=(1, 2), keepdims=True)).max() < 1e-4
 
 
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+@pytest.mark.parametrize("field", [False, True])
+def test_a_scalar_set_last(device, scheme, field):
+    """The scalar that the force reads is set after the velocity: the flow gains one step of the force in each step."""
+    s = lf.Solver((16, 16), tau=0.7, device=device)
+    s.add_scalar(0.05, scheme=scheme)
+    if field:
+        s._set_buoyancy_field(0, np.stack([np.full((16, 16), 1e-3), np.zeros((16, 16))]), 0.0)
+    else:
+        s.set_body_force_field(lf.formula(lambda c0: (1e-3 * c0, 0 * c0)))
+    s.set_uniform(1.0, (0.02, 0.0))
+    s.set_scalar(1.0)
+    np.testing.assert_allclose(s.velocity()[0], 0.02, rtol=1e-12)
+    for steps in (1, 2, 3):
+        s.run(1)
+        np.testing.assert_allclose(s.velocity()[0], 0.02 + 1e-3 * steps, rtol=1e-9)
+
+
 def test_order_of_the_calls(device):
     out = []
     for first in (True, False):
