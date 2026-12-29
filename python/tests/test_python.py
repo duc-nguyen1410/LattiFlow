@@ -238,6 +238,26 @@ def test_set_tau_and_diffusivity_match_new_solver(device):
     assert np.max(np.abs(a.scalar() - b.scalar())) < 1e-14
 
 
+def test_finalize_releases_every_solver():
+    import subprocess
+    import sys
+    code = '''
+import lattiflow
+s = lattiflow.Solver((8, 8), device="cpu")
+r = lattiflow.Solver((32, 32), refine=[], device="cpu")
+s.run(1), r.run(1)
+lattiflow.finalize()
+lattiflow.finalize()
+for call in (s.mass, r.mass, lambda: s.run(1), lambda: lattiflow.Solver((8, 8), device="cpu")):
+    try:
+        call()
+    except RuntimeError as error:
+        print("shut down" in str(error))
+'''
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.split() == ["True"] * 4, out
+
+
 def test_started_programs_have_all_cores():
     """The OpenMP runtime binds the main thread to one core: a program that Python starts must not
     inherit it."""

@@ -166,6 +166,53 @@ def test_arnoldi_finds_leading_eigenvalues():
     assert abs(st.growth_rate[0].real - np.log(1.05)) < 1e-6
 
 
+def test_arnoldi_starts_from_a_guess():
+    # close to the two leading modes, the Krylov space needs fewer steps for them
+    rng = np.random.default_rng(6)
+    mult = np.concatenate([[1.05, 1.02], np.linspace(0.1, 1.0, 78)])
+    V, _ = np.linalg.qr(rng.standard_normal((80, 80)))
+    calls = []
+
+    class Counted(LinearMap):
+        def __call__(self, x, steps):
+            calls.append(steps)
+            return super().__call__(x, steps)
+
+    fmap = Counted(V @ np.diag(mult) @ V.T)
+    used = {}
+    for name, guess in (("random", None), ("guess", [V[:, 0] + 1j * V[:, 1]])):
+        calls.clear()
+        st = ecs.stability(fmap, np.zeros(80), steps=1, n=80, tol=1e-6, nconv=2, nmodes=2, guess=guess)
+        assert np.allclose(st.multiplier[:2].real, [1.05, 1.02], atol=1e-6)
+        used[name] = len(calls)
+    assert used["guess"] < 0.7 * used["random"], used
+
+
+def test_arnoldi_takes_the_size_of_the_perturbation():
+    class Square(LinearMap):                      # F(x) = 0.5 x + x^2: the difference at 0 gives 0.5 + eps
+        def __call__(self, x, steps):
+            return 0.5 * x + x ** 2
+
+    for eps in (1e-2, 1e-3):
+        st = ecs.stability(Square(np.eye(1)), np.zeros(1), steps=1, n=1, nconv=1, nmodes=1, eps=eps)
+        assert st.multiplier[0].real == pytest.approx(0.5 + eps, abs=1e-12)
+
+
+def test_gmres_hookstep_keeps_the_basis_in_the_constrained_space():
+    # A maps vectors of mean 0 to vectors of mean 0, but for an error that grows in the basis
+    rng = np.random.default_rng(7)
+    free = lambda v: v - v.mean()
+    A = np.eye(12) + 0.3 * np.apply_along_axis(free, 0, rng.standard_normal((12, 12)))
+    b = free(rng.standard_normal(12))
+    matvec = lambda v: A @ v + 1e-6
+    mean = {}
+    for name, project in (("free", None), ("kept", free)):
+        Q, H, k, beta, w, res_sq = ecs.gmres_hookstep(matvec, b, 11, radius=1e3, project=project)
+        mean[name] = np.abs(Q[:k].mean(axis=1)).max()   # Q[k], after the whole space, is round-off
+    assert mean["kept"] < 1e-14 < 1e-7 < mean["free"], mean
+    assert np.linalg.norm(A @ (Q[:k].T @ w) - b) < 1e-9 * np.linalg.norm(b)
+
+
 def test_arnoldi_drops_odd_even_modes():
     # LB odd-even modes: negative real multipliers (a neutral -1 pair as in the
     # convection box, and a decaying -0.95). Dropped by default, kept on request.
@@ -353,6 +400,16 @@ def test_newton_finds_periodic_orbit_and_floquet_multipliers():
     st = ecs.stability(fmap, r.x, r.period, n=2, nconv=1, nmodes=1, project_neutral=True)
     assert len(st.multiplier) == 1
     assert abs(st.multiplier[0] / np.exp(-2 * mu * period) - 1) < 1e-3
+
+
+def test_neutral_basis_in_a_constrained_space():
+    s = StuartLandau(0.01, 2 * np.pi / 200.0, 0.1)   # at x = (0.1, 0) of the cycle, dx/dt points along (0, 1)
+    fmap = ecs.FlowMap(s, gpu_arrays=False, closed=False)
+    x = fmap.state()
+    (b,) = ecs.neutral_basis(fmap, x, 200.5)
+    assert np.allclose(np.abs(b), [0, 1], atol=1e-3)
+    assert ecs.neutral_basis(fmap, x, 200.5, project=lambda v: v - b * (b @ v)) == []
+    assert np.array_equal(np.abs(ecs.neutral_basis(fmap, x, 200.5, project=lambda v: v * [0, 1])), [[0, 1]])
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -792,6 +849,15 @@ def test_continuation_ends_before_a_fold():
     branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([4.0, 4.0, 0.0]), 1.0, -0.1, 5,
                               n_points=80, ds_min=0.01, tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3)
     assert 0 < branch[-1].mu < 0.05 and branch[-1].x[0] > 3 and len(branch) < 80
+
+
+def test_continuation_adjusts_its_step_at_most_ndsadjust_times():
+    # G(x) = x - mu: every guess is exact, so each adjustment enlarges the step by 15 %
+    fmap = ToyMap(lambda x: x - fmap.mu)
+    for n in (1, 3):
+        branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([1.0]), 1.0, 0.01, 1, n_points=3,
+                                  ds_max=1.0, ndsadjust=n, tol=1e-12, krylov_dim=1, krylov_dim_min=1)
+        assert branch[2].mu - branch[1].mu == pytest.approx(0.01 * 1.15 ** (n - 1), rel=1e-9)
 
 
 def test_arclength_continuation_with_a_krylov_reuse_object():
