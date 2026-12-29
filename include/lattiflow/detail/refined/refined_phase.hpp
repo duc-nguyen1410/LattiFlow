@@ -884,8 +884,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_step(int L, Real w, double t) 
         Kokkos::parallel_for("lattiflow::phase_sum_blocks", cells,
                              PhaseSumBlocks<S, Real, B, T>{in, l.phase.phi});
       }
-      CellValues<Real, DeviceT> walls;  // none: 90 degrees everywhere
-      if (any_contact_angle()) {
+      CellValues<Real, DeviceT> walls;
+      if (has_boundaries_) {
         wall_phase(L, phase_params(L, end), in);
         walls = l.wall_phi;
       }

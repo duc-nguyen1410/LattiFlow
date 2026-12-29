@@ -46,7 +46,7 @@ All notable changes to LattiFlow are listed here. The format follows
 - Contact angle of two fluids at a wall: `contact_angle=` (degrees, measured in the heavy fluid, default 90) in `set_boundary` and
   `add_boundary`, and in `add_geometry(..., method="staircase")`, e.g. `sim.set_boundary("y-", "wall", contact_angle=60)`: water that
   spreads on glass, drops on a coated surface. Regular grid in 2D and 3D, refined grid in 2D; `update_boundary` changes it during a
-  run. Without the argument every wall has 90 degrees, as before. Example: `examples/drop_on_a_wall.py`. C++: `Boundary::contact_angle`.
+  run. Without the argument every wall has 90 degrees. Example: `examples/drop_on_a_wall.py`. C++: `Boundary::contact_angle`.
 - Two fluids by finite volumes: `add_phase_field(..., scheme="weno5")` moves the interface by finite volumes, while the flow stays
   lattice Boltzmann. About 40 % fewer values per cell than the populations of `scheme="lattice"`, the default, and the amount of each
   fluid stays the same to round-off. Regular grid in 2D and 3D, refined and adaptive grids in 2D, walls with a contact angle, checkpoints.
@@ -109,6 +109,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - Sharp scalars (`scheme="weno5"`) with an eddy diffusivity or with `bounds` are faster on a GPU. On an RTX 2000 Ada, single precision:
   1.8 to 2.0 times in 2D and 1.3 to 1.6 times in 3D; double precision up to 1.1 times. The numbers stay the same to round-off.
 - One iteration of the adjoint takes 3 to 14 % less time on the same GPU, with the same numbers.
+- Two fluids: where the interface meets a wall without a contact angle, or another boundary, it stands at 90 degrees more exactly: a drop at
+  rest has 90.0 degrees, before 89.4. Results with an interface at a wall change slightly.
 - The pip packages have the block size 16 only, the default. For `block_size=32` or `64` build from source with
   `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the error of a solver with such a size names the option.
 

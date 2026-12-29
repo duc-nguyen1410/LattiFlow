@@ -54,7 +54,7 @@ def test_a_drop_takes_the_angle(angle, scheme):
     """From both sides, so that no drop passes that is still on its way."""
     for first in (angle - 3, angle + 3):
         s = drop((128, 44), angle, 18, 16000, scheme=scheme, first=first)
-        assert measured_angle(s.phase()) == pytest.approx(angle, abs=2)
+        assert measured_angle(s.phase()) == pytest.approx(angle, abs=0.3 if angle == 90 else 2)
 
 
 @pytest.mark.parametrize("scheme", ["lattice", "weno5"])

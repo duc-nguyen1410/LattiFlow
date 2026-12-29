@@ -1085,11 +1085,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Two fluids: phi in the walls of the finest level, from their contact angles.
   template <class Cells>
   void wall_phase(int L, const PhaseParams<Real>& pp, const Cells& in) const;
-  bool any_contact_angle() const {  // one that is not 90 degrees
-    for (int id = 1; id < next_id_; ++id)
-      if (table_host_(id).wet != Real(0)) return true;
-    return false;
-  }
 
  private:
 

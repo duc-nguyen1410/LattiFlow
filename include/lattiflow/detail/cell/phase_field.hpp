@@ -92,7 +92,6 @@ KOKKOS_FORCEINLINE_FUNCTION Real phase_behind_wall(const PhaseParams<Real>& pp, 
 template <class S, class Real, class WallAt, class PhiAt>
 KOKKOS_FORCEINLINE_FUNCTION Real phase_in_wall(const PhaseParams<Real>& pp, int i, Real phi, Real wet,
                                                const WallAt& wall, const PhiAt& at) {
-  if (wet == Real(0)) return phi;
   const int cx = S::cx(i), cy = S::cy(i), cz = S::cz(i);
   const int dx = cx != 0 && wall(cx, 0, 0) ? 0 : cx, dy = cy != 0 && wall(0, cy, 0) ? 0 : cy,
             dz = cz != 0 && wall(0, 0, cz) ? 0 : cz;

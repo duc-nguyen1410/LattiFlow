@@ -86,11 +86,11 @@ struct PhaseMove {
 
 // Streaming, walls and phase_cell() on every fluid cell: (g, h) at t -> t + 1.
 // Also stores p and u of the cell for the outputs. flags, own_ids: the ids of the
-// neighbours and of the cell itself (step_cells() in step_cells.hpp). Angles: some wall has a contact
-// angle other than 90 degrees; a kernel of its own, because one more read per link costs up to 4 % on a GPU.
+// neighbours and of the cell itself (step_cells() in step_cells.hpp). Walls: there are boundary
+// cells; a kernel of its own, because one more read per link costs up to 4 % on a GPU.
 // Volumes: the phase is moved by PhaseMove: no h, and s of each cell is stored for its next step.
 template <class S, class Real, class FView, class CView, class FlagView, class TableView,
-          class Model, class OwnIds = FlagView, bool Angles = false, bool Volumes = false>
+          class Model, class OwnIds = FlagView, bool Walls = false, bool Volumes = false>
 struct PhaseStreamCollide {
   using Layout = typename FView::array_layout;
   FView g_in, h_in, g_out, h_out;
@@ -102,7 +102,7 @@ struct PhaseStreamCollide {
   int nx, ny, nz;
   Model model;
   OwnIds own_ids = {};
-  // With Angles: phi at x + c_i where that cell is a wall (wall_phase()). At 90 degrees it is the cell's own.
+  // With Walls: phi at x + c_i where that cell is a boundary cell (wall_phase()).
   CellValues<Real, typename FView::device_type> in_wall = {};
   CView s_out[3] = {};
 
@@ -142,7 +142,7 @@ struct PhaseStreamCollide {
     // 3 - 5. interface, forces, collisions
     const Real phi_c = phi(x, y, z);
     [[maybe_unused]] const auto wall = [&] {
-      if constexpr (Angles) return in_wall.links(idx, phi(x, y, z));
+      if constexpr (Walls) return in_wall.links(idx, phi(x, y, z));
       else return 0;
     }();
     const auto out = phase_cell<S, Real>(
@@ -150,7 +150,7 @@ struct PhaseStreamCollide {
         [&](int i) {
           int xs, ys, zs;
           phase_nbr<S>(i, +1, x, y, z, nx, ny, nz, xs, ys, zs);
-          if constexpr (Angles) {
+          if constexpr (Walls) {
             const Real& beside = is_boundary(flags(xs, ys, zs)) ? wall[i] : phi(xs, ys, zs);
             return beside;
           } else {

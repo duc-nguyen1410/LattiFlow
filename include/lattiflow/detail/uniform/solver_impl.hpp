@@ -1091,11 +1091,6 @@ class KokkosSolver final
   // Two fluids: phi in the walls beside each fluid cell, from their contact angles (cell_values.hpp).
   void wall_phase();
   void move_phase();  // PhaseMove, with the buffers of phi swapped
-  bool any_contact_angle() const {  // one that is not 90 degrees
-    for (int id = 1; id < next_id_; ++id)
-      if (table_host_(id).wet != Real(0)) return true;
-    return false;
-  }
 
   // Step 3: add the mass that the links carried in the last flow step (f_next_ holds
   // the populations that were streamed) to fv_js_.
