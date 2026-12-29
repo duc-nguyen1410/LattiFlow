@@ -197,8 +197,9 @@ of the check, not of the cause. `check=None` switches the check off.
 
 `run.add_output(writer, schedule)` writes a snapshot when the schedule is due.
 
-- A [`VtkSeries`](paraview-output.md) writes `.vti` files (lattice units,
-  the whole grid) and the `.pvd` file that ParaView opens.
+- `sim.vtk_series(prefix)` of a `Simulation` writes `.vti` files for [ParaView](paraview-output.md) (the
+  whole grid, in m, s and SI units) and the `.pvd` file to open. For a `Solver` it is `lf.VtkSeries(prefix)`,
+  in lattice units.
 - A `runner.NpzSeries(prefix, fields, index=None)` writes NumPy files
   `prefix_<step>.npz`, one per snapshot, with the arrays in the units of
   `run.sim` (SI for a `Simulation`), plus `step` and `time`.

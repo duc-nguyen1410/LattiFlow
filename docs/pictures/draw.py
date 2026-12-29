@@ -857,8 +857,8 @@ def output_files():
     say(xc + size(t)[0] + 0.10, 4.76, "run.add_output(writer, schedule)", SLATE, 10.5, **MONO)
     say(xc, 1.92, "checkpoints", fs=11)
     rows = (
-        (4.25, BLUE, 'lf.VtkSeries("out/run")', ("run.pvd", "run_<step>.vti"),
-         (("ParaView: open run.pvd", INK, None),), "the whole grid, in lattice units"),
+        (4.25, BLUE, 'sim.vtk_series("out/run")', ("run.pvd", "run_<step>.vti"),
+         (("ParaView: open run.pvd", INK, None),), "the whole grid, in m, s and SI units"),
         (3.36, GREEN, 'runner.H5Series("out/flow", fields)', ("flow.h5", "flow.xdmf"),
          (("ParaView: open flow.xdmf", INK, None), ('runner.load_h5("out/flow")', GREEN, MONO)),
          "in the units of the simulation; needs h5py"),
@@ -887,7 +887,7 @@ def output_files():
     t3 = say(x, 0.66, "runner.EverySteps(500)", SLATE, 10.5, **MONO)
     t4 = say(x + size(t3)[0] + 0.10, 0.66, "or", GREY, 11)
     say(x + size(t3)[0] + 0.10 + size(t4)[0] + 0.10, 0.66, "runner.EveryTime(0.1)", SLATE, 10.5, **MONO)
-    say(xc, 0.40, "A single file without a runner, from a Solver: write_vtk(\"state.vti\"), save_checkpoint(\"state.chk\").",
+    say(xc, 0.40, "A single file without a runner: sim.write_vtk(\"state\"), sim.save_checkpoint(\"state.chk\").",
         GREY, 11)
 
 
@@ -1654,9 +1654,9 @@ def post_map():
     t = np.linspace(0, 1, 400)
     for x, title, lines, calls, code in (
             (0.40, "A mean over time", ("the mean in every cell, the", "fluctuations, the stresses"),
-             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging(["velocity"], every=10); run(1000)'),
-            (6.10, "A signal in time", ("one number every few steps,", "then its main frequency"),
-             ("post.dominant_frequency()", "post.time_spectrum()"), "monitor(energy=sim.kinetic_energy).run(1000, every=50)")):
+             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging("velocity", every=0.1); run(time=10)'),
+            (6.10, "A signal in time", ("the flow at one point, many", "times; its main frequency"),
+             ("post.dominant_frequency()", "post.time_spectrum()"), "run_probes(10, [(0.2, 0.1)], every=0.01)")):
         card(x, 1.02, 5.50, 1.95, RED, title)
         at = plot(x + 0.20, 1.45, 2.55, 1.06)
         if x < 1:                                        # the velocity in one cell, its samples, their mean and rms
@@ -1680,9 +1680,9 @@ def post_map():
         for k, call in enumerate(calls):
             say(x + 2.95, 1.90 - 0.20 * k, call, RED, 10.5, zorder=6, **MONO)
         say(x + 0.20, 1.22, code, INK, 10, zorder=6, **MONO)
-    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", "scalar:1") or an array of your own. Wall and obstacle cells are left out.',
+    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", the name of a scalar) or an array of your own. Wall and obstacle cells are left out.',
         fs=10.8)
-    say(0.40, 0.44, "With lf.Simulation the calls are on sim.solver, for example sim.solver.vorticity(), in lattice units.", GREY, 10.8)
+    say(0.40, 0.44, "With lf.Simulation: positions in m, times in s, results in SI units. An lf.Solver has the same names, in lattice units.", GREY, 10.8)
 
 
 def nine_numbers():

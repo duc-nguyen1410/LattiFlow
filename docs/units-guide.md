@@ -180,8 +180,15 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_boundary(kind, ...)`, `update_boundary(id, ...)`, `add_porous(porosity, permeability, forchheimer)`, `update_porous(id, ...)` | as `set_boundary`; m² | the same names |
 | `set_geometry(ids)`, `geometry()` | the id of every cell of the domain | `geometry` |
 | `vorticity()`, `dissipation()` | 1/s, m²/s³ | `vorticity`, `dissipation` |
-| `mass()`, `kinetic_energy()`, `enstrophy()`; `nusselt(i)` | kg, J, m³/s² (2D: per metre of depth); no unit | the same names |
-| `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
+| `probe(points)`, `run_probes(time, points, every)` | m, s; m/s, Pa, kg/m³, the scalar's unit | the same names |
+| `mean(f)`, `rms(f)`, `max(f)`, `min(f)`, `plane_average(f, axis)`; `integrate(f)`, `surface_integral(f, axis, position)`, `flux_through(axis, position)`; `norm(f)` | the unit of the field `f`, for an integral times m³ or m² (2D: m² or m); `norm`: the root of the integral of the square; positions and `region=` in m | the same names |
+| `grad(f)`, `div(f)`, `curl(f)`, `laplacian(f)`, `strain_rate()`, `stream_function()`, `wall_shear_stress()` | the unit of `f` per m (`laplacian`: per m²); 1/s, m²/s, Pa | the same names |
+| `q_criterion()`, `lambda2()`, `delta_criterion()`, `liutex()`, `liutex_magnitude()`, `omega_criterion()`, `liutex_omega()` | 1/s², 1/s², 1/s⁶, 1/s, 1/s, none, none | the same names |
+| `pdf(f)`, `joint_pdf(f, g)`, `skewness(f)`, `flatness(f)`, `energy_spectrum()`, `scalar_spectrum(i)` | wavenumbers in rad/m, energy in m³/s² | the same names |
+| `write_vtk(path)`, `vtk_series(prefix)` ([ParaView](user-guide/paraview-output.md)) | files in m, s and SI units | `write_vtk`, `VtkSeries` |
+| `mass()`, `kinetic_energy()`, `enstrophy()`; `nusselt(i)`, `sherwood(i)`, `reynolds_number(length)` | kg, J, m³/s² (2D: per metre of depth); no unit | the same names |
+| `buoyancy_flux()`, `thermal_dissipation(i)` | m²/s³, the scalar's unit squared per second | the same names |
+| `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `time_rms(name)`, `time_covariance(a, b)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
 | `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
 | `steps`, `num_cells`, `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape` | numbers of the run | |
 | `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids (2D) their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
@@ -934,10 +941,9 @@ lattice units, which is almost always a physical value given by mistake.
 Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
-- probes, spectra, other derived fields and VTK output (`VtkSeries` takes
-  `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
-  lattice units);
-- the adjoint and exact coherent structures.
+- the adjoint and exact coherent structures;
+- the populations, and `monitor` (`lattiflow.post.TimeSeries` records any numbers of a `Simulation` in time,
+  from a callback of the [run manager](user-guide/running.md#callbacks)).
 
 With `refine=`, `sim.solver` is the `RefinedSolver` that
 `Solver(..., refine=...)` returns, in lattice units of the coarsest level.

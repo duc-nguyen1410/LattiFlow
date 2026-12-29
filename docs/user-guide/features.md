@@ -65,7 +65,8 @@ the method and validates it.
 | Plotting | `lattiflow.viz` (Python, optional: `pip install lattiflow[viz]`): Matplotlib plots of speed, vorticity, streamlines and scalar fields, a convergence plot and an animation, from NumPy or device arrays ([guide](../viz-guide.md)) |
 | Preflight checks | `lattiflow.check(sim)` (Python): findings with a suggested fix before a long run: relaxation time near 0.5 or large, Mach number, memory, number of cell updates, too few cells between walls; for `Solver`, `RefinedSolver` and `Simulation` ([how](preflight.md)) |
 | Run manager | `lattiflow.runner` (Python): the time loop with schedules (every N steps, every T of simulated time, every W seconds of wall-clock time, at given steps or times), callbacks, progress lines, a check for a blow-up, VTK and NumPy output on a schedule, automatic checkpoints with rotation, pickup after an interruption, a wall-clock limit for batch jobs ([how](running.md)) |
-| Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
+| Analysis | derived fields, vortex criteria, integrals and means over a box, profiles, spectra, time averages, points in time: one call each, in SI units with `Simulation` ([which call for what](post-processing.md)) |
+| Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt, in SI units with `Simulation` ([how](paraview-output.md)) |
 | Checkpoint and restart | `save_checkpoint()` / `load_checkpoint()`: the full state in one binary file; a restarted run continues bit for bit; both solvers and MPI ([how](checkpoint.md)) |
 | Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
 

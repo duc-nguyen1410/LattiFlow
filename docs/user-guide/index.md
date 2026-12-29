@@ -31,11 +31,11 @@ Short pages: the calls, their options and the accuracy to expect.
 | [Porous media](porous-media.md) | `add_porous`, pore scale and REV scale, accuracy |
 | [Two-phase flow](two-phase.md) | `add_phase_field`, parameters, accuracy |
 | [Grid refinement](grid-refinement.md) | `RefinedSolver`: how it works, scalars, collision, probes, accuracy |
-| [ParaView output](paraview-output.md) | `write_vtk`, `VtkSeries`, files of refined grids |
+| [ParaView output](paraview-output.md) | `write_vtk`, `vtk_series`, files of refined grids |
 | [Running a simulation](running.md) | the run manager `lattiflow.runner`: schedules, callbacks, progress lines, output on a schedule, automatic checkpoints and pickup |
 | [Preflight checks](preflight.md) | `lattiflow.check`: relaxation time, Mach number, memory, cell updates, thin grids; the thresholds |
 | [Checkpoint and restart](checkpoint.md) | `save_checkpoint`, `load_checkpoint`, what the file holds |
-| [Post-processing](post-processing.md) | derivatives, diagnostics, statistics |
+| [Post-processing](post-processing.md) | which call answers which question about the flow: fields, numbers, profiles, spectra, signals in time |
 
 ## Guides
 

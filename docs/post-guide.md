@@ -72,7 +72,9 @@ precision and needs a build with single precision (`-DLATTIFLOW_SINGLE_PRECISION
 Each figure script writes a CSV (or .npz) file and a PNG next to itself;
 `--plot` redraws the figure without running.
 
-**Units.** Everything is in lattice units, $\Delta x = \Delta t = 1$, unless
+**Units.** With `lf.Simulation` the same calls take metres and seconds and return SI units
+([Post-processing in brief](user-guide/post-processing.md)). This guide uses `lf.Solver`, where
+everything is in lattice units, $\Delta x = \Delta t = 1$, unless
 you pass a grid spacing `dx`. Derivatives then scale with $1/\Delta x$ and
 integrals with $\Delta x^d$.
 
@@ -869,7 +871,8 @@ for vorticity, Q, strain rate, `avg:velocity`, `rms:velocity`,
 strain rate in 3D. Use the parser to load LattiFlow output without VTK.
 
 For a time series use `lattiflow.VtkSeries` (a `.pvd` file that lists the
-snapshots). On a refined grid the `extra` fields are written for every level.
+snapshots). `Simulation.write_vtk` and `Simulation.vtk_series` write the same files in
+m, s and SI units. On a refined grid the `extra` fields are written for every level.
 
 ### 8.1 Checkpoint and restart
 

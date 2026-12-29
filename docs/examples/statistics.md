@@ -57,19 +57,18 @@ unit density.
 `Simulation` warns that the relaxation time is close to 1/2. The energy budget
 below says how well the grid resolves the flow.
 
-The diagnostics are methods of the solver, `solver = sim.solver`, which works
-in lattice units; the script converts the numbers with `sim.units`. The
+The diagnostics are calls of `lf.Simulation`, in the units of the script. The
 functions of `lattiflow.post` take arrays in any units.
 
 | Step | Call |
 |---|---|
-| Record numbers in time | `post.TimeSeries(sim, energy=..., enstrophy=..., eps=..., omega_max=...)` holds the series. A callback of `runner.Runner` calls its `record()` every 50 steps, and `save(path)` writes the CSV file. The numbers come from `solver.kinetic_energy()`, `solver.enstrophy()`, `solver.integrate("dissipation")` and `solver.norm("vorticity", np.inf)` |
-| Time average | `solver.start_averaging(["velocity"], every=10)`, then `solver.time_average()` and `solver.averaging_samples` |
-| Fields at the end | `solver.vorticity()`, `solver.q_criterion()` |
-| Spectrum | `post.energy_spectrum(sim.velocity(), dx)` returns the wavenumbers and the energy in each |
+| Record numbers in time | `post.TimeSeries(sim, energy=..., enstrophy=..., eps=..., omega_max=...)` holds the series. A callback of `runner.Runner` calls its `record()` every 50 steps, and `save(path)` writes the CSV file. The numbers come from `sim.kinetic_energy()`, `sim.enstrophy()`, `sim.integrate("dissipation")` and `sim.norm("vorticity", np.inf)` |
+| Time average | `sim.start_averaging("velocity", every=10 * sim.units.dt)`, then `sim.time_average()` |
+| Fields at the end | `sim.vorticity()`, `sim.q_criterion()` |
+| Spectrum | `sim.energy_spectrum()` returns the wavenumbers and the energy in each |
 | Distribution | `post.pdf(field, bins=60, range=(-6, 6))`, `post.skewness(field)`, `post.flatness(field)` |
-| Single numbers | `solver.reynolds_number(l)` with a length in cells; `solver.max("vorticity")` with the place of the maximum |
-| File for ParaView | `solver.write_vtk(path, extra=("vorticity", "q_criterion", "liutex", "avg:velocity"))`, in lattice units |
+| Single numbers | `sim.reynolds_number(l)` with a length; `sim.max("vorticity")` with the place of the maximum |
+| File for ParaView | `sim.write_vtk(path, extra=("vorticity", "q_criterion", "liutex", "avg:velocity"))` |
 
 ## Reference
 
@@ -185,8 +184,8 @@ periodic box: 2 nu enstrophy / eps = 0.999564
 Reynolds number u_rms l / nu with l = L / 8: 267
 Parseval: sum(E) dk / kinetic energy = 1.000000000000
 vorticity: skewness 0.029, flatness 3.86 (Gaussian: 3)
-Q > 0 in 38 % of the cells; max |omega| at (139, 45)
-400 samples averaged; max |<u>| = 7.116e-01
+Q > 0 in 38 % of the cells; max |omega| at (0.545, 0.178)
+time average: max |<u>| = 7.116e-01
 wrote build/media/statistics/flow.vti and build/media/statistics/series.csv
 saved build/media/statistics/statistics.png
 ```
@@ -213,7 +212,7 @@ Dedalus: A flexible framework for numerical simulations with spectral methods.
 - API: {py:class}`lattiflow.Simulation <lattiflow.units.Simulation>`,
   {py:class}`lattiflow.post.TimeSeries`,
   {py:func}`lattiflow.post.energy_spectrum`, {py:func}`lattiflow.post.pdf`,
-  {py:class}`lattiflow.runner.Runner`; the methods of `lattiflow.Solver` are in
+  {py:class}`lattiflow.runner.Runner`; all calls are in
   the [Python reference](../api/python.md).
 - Related: [Taylor–Green turbulence](taylor_green_turbulence.md), a
   three-dimensional flow that decays, with four collision models.
