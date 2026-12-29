@@ -92,7 +92,7 @@ def main():
     sim.body_force = tuple(FB)
     sim.set_uniform(1.0, (0.0, 0.0))
     sim.set_brinkman(alpha)
-    f = np.repeat(W[None, None, :], NX * NY, axis=0).reshape(NX, NY, 9).copy()
+    f = sim.populations()     # at rest, with half a step of the force in them
     sim.run(N_STEPS)
     for _ in range(N_STEPS):
         f = step(f, alpha)
