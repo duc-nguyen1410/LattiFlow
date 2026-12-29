@@ -8,12 +8,16 @@ import lattiflow as lf
 from lattiflow import reactions, runner
 
 GRIDS = [pytest.param({}, id="regular"), pytest.param(dict(refine=[]), id="refined")]
-# collision, tau, the k that a run holds, the k that it does not: runs of runs/scan-0.5.0/drag_limit2.py
+# collision, tau, the k that a run holds, the k that it does not (measured by runs; "les": plain BGK with an eddy
+# viscosity, which a weak flow does not have)
 LIMITS = [("bgk", 0.8, 0.30, 0.40), ("bgk", 0.51, 0.015, 0.03), ("trt", 0.51, 0.30, 0.40), ("trt", 0.8, 0.30, 0.40),
-          ("bgk", 2.0, 0.18, 0.24)]
+          ("bgk", 2.0, 0.18, 0.24), ("trt", 0.501, 0.23, 0.27), ("mrt", 0.502, 0.27, 0.31), ("les", 0.51, 0.015, 0.15),
+          ("hrr", 0.501, 0.30, 0.40)]
 
 
 def solver(k, collision="bgk", tau=0.8, n=32, **grid):
+    if collision == "les":
+        collision, grid["smagorinsky"] = "bgk", 0.16
     s = lf.Solver((n, n), tau=tau, collision=collision, device="cpu", precision="double", **grid)
     s.set_body_force_field(lf.formula(lambda u, v: (-k * u, -k * v)))
     return s

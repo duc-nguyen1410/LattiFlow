@@ -2171,8 +2171,8 @@ class Solver:
         ``lattiflow.formula(f)`` in place of the array: the solver evaluates the function before every
         step. Its arguments are the cell index ``x``, ``y``, ``z``, the number of the step ``t``, the
         velocity ``u``, ``v``, ``w`` and the scalars ``c0`` to ``c3``; it returns the dim components.
-        A drag ``-k u`` in it must stay below k = 0.33 per time step (0.2 with tau above 1.5; plain BGK:
-        at most 2 (tau - 1/2)), or the run can blow up: :meth:`run` warns once.
+        A drag ``-k u`` in it must stay below k = 0.33 per time step (0.2 with tau above 1.5; BGK: at most
+        2 (tau - 1/2); TRT, MRT: at most 0.2 + 40 (tau - 1/2)), or the run can blow up: :meth:`run` warns once.
         """
         from .reactions import _Formula
         _combinations.adding(self, *["force_field"] * (field is not None))

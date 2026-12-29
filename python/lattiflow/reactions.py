@@ -190,11 +190,13 @@ def _call(function, args):
 
 def drag_limit(solver) -> float:
     """The drag -k u of a force formula that a run of ``solver`` holds, k per time step: 0.33, or 0.2 with tau
-    above 1.5. Plain BGK: at most 2 (tau - 1/2). Linear analysis over all wavelengths, and runs
+    above 1.5. BGK, with an eddy viscosity too (a weak flow has none): at most 2 (tau - 1/2). TRT and MRT: at
+    most 0.2 + 40 (tau - 1/2), which counts below tau = 0.5033. Linear analysis over all wavelengths, and runs
     (docs/source-sponge-guide.md)."""
     tau = solver.tau(0) if callable(solver.tau) else solver.tau
     limit = 0.33 if tau <= 1.5 else 0.2
-    return min(limit, 2 * tau - 1) if solver.collision == "bgk" and not solver.smagorinsky else limit
+    near = {"bgk": 2 * tau - 1, "trt": 0.2 + 40 * (tau - 0.5), "mrt": 0.2 + 40 * (tau - 0.5)}
+    return min(limit, near.get(solver.collision, limit))
 
 
 def drag_rate(solver) -> float:
@@ -242,15 +244,18 @@ def warn_strong_drag(solver) -> None:
     solver._drag_seen = True
     k, limit = drag_rate(solver), drag_limit(solver)
     if k > limit:
-        _warnings.warn(": ".join(strong_drag(k, limit)), stacklevel=4)
+        _warnings.warn(": ".join(strong_drag(k, limit, solver.collision)), stacklevel=4)
 
 
-def strong_drag(k, limit) -> tuple[str, str]:
-    """What is wrong with a drag ``k`` above ``limit``, both per time step, and what to change."""
+def strong_drag(k, limit, collision) -> tuple[str, str]:
+    """What is wrong with a drag ``k`` above ``limit``, both per time step, and what to change for this
+    ``collision``. A smaller time step does not help BGK near tau = 1/2: its limit falls with it."""
+    if limit in (0.33, 0.2) or collision != "bgk":
+        change = f"use a time step {k / (limit if limit == 0.33 else 0.2):.2g} times smaller (a lower lattice_velocity)"
+    else:
+        change = "use collision='trt', which holds 0.2 or more"
     return (f"the force formula takes {k:.3g} of the velocity away per time step, above {limit:.3g}, and the run "
-            "can blow up", (f"use a time step {k / limit:.2g} times smaller (a lower lattice_velocity)"
-                            if limit in (0.33, 0.2) else "use collision='trt', which holds 0.33")
-            + ", or a weaker drag")
+            "can blow up", change + ", or a weaker drag")
 
 
 def warn_fast_reaction(solver) -> None:

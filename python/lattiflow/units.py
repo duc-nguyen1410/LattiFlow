@@ -1666,8 +1666,9 @@ class Simulation:
         -----
         A drag ``-k u`` in a formula is explicit in time: the run can blow up
         above ``k dt = 0.33`` (0.2 with a relaxation time above 1.5; with
-        ``collision="bgk"`` at most ``6 nu dt / dx²``). :meth:`run` warns once,
-        and :func:`lattiflow.check` has it under ``drag``.
+        ``collision="bgk"`` at most ``6 nu dt / dx²``, with "trt" and "mrt" at
+        most ``0.2 + 120 nu dt / dx²``). :meth:`run` warns once, and
+        :func:`lattiflow.check` has it under ``drag``.
 
         Replaces the field set before. The force that holds a curved
         ``background_velocity`` is separate and stays. Not stored in a

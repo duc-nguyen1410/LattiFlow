@@ -145,10 +145,10 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       wavenumber of the current velocity field; 0 in a parallel flow. Above
       0.001: a note that names ``forcing="first_order"``.
     - ``drag``: a body force from ``lattiflow.formula`` that slows the flow down
-      by more than 0.33 of its velocity per time step (0.2 with tau above 1.5;
-      with plain BGK 2 (tau - 1/2) if that is less), at rest or at the largest
-      speed expected: a warning, the run can blow up. :meth:`Simulation.run`
-      gives it too.
+      by more than 0.33 of its velocity per time step, at rest or at the
+      largest speed expected: a warning, the run can blow up. The limit is 0.2
+      with tau above 1.5; with BGK at most 2 (tau - 1/2); with TRT and MRT at
+      most 0.2 + 40 (tau - 1/2). :meth:`Simulation.run` gives it too.
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
       free memory of a GPU is not available from Python, so there is no
@@ -294,7 +294,7 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     if built:
         k, limit = _reactions.drag_rate(sim), _reactions.drag_limit(sim)
         if k > limit:
-            add("warning", "drag", k, *_reactions.strong_drag(k, limit))
+            add("warning", "drag", k, *_reactions.strong_drag(k, limit, sim.collision))
         k = sim._c.reaction_speed()
         if k > 1:
             add("warning", "reaction", k, *_reactions.fast_reaction(k))
