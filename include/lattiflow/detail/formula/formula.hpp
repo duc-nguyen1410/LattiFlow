@@ -98,6 +98,48 @@ struct Reactions : Program<Real> {
   }
 };
 
+// How fast the reactions change the n scalars c of a cell, per time step: the largest sum over j of
+// |dR_s / dC_j|, as the mean slope over the step h[j]. rate(s, v): R_s at the values v.
+template <class Rate>
+KOKKOS_FUNCTION double reaction_speed_at(int n, const Rate& rate, double* c, const double* h) {
+  double most = 0;
+  for (int s = 0; s < n; ++s) {
+    const double r = rate(s, c);
+    double sum = 0;
+    for (int j = 0; j < n; ++j) {
+      const double v = c[j];
+      c[j] = v + h[j];
+      sum += Kokkos::fabs(rate(s, c) - r) / h[j];
+      c[j] = v;
+    }
+    most = Kokkos::fmax(most, sum);
+  }
+  return most;
+}
+
+// Finite-volume scalars: the mean rates r[s] over a window of m time steps that starts at the values c. A step
+// of the classical Runge-Kutta method for dC/dt = R(C) + T. T is what else changes the values, as in the window
+// before, which led from `old` to c with per_step = 1 / (its steps); per_step = 0: not known, T = 0. All rates
+// belong to the same values, so what one scalar loses the other gets.
+template <class Real, class Rate>
+KOKKOS_FUNCTION void window_rates(int n, const Rate& rate, const Real* c, const Real* old, Real per_step,
+                                  Real m, Real* r) {
+  Real rest[kMaxScalars], k[kMaxScalars], v[kMaxScalars];
+  for (int s = 0; s < n; ++s) v[s] = Real(0.5) * (c[s] + old[s]);
+  for (int s = 0; s < n; ++s) {
+    rest[s] = per_step != Real(0) ? per_step * (c[s] - old[s]) - rate(s, v) : Real(0);
+    r[s] = k[s] = 0;
+  }
+  for (int i = 0; i < 4; ++i) {
+    const Real part = i == 0 ? Real(0) : i == 3 ? m : Real(0.5) * m;
+    for (int s = 0; s < n; ++s) v[s] = c[s] + part * (k[s] + rest[s]);
+    for (int s = 0; s < n; ++s) {
+      k[s] = rate(s, v);
+      r[s] += k[s] * (i == 0 || i == 3 ? Real(1) / Real(6) : Real(1) / Real(3));
+    }
+  }
+}
+
 // ---- on the host: what a formula reads, and whether every cell can evaluate it -------------------
 // Entry j of a formula names a scalar in value[j].
 inline bool formula_reads(const Formula& r, std::size_t j) {
@@ -204,6 +246,16 @@ void check_reaction(const Formula& reaction, const Scalars& scalars, int s) {
   for (int k = 0; k < int(scalars.size()); ++k)
     if (k != s) ops += scalars[k].reaction.op.size();
   check_formula_size(ops, "set_reaction", "the reactions of all scalars have");
+  for (int k = 0; k < int(scalars.size()); ++k) {
+    if (scalars[k].fv && !scalars[s].fv && !reaction.op.empty())
+      throw std::logic_error("lattiflow::set_reaction: scalar " + std::to_string(s) + " has ScalarScheme::Lattice "
+                             "and scalar " + std::to_string(k) + " a finite-volume scheme: give scalar " +
+                             std::to_string(s) + " a finite-volume scheme too");
+    if (formula_names(reaction, k) && scalars[k].fv != scalars[s].fv)
+      throw std::logic_error("lattiflow::set_reaction: the reaction of the finite-volume scalar " +
+                             std::to_string(s) + " reads scalar " + std::to_string(k) +
+                             ", which has ScalarScheme::Lattice: give it a finite-volume scheme too");
+  }
 }
 // Scalar s reacts, or a reaction reads its value.
 template <class Scalars>

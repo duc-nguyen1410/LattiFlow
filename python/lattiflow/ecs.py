@@ -210,6 +210,8 @@ class FlowMap:
             raise ImportError("gpu_arrays=True needs CuPy and a GPU that it can use")
         self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
         if hasattr(solver, "_in_use"):
+            if hasattr(solver, "_ready"):
+                solver._ready()  # a refined grid: sources and forces wait for the blocks
             _combinations.adding(solver, "ecs")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))

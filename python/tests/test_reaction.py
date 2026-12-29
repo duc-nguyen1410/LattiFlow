@@ -241,12 +241,8 @@ def test_errors():
     s.run(3)
     np.testing.assert_allclose(s.scalar(), 1.0, rtol=0, atol=1e-13)  # none of them was set
     s.set_reaction(0, lambda c0: 0.1 * c0)
-    with pytest.raises(RuntimeError, match="reaction"):
+    with pytest.raises(RuntimeError, match="reaction"):  # lattice and finite-volume: test_reaction_fv.py
         s.add_scalar(0.01, scheme="weno5")
-    f = solver("cpu", n=0)
-    f.add_scalar(0.01, scheme="weno5")
-    with pytest.raises(RuntimeError, match="finite-volume"):
-        f.set_reaction(0, lambda c0: c0)
 
 
 def test_not_supported_yet():

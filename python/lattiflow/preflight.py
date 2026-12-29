@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import numpy as _np
 
-from . import RefinedSolver, _core, combinations as _combinations, post as _post
+from . import RefinedSolver, _core, combinations as _combinations, post as _post, reactions as _reactions
 from .units import _CS2, Units
 
 __all__ = ["check", "Finding", "Report"]
@@ -52,8 +52,8 @@ class Finding(NamedTuple):
     """One result of :func:`check`."""
 
     level: str      #: "warning" or "note"
-    check: str      #: "combination", "tau", "contact_angle", "mach", "scalar", "memory", "updates", "grid"
-                    #: or "force"
+    check: str      #: "combination", "tau", "contact_angle", "mach", "scalar", "memory", "updates", "grid",
+                    #: "force", "drag" or "reaction"
     value: float    #: the number that was checked (tau, angle, Mach number, lattice diffusivity,
                     #: bytes, updates, cells)
     message: str    #: what was found
@@ -144,6 +144,11 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       over the friction, ``3 nu U k`` with U the largest speed and k the
       wavenumber of the current velocity field; 0 in a parallel flow. Above
       0.001: a note that names ``forcing="first_order"``.
+    - ``drag``: a body force from ``lattiflow.formula`` that slows the flow down
+      by more than 0.33 of its velocity per time step (0.2 with tau above 1.5;
+      with plain BGK 2 (tau - 1/2) if that is less), at rest or at the largest
+      speed expected: a warning, the run can blow up. :meth:`Simulation.run`
+      gives it too.
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
       free memory of a GPU is not available from Python, so there is no
@@ -284,6 +289,15 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 f"{5 if warn else 1} % too slowly",
                 "lower the lattice diffusivity, kappa dt / dx^2: lower the lattice velocity "
                 "(a smaller time step) or use fewer cells")
+
+    # ---- drag of a force formula, reactions ----
+    if built:
+        k, limit = _reactions.drag_rate(sim), _reactions.drag_limit(sim)
+        if k > limit:
+            add("warning", "drag", k, *_reactions.strong_drag(k, limit))
+        k = sim._c.reaction_speed()
+        if k > 1:
+            add("warning", "reaction", k, *_reactions.fast_reaction(k))
 
     # ---- memory ----
     if built:

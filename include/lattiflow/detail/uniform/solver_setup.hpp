@@ -70,6 +70,7 @@ void KokkosSolver<S, Exec, Real>::update_boundary(CellId id, const Boundary& b) 
   types_[id] = b.type;
   table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
   Kokkos::deep_copy(table_, table_host_);
+  shape_.boundary_changed();
 }
 
 template <class S, class Exec, class Real>
@@ -114,6 +115,7 @@ void KokkosSolver<S, Exec, Real>::set_geometry(const std::vector<CellId>& ids) {
     if ((is_boundary(id) && id >= next_id_) || (id >= kFirstPorousId && id >= next_porous_))
       throw std::invalid_argument("lattiflow::set_geometry: id " + std::to_string(int(id)) +
                                   " was not registered with add_boundary() / add_porous()");
+    if (pm_.has(id)) moving_shape_marked(id);
   }
   ids_host_ = ids;
   link_rows_.clear();  // bodies added with add_geometry() are replaced too

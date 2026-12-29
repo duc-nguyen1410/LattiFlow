@@ -121,8 +121,11 @@ struct BlockStreamCollide {
     const auto pop = [&](int i) { return Real(g_in(p, i, b)); };
     if constexpr (kSources) {
       const SpongeCell<Real> sp = src.cell(p, b);
-      post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u, sp.sig, sp.w,
-                                       sp.ut);
+      const CellId id = flags(p, b);
+      const bool porous = id >= kFirstPorousId;
+      const auto e = porous ? table(id) : BcEntry<Real>{};
+      post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u, sp.sig, sp.w, sp.ut, porous, e.porosity,
+                                       (Real(1) / omega - Real(0.5)) / Real(3) * e.inv_k * lev * lev, e.fe * lev);
     } else {
       post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u);
     }

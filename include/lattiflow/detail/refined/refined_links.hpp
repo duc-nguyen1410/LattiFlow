@@ -97,8 +97,9 @@ inline WallBody make_wall_body(CellId id, std::variant<Polygon, Mesh> shape, con
 struct WallRaster {
   bool outside = false;  // whether the cells around the window are solid (fluid inside the shape)
   std::array<int, 3> lo{0, 0, 0}, n{0, 0, 0};
+  std::array<int, 3> grid{0, 0, 0};  // cells of this level over the whole domain
   std::vector<std::uint8_t> inside;  // window cells, C order: solid
-  std::vector<Raster::Link> links;   // cell: index in the window (C order)
+  std::vector<Raster::Link> links;   // cell: index in `grid` (C order)
   bool has(int x, int y, int z) const {
     x -= lo[0];
     y -= lo[1];
@@ -127,6 +128,7 @@ inline WallRaster rasterize_body(const WallBody& b, int level, const std::array<
                                  int dim, const Directions& dirs) {
   WallRaster w;
   w.outside = b.fluid_inside;
+  w.grid = grid;
   body_window(b, level, grid, dim, w.lo, w.n);
   if (w.n[0] <= 0 || w.n[1] <= 0 || w.n[2] <= 0) {
     w.n = {0, 0, 0};
@@ -136,7 +138,7 @@ inline WallRaster rasterize_body(const WallBody& b, int level, const std::array<
   Placement p = b.place;
   p.scale *= f;
   for (double& v : p.offset) v *= f;
-  Raster r = std::visit([&](const auto& s) { return rasterize(s, p, w.n, dirs, w.lo, b.fluid_inside); },
+  Raster r = std::visit([&](const auto& s) { return rasterize(s, p, w.n, dirs, w.lo, b.fluid_inside, grid); },
                         b.shape);
   w.inside.assign(std::size_t(w.n[0]) * w.n[1] * w.n[2], 0);
   for (std::int64_t c : r.inside) w.inside[std::size_t(c)] = 1;
@@ -213,8 +215,8 @@ LinkTable make_block_links(int level, const LevelTables& t, const std::vector<Wa
     if (rasters[w] == nullptr) continue;
     const WallRaster& r = *rasters[w];
     for (const Raster::Link& l : r.links) {
-      const int g[3] = {r.lo[0] + int(l.cell / (std::int64_t(r.n[1]) * r.n[2])),
-                        r.lo[1] + int((l.cell / r.n[2]) % r.n[1]), r.lo[2] + int(l.cell % r.n[2])};
+      const int g[3] = {int(l.cell / (std::int64_t(r.grid[1]) * r.grid[2])),
+                        int((l.cell / r.grid[2]) % r.grid[1]), int(l.cell % r.grid[2])};
       const auto it = index.find({g[0] / B, g[1] / B, D == 3 ? g[2] / B : 0});
       if (it == index.end()) continue;  // a cell of another level
       const int b = it->second;

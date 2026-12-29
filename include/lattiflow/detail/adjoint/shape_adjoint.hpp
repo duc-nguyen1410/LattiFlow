@@ -216,6 +216,9 @@ class ShapeEngine {
     dirty_ = true;
   }
 
+  // update_boundary(): the walls at the ends of the links are checked again.
+  void boundary_changed() { dirty_ = true; }
+
   void clear() {
     hpos_.clear();
     hw_.clear();

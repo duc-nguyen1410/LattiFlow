@@ -128,8 +128,10 @@ class RefinedSolver:
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._force_field = False  # a force per cell is set
-        self._in_use = set()  # as Solver
+        self._in_use, self._moving_bodies, self._timed_sources = set(), set(), set()  # as Solver
         self._force_formula = None  # the formula of set_body_force_field
+        self._drag_seen = True  # its drag has been compared with the limit (reactions.py)
+        self._reaction_seen = True  # the speed of the reactions too
         self._buoyancy_fields = set()  # scalars with a buoyancy per cell
         self._reactions = {}  # scalar index -> its reaction (set_reaction)
         self._viscosity = None  # the formula of set_viscosity, and the message to give once
@@ -572,6 +574,7 @@ class RefinedSolver:
         cells = (porosity is not None and not moves) or any(
             id == i for i, _ in self._solid_shapes + self._wall_shapes)
         self._in_use |= {_combinations.shape_key(method, velocity, angular_velocity, spring, porosity)} - {None}
+        Solver._note_motion(self, id, *Solver._motion(self, velocity, angular_velocity), spring)
         self._levels[id] = [None if max_level is None else int(max_level),
                             points.min(axis=0), points.max(axis=0), cells]
         return id
@@ -683,7 +686,11 @@ class RefinedSolver:
         """Change the prescribed motion of an IBM body (level-0 units: lattice
         velocity, angular velocity per level-0 step)."""
         v, w = Solver._motion(self, velocity, angular_velocity)
+        if any(int(id) == zone for zone, _ in self._porous_shapes):
+            raise NotImplementedError(f"set_body_motion: the porous shape {id} was added at rest, and on a "
+                                      "refined grid it stays there: give its velocity= in add_geometry")
         self._c.set_body_motion(int(id), v, w)
+        Solver._note_motion(self, int(id), v, w)
 
     def body_position(self, id: int):
         """Current centre (surface centroid) of an IBM body, level-0 units."""
@@ -716,8 +723,8 @@ class RefinedSolver:
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
         """Force and torque (about ``centre``, level-0 cells) on wall or body
         ``id``, as :meth:`Solver.boundary_force`. A boundary id of the
-        :meth:`build` geometry (a channel wall, a staircase body): momentum
-        exchange over its links on every level, at the end of the last
+        :meth:`build` geometry (a channel wall, a staircase body, an inlet, a
+        pressure outlet): momentum exchange over its links on every level, at the end of the last
         level-0 step. An IBM body: minus the marker forces plus the inertia
         of the enclosed fluid, averaged over the steps of its level in the
         last level-0 step. A porous shape or zone: the drag that the medium
@@ -1138,8 +1145,10 @@ class RefinedSolver:
         if not callable(alpha) and _np.shape(alpha) != self.shape:
             raise ValueError(f"alpha must have shape {self.shape}, got {_np.shape(alpha)}")
         _combinations.adding(self, "brinkman")
-        self._c.set_brinkman(self._field(alpha, "alpha"))
-        self._in_use.add("brinkman")
+        alpha = self._field(alpha, "alpha")
+        self._c.set_brinkman(alpha)
+        on = callable(alpha) or alpha is not None and alpha.any()
+        (self._in_use.add if on else self._in_use.discard)("brinkman")
 
     def brinkman(self, level: int | None = None) -> _np.ndarray:
         """The Brinkman field per level-0 step on the uniform grid of ``level``
@@ -1173,13 +1182,13 @@ class RefinedSolver:
         of the first and last cells, also at a periodic side); or None for no such force.
 
         The force may vary across a level interface. Not stored in a
-        checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
-        error).
+        checkpoint.
 
         ``lattiflow.formula(f)`` in place of the function: the solver evaluates it before every step of
         every level, at the time of that level, so the force can also depend on the time and the flow.
         Its arguments are the cell centre ``x``, ``y``, ``z``, the time ``t`` in level-0 steps, the velocity
-        ``u``, ``v``, ``w`` and the scalars ``c0`` to ``c3``; it returns the dim components.
+        ``u``, ``v``, ``w`` and the scalars ``c0`` to ``c3``; it returns the dim components. The limit of a
+        drag is that of :meth:`Solver.set_body_force_field`, per time step of level 0.
         """
         from .reactions import _Formula
         _combinations.adding(self, *["force_field"] * (field is not None))
@@ -1202,13 +1211,17 @@ class RefinedSolver:
             field = _np.ascontiguousarray(field).ravel()
         self._c.set_body_force_field(field)
 
+    _check_formulas = Solver._check_formulas
+
     @_setup(state=True)
-    def _set_force_formula(self, formula, index, names, axes, factor, dt, speed):
-        """A force formula next to the field set before. dt, speed: units of t and of the velocity."""
+    def _set_force_formula(self, formula, index, names, axes, factor, dt, speed, largest=None):
+        """A force formula next to the field set before. dt, speed: units of t and of the velocity;
+        largest: the lattice velocity expected."""
         from .reactions import record
         rates = {"t": ("Time", dt), **{n: ("Velocity" + a, speed) for n, a in zip("uvw"[:self.dim], "XYZ")}}
         self._c.set_body_force_formula(*record(formula, None, index, names, axes, factor, "force", rates, self.dim))
-        self._force_formula = formula
+        self._force_formula, self._drag_seen = formula, False
+        self._force_inputs = index, names, axes, factor, dt, speed, largest
 
     @_setup(state=True)
     def _set_buoyancy_field(self, i, field, reference):
@@ -1239,6 +1252,7 @@ class RefinedSolver:
         self._reactions.pop(i, None)
         if reaction is not None:
             self._reactions[i] = reaction
+        self._reaction_seen = False
 
     def set_viscosity(self, viscosity, lowest: float | None = None, highest: float | None = None) -> None:
         """Viscosity of each cell from a formula on every level (after :meth:`build`), as
@@ -1269,12 +1283,14 @@ class RefinedSolver:
         """The source of scalar i from a recorded formula, next to the rate and velocity set before."""
         self._c.set_scalar_source_formula(i, op, value)
         self._sources[i] = self._sources.get(i, False) or bool(op)
+        Solver._note_source(self, i, op)
 
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
         self._ready()
         if not self._follow and any(level is not None for level, *_ in self._levels.values()):
             raise ValueError(_NEEDS_ADAPTIVE)
+        self._check_formulas()
         self._noting = False  # a force that depends on time acts on these blocks
         try:
             _run_steps(self, steps)
@@ -1603,13 +1619,13 @@ class RefinedSolver:
         The source region may cross a level interface.
 
         Replaces the source set before; the defaults remove it. Not stored in
-        a checkpoint: set it again before :meth:`load_checkpoint`. Not with
-        ``lattiflow.ecs``.
+        a checkpoint: set it again before :meth:`load_checkpoint`.
         """
         f = self._field(field, "the source field")
         self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
         self._sources[int(i)] = (bool(rate) or any(_vec3(velocity, self.dim)) or callable(f)
                                  or (f is not None and bool(f.any())))
+        Solver._note_source(self, int(i))
 
     @_setup(state=True)
     def set_sponge(self, rate, velocity=(0.0, 0.0, 0.0), scalars=None) -> None:
@@ -1631,7 +1647,7 @@ class RefinedSolver:
         A level-L step uses the rate 2^-L, like the body force, so the
         relaxation time is the same on every level. The layer may cross a
         level interface. Not stored in a checkpoint. Not with immersed (IBM)
-        bodies (:meth:`run` raises an error) or ``lattiflow.ecs``.
+        bodies; with ``lattiflow.ecs`` only without ``scalars``.
 
         In 3D it can be used together with :meth:`set_rotation` (one vector
         or one per plane), as on the uniform grid: ``F = -rate rho (u -

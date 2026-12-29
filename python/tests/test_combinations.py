@@ -1,4 +1,6 @@
-"""combinations.py: every pair of features is tried on both grids, against the table and against the solver."""
+"""combinations.py: every pair of the features in NAMES is tried on both grids, in 2D and in 3D, against the table
+and against the solver. That a pair works means here: 2 steps in 2D, 1 step in 3D and a finite velocity. It does not
+say that the result is right. The features in ELSEWHERE are not tried."""
 import warnings
 
 import numpy as np
@@ -7,7 +9,9 @@ import pytest
 import lattiflow as lf
 from lattiflow import combinations as co
 
+DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 N = 64
+SHAPE = {2: (N, N), 3: (32, 32, 16)}
 SQUARE = np.array([(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)])
 CONFIG = {"hrr": dict(collision="hrr"), "mrt": dict(collision="mrt"), "les": dict(smagorinsky=0.17),
           "first_order": dict(forcing="first_order")}
@@ -19,68 +23,98 @@ def boundary(kind, **kw):
     return use
 
 
+def body(i, j, moves=False, **kw):
+    """A square, in 3D a sphere, at one of four places; those with j = 0 are in the refined box of build()."""
+    def use(s):
+        if moves:
+            kw["velocity"] = (0.001, 0.0, 0.0)[:s.dim]
+        if s.dim == 2:
+            s.add_geometry(SQUARE, offset=(10 + 22 * i, 10 + 22 * j), **kw)
+        else:
+            s.add_geometry(lf.sphere(radius=2.0, subdivisions=2), offset=(8 + 16 * i, 8 + 16 * j, 8), **kw)
+    return use
+
+
+def timed_force(s):
+    """A force of the time, as Simulation.set_body_force() gives it to the solver."""
+    lf._set_timed(s, "body force", 1,
+                  lambda step, every: setattr(s, "body_force", (1e-7 * step, 0.0, 0.0)[:s.dim]))
+
+
 SWITCH = {
     "scalars": lambda s: s.add_scalar(0.05),
-    "fv": lambda s: s.add_scalar(0.05, scheme="weno5"),
+    "fv": lambda s: s.add_scalar(0.04, scheme="weno5"),
     "reaction": lambda s: s.set_reaction(s.add_scalar(0.05), lambda c0: -0.01 * c0),
     "source": lambda s: s.set_scalar_source(s.add_scalar(0.05), rate=1e-4),
     "two_fluids": lambda s: s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3),
     "viscosity": lambda s: s.set_viscosity(lambda x: 0.1 + 0.0 * x),
-    "force_field": lambda s: s.set_body_force_field(np.full((2, N, N), 1e-7)),
-    "sponge": lambda s: s.set_sponge(np.full((N, N), 0.01)),
+    "force_field": lambda s: s.set_body_force_field(np.full((s.dim, *s.shape), 1e-7)),
+    "sponge": lambda s: s.set_sponge(np.full(s.shape, 0.01)),
     "drag": lambda s: s.set_drag(0.01),
-    "drag_per_axis": lambda s: s.set_drag((0.01, 0.0)),
+    "drag_per_axis": lambda s: s.set_drag((0.01, 0.0, 0.0)[:s.dim]),
     "rotation": lambda s: s.set_rotation(0.01),
-    "brinkman": lambda s: s.set_brinkman(np.full((N, N), 0.01)),
-    "immersed": lambda s: s.add_geometry(SQUARE, offset=(10, 10), velocity=(0.001, 0.0)),
-    "interpolated": lambda s: s.add_geometry(SQUARE, offset=(10, 32)),
-    "porous": lambda s: s.add_geometry(SQUARE, offset=(32, 10), porosity=0.5, permeability=1.0),
-    "moving_porous": lambda s: s.add_geometry(SQUARE, offset=(32, 32), porosity=0.5, permeability=1.0, velocity=(0.001, 0.0)),
+    "brinkman": lambda s: s.set_brinkman(np.full(s.shape, 0.01)),
+    "immersed": body(0, 0, moves=True),
+    "interpolated": body(0, 1),
+    "porous": body(1, 1, porosity=0.5, permeability=1.0),
+    "moving_porous": body(1, 0, moves=True, porosity=0.5, permeability=1.0),
     "pressure": boundary("pressure"),
     "pressure_extrapolated": boundary("pressure_extrapolated"),
     "outflow": boundary("outflow"),
     "zero_gradient": boundary("zero_gradient"),
     "slip": boundary("free_slip"),
-    "profile": boundary("velocity", velocity=lambda x, y: (0.001 + 0.0 * x, 0.0 * x)),
+    "profile": boundary("velocity", velocity=lambda x, *y: (0.001 + 0.0 * x,) + (0.0 * x,) * len(y)),
     "averages": lambda s: s.start_averaging("velocity", every=1),
+    "timed": timed_force,
+    "force_formula": lambda s: s.set_body_force_field(
+        lf.formula(lambda x: (1e-7 + 0.0 * x, 0.0 * x, 0.0 * x)[:s.dim])),
+    "adaptive": lambda s: s.set_adaptive_refinement(vorticity=0.01, velocity=0.1, max_level=1, every=1),
 }
 FACES = {"pressure", "pressure_extrapolated", "outflow", "zero_gradient", "slip", "profile"}
 NAMES = [*CONFIG, *SWITCH]
-ELSEWHERE = {"corrected", "planes", "timed", "force_formula", "buoyancy_field", "sponge_scalar", "ecs", "adaptive"}
+ELSEWHERE = {"corrected", "planes", "buoyancy_field", "sponge_scalar", "moving", "ecs"}
 
 
-def build(grid, keys):
+def build(grid, keys, dim=2, device="cpu"):
     """A solver with the features ``keys``, switched on in this order."""
     config = {k: v for key in keys for k, v in CONFIG.get(key, {}).items()}
     if grid == "refined":
-        config["refine"] = [((0, 0), (48, 48), 1)]
-    s = lf.Solver((N, N), tau=0.8, device="cpu", precision="double", **config)
+        config["refine"] = [((0, 0), (48, 48), 1)] if dim == 2 else [((0, 0, 0), (32, 16, 16), 1)]
+    s = lf.Solver(SHAPE[dim], tau=0.8, device=device, precision="double", **config)
     if FACES & set(keys):  # the ids 1 and 2: the faces of x
-        ids = np.zeros((N, N), dtype=np.uint8)
+        ids = np.zeros(s.shape, dtype=np.uint8)
         for n, key in enumerate([k for k in keys if k in FACES], 1):
             SWITCH[key](s)
             ids[0 if n == 1 else -1] = n
         s.geometry = ids
     for key in keys:
-        if key in SWITCH and key not in FACES:
+        if key == "adaptive" and "two_fluids" in keys:  # the blocks follow the interface: no limit of the vorticity
+            s.set_adaptive_refinement(max_level=1)
+        elif key == "reaction" and "fv" in keys:  # beside such a scalar only one of its kind can react
+            s.set_reaction(s.add_scalar(0.04, scheme="weno5"), lambda c0: -0.01 * c0)
+        elif key in SWITCH and key not in FACES:
             SWITCH[key](s)
     return s
 
 
 def run(s):
     if s.has_phase_field:
-        s.set_phase(np.full((N, N), 1.0) if not hasattr(s, "_follow") else (lambda x, y: 1.0 + 0.0 * x))
+        if getattr(s, "_follow", None):  # the blocks need an interface to follow
+            s.set_phase(lambda x, y: 0.5 + 0.5 * np.tanh(np.abs(x - 32) - 12))
+        else:
+            s.set_phase(np.full(s.shape, 1.0) if not hasattr(s, "_follow") else (lambda x, y: 1.0 + 0.0 * x))
     else:
-        s.set_uniform(1.0, (0.001, 0.0))
-    s.run(2)
+        s.set_uniform(1.0, (0.001, 0.0, 0.0))
+    s.run(4 - s.dim)
     assert np.isfinite(s.velocity()).all()
 
 
-def row(grid, a, b):
+def row(grid, a, b, dim):
     """The rows of the table that hold for the pair; a feature brings those that it implies."""
-    implied = {"fv": {"scalars"}, "reaction": {"scalars"}, "source": {"scalars"}, "drag_per_axis": {"drag"}}
+    implied = {"fv": {"scalars"}, "reaction": {"scalars"}, "source": {"scalars"}, "drag_per_axis": {"drag"},
+               "force_formula": {"force_field"}}
     one, two = {a} | implied.get(a, set()), {b} | implied.get(b, set())
-    return [r for r in co.NOT_TOGETHER if r[2] in ("", grid, "2D")
+    return [r for r in co.NOT_TOGETHER if r[2] in ("", grid, f"{dim}D")
             and ((r[0] in one and r[1] in two) or (r[1] in one and r[0] in two))]
 
 
@@ -93,17 +127,22 @@ def test_the_table_is_complete():
 
 @pytest.mark.parametrize("grid", ["regular", "refined"])
 @pytest.mark.parametrize("key", NAMES)
-def test_every_pair(grid, key, monkeypatch):
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("device", DEVICES)
+def test_every_pair(device, dim, grid, key, monkeypatch):
     """A "no" is an error at the call, in both orders, and the solver refuses it too; a "yes" runs.
     (The constructor refuses a pair of its own arguments with a ValueError.)"""
     wrong = []
     for other in NAMES[NAMES.index(key) + 1:]:
         if CONFIG.get(key, {}).keys() & CONFIG.get(other, {}).keys() or {key, other} == {"drag", "drag_per_axis"}:
             continue
-        no = row(grid, key, other)
+        if (grid == "regular" and "adaptive" in (key, other)) or (  # not there at all: two fluids on it in 3D
+                (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):
+            continue
+        no = row(grid, key, other, dim)
         for keys in ([key, other], [other, key]):
             try:
-                s = build(grid, keys)
+                s = build(grid, keys, dim, device)
                 found = None
                 run(s)
             except Exception as e:  # noqa: BLE001
@@ -112,14 +151,13 @@ def test_every_pair(grid, key, monkeypatch):
                 wrong.append(f"{keys}: in the table, but {found!r:.150}")
             if not no and found is not None:
                 wrong.append(f"{keys}: not in the table, but {found!r:.150}")
-        if no:  # without the check of the table: the compiled solver
-            with monkeypatch.context() as m:
+        if no and not {key, other} <= co.LAYER:  # without the check of the table: the compiled solver
+            with monkeypatch.context() as m:     # (Python gives the parts of LAYER to it as one)
                 m.setattr(co, "adding", lambda *a, **k: None)
                 try:
-                    run(build(grid, [key, other]))
-                    if not {key, other} <= co.LAYER:  # Python gives these to the solver as one
-                        wrong.append(f"{key}, {other}: in the table, but it runs")
-                except Exception:  # noqa: BLE001
+                    run(build(grid, [key, other], dim, device))
+                    wrong.append(f"{key}, {other}: in the table, but it runs")
+                except (RuntimeError, ValueError, NotImplementedError):  # another one is a mistake, not a refusal
                     pass
     assert not wrong, "\n" + "\n".join(wrong)
 

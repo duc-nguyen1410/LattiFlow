@@ -201,6 +201,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
     }
     if (has_viscosity()) write_blocks<Shape>(w, l.rate), write_blocks<Shape>(w, l.shear);
   }
+  if (has_viscosity()) w.value(int(shear_known_));
+  if (has_force_formula()) w.value(int(force_known_));
   if (has_force_formula())
     for (const Level& l : levels_)
       for (int a = 0; a < D; ++a) {
@@ -272,6 +274,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
     }
     if (has_viscosity()) read_blocks<Shape>(r, l.rate, "viscosity"), read_blocks<Shape>(r, l.shear, "shear rate");
   }
+  if (has_viscosity()) shear_known_ = r.value<int>() != 0;
+  if (has_force_formula()) force_known_ = r.value<int>() != 0;
   if (has_force_formula())
     for (Level& l : levels_)
       for (int a = 0; a < D; ++a) {
@@ -279,7 +283,6 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
         read_blocks<Shape>(r, l.prev.f[a], "body force");
         read_blocks<Shape>(r, l.prev2.f[a], "body force");
       }
-  force_known_ = shear_known_ = true;
   if (any_fv()) {
     update_fv_force(false);  // the arrays of the force
     const FvBuoyancy saved = r.value<FvBuoyancy>();

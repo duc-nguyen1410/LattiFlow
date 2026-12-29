@@ -686,6 +686,7 @@ NB_MODULE(_core, m) {
            [](PySolver& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
              p.s().set_reaction(s, {op, value});
            })
+      .def("reaction_speed", [](const PySolver& p) { return p.s().reaction_speed(); })
       // one (op, value) per component, or none
       .def("set_body_force_formula",
            [](PySolver& p, const std::vector<std::vector<int>>& op, const std::vector<std::vector<double>>& value) {
@@ -1468,6 +1469,7 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
              p.s().set_reaction(s, {op, value});
            })
+      .def("reaction_speed", [](const PyRefined& p) { return p.s().reaction_speed(); })
       .def("set_viscosity",
            [](PyRefined& p, const std::vector<int>& op, const std::vector<double>& value, double lowest,
               double highest) { p.s().set_viscosity({op, value}, lowest, highest); })

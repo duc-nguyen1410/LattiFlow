@@ -114,6 +114,23 @@ KOKKOS_INLINE_FUNCTION double porous_coverage(const PorousBodyData& b, const Cov
   return phi;
 }
 
+[[noreturn]] inline void moving_shape_marked(CellId id) {
+  throw std::invalid_argument("lattiflow: id " + std::to_string(int(id)) +
+                              " is a porous shape that moves: it has no cells of its own and cannot be "
+                              "marked in the geometry");
+}
+
+// Cells lo .. lo + size - 1 of one axis (n cells) that hold a body with centre c and radius R and 3 cells
+// around it. If they would go around the grid: the n cells about c, each at its image nearest to c.
+inline void porous_span(double c, double radius, int n, int& lo, int& size) {
+  lo = int(std::floor(c - radius)) - 3;
+  size = int(std::ceil(c + radius)) + 4 - lo;
+  if (size > n) {
+    lo = int(std::floor(c - 0.5 * n));
+    size = n;
+  }
+}
+
 // Cell `idx` of a box: its coordinates before and after the periodic wrap, and r = centre - c.
 struct PorousBox {
   int x0, y0, z0, bx, by, bz;  // origin (may be negative) and size
@@ -479,10 +496,7 @@ class PorousMotion {
       d.eps = b.eps;
       d.nuk = nu * b.inv_k;
       d.fe = b.fe;
-      for (int a = 0; a < S::dim; ++a) {
-        lo[a] = int(std::floor(b.s.c[a] - b.radius)) - 3;
-        size[a] = std::min(n[a], int(std::ceil(b.s.c[a] + b.radius)) + 4 - lo[a]);
-      }
+      for (int a = 0; a < S::dim; ++a) porous_span(b.s.c[a], b.radius, n[a], lo[a], size[a]);
       const PorousBox box{lo[0], lo[1], lo[2], size[0], size[1], size[2], nx, ny, nz, S::dim};
       if (int(b.buf.extent(0)) < box.cells()) b.buf = BufView("lattiflow::porous_moments", box.cells(), 12);
       if (!cleared)

@@ -633,6 +633,7 @@ class KokkosSolver final
     CView target_field;       // towards this profile
     Formula q_formula;        // set_scalar_source_formula: fills q before every step, or empty
     Formula reaction;         // set_reaction, or empty
+    CView q_react;            // finite-volume scalar with a reaction: its rate in the window, with q
     CView buoyancy[3];        // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
   };
@@ -640,9 +641,11 @@ class KokkosSolver final
   // Scalar s has a source term or is relaxed by the sponge: its value is
   // C = sum_i h_i + Q/2 and is kept per cell in ScalarField::c (scalar.hpp).
   bool source_on(int s) const;
+  // A reaction of a lattice scalar, which its kernel solves; those of finite-volume scalars: fv_react().
+  bool reacts(int s) const { return !scalars_[s].fv && !scalars_[s].reaction.op.empty(); }
   bool any_reaction() const {
-    for (const ScalarField& sc : scalars_)
-      if (!sc.reaction.op.empty()) return true;
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (reacts(s)) return true;
     return false;
   }
   bool in_reaction(int s) const { return detail::in_reaction(scalars_, s); }
@@ -761,6 +764,7 @@ class KokkosSolver final
   void shear_of_velocity() const;
   // The rate of the reaction of scalar s at the stored values.
   CView reaction_rate(int s) const;
+  double reaction_speed() const override;
   // Sponge layer together with a rotation per plane (ForcingRot): the kernels relax u to the
   // velocity ut' at which the two forces cancel, s ut' + Omega x ut' = s ut, which is
   //   ut' = (s^2 ut + (Omega . ut) Omega - s Omega x ut) / (s^2 + |Omega|^2)
@@ -784,6 +788,7 @@ class KokkosSolver final
   // current ones, which are those of the last step. The sponge and the given
   // force per cell are those of the last step too.
   void mark_state() {
+    use_new_porous();
     state_forcing_ = forcing();
     state_rot_ = rot_;
     state_viscosity_ = viscosity();
@@ -797,6 +802,10 @@ class KokkosSolver final
     for (int s = 0; s < F.n; ++s) {
       F.c[s] = buoyant_value(s);
       for (int k = 0; k < 3; ++k) F.b[s][k] = h.b[s][k];
+    }
+    if (h.ibm) {  // also if the bodies have been removed since
+      F.ibm = true;
+      for (int k = 0; k < 3; ++k) F.ib[k] = h.ib[k];
     }
     F.sponge = h.sponge;
     F.sig = h.sig;
@@ -821,8 +830,8 @@ class KokkosSolver final
   void with_output_forcing(const Fn& fn) const {  // the force of the outputs
     with_rotation(output_forcing(), state_rot_, fn);
   }
-  // For the velocity that new scalar values go with. Before the first step without the buoyancy: a scalar
-  // that has no value yet is 0, far from its reference value, and would give a false velocity.
+  // For the velocity that new values of a scalar go with. Before the first step without the buoyancy: a
+  // scalar that has no value yet is 0, far from its reference value, and would give a false velocity.
   template <class Fn>
   void with_start_forcing(const Fn& fn) const {
     ForcingT F = output_forcing();
@@ -1011,6 +1020,7 @@ class KokkosSolver final
   //   1. m from the flow at the start, with s the largest sum_axes |rho u_axis| in a cell:
   //      m s <= kFvCfl for Weno5, m fv_loss(s) <= 1 for the other schemes; at most 16 and
   //      the steps left (or the fixed m of set_fv_window, at most the steps left);
+  //      a reaction: at most kFvReaction / (its speed);
   //   2. the flow feels their buoyancy at the middle of the window, extrapolated from the
   //      values now and one window ago (now alone after set_scalar);
   //   3. the m flow steps (lattice scalars included); after each one the mass that
@@ -1063,6 +1073,9 @@ class KokkosSolver final
   // between two windows then counts once more, in one step.
   void fv_midpoint(int s, int m);
   void fv_ahead(int s, const CView& out, double r);
+  // The mean rates of the reactions in the window of m steps (window_rates()), each with the source per cell
+  // of its scalar: what fv_update() adds.
+  void fv_react(int m);
   // New values c: what the force reads until the next window.
   void fv_reset_midpoint(const ScalarField& sc) {
     Kokkos::deep_copy(sc.c_mid, sc.c);
@@ -1361,6 +1374,15 @@ class KokkosSolver final
   long long flow_step_ = 0;  // time_step_, counted up within a run
   double gravity_[3] = {0.0, 0.0, 0.0};
   ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
+  // Values of porous zones that update_porous() has set since the last step. The outputs go on with
+  // those of the last step (output_forcing()); mark_state() puts the new ones into the table.
+  std::map<CellId, BcEntry<Real>> porous_next_;
+  void use_new_porous() {
+    if (porous_next_.empty()) return;
+    for (const auto& [id, e] : porous_next_) table_host_(id) = e;
+    porous_next_.clear();
+    Kokkos::deep_copy(table_, table_host_);
+  }
   double state_viscosity_ = 0.0;  // and the viscosity, for the drag of porous cells
   // Sponge layer (set_sponge): rate per cell (empty: none) and the target
   // velocity, uniform or per cell (sponge_uf_, if allocated).

@@ -151,6 +151,7 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::fill_flow(const std::vector<StateView>& cells,
     double rho0, double ux0, double uy0,
     double uz0) {
+  use_new_porous();
   for (int L = 0; L < num_levels(); ++L) fill_sources(L, 0.0);
   fill_levels(cells, rho0, ux0, uy0, uz0);
   if (!has_force_formula()) return;
@@ -259,7 +260,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_levels(const std::vector<StateV
   const int nsc = int(levels_[0].sc.size());  // none yet during build()
   with_reactions(kAllScalars, [&] {
     for (int s = 0; s < nsc; ++s)
-      for (int L = 0; L < num_levels() && !scalars_[s].fv; ++L) fill_scalar(L, s, levels_[L].sc[s].c, 0.0);
+      for (int L = 0; L < num_levels() && !scalars_[s].fv; ++L)
+        fill_scalar(L, s, levels_[L].sc[s].c, 0.0, true);
   });
   for (int s = 0; s < nsc; ++s)
     if (!scalars_[s].fv) init_scalar_moments(s);
@@ -323,10 +325,12 @@ std::vector<CellId> RefinedKokkosSolver<S, Exec, Real, B>::eval_geometry(int lev
           if (D == 3) z[k] = (wrapped(c[2] + cz, g[2]) + 0.5) * h;
         }
   geometry_(n, x.data(), y.data(), z.data(), ids.data());
-  for (CellId id : ids)
+  for (CellId id : ids) {
+    if (id >= kFirstPorousId && ibm_.has(id)) moving_shape_marked(id);
     if ((is_boundary(id) && id >= next_id_) || (id >= kFirstPorousId && id >= next_porous_))
       throw std::invalid_argument("lattiflow: the geometry returned id " + std::to_string(int(id)) +
                                   ", which was not registered with add_boundary()");
+  }
   mark_wall_bodies(level, corners, extent, ids);
   return ids;
 }
@@ -363,6 +367,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::leave_out_solid(int level, LevelTabl
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::create_levels(const std::set<Key>& leaves, bool leave_out) {
   std::vector<LevelTables> t = block_lists(leaves);
+  require_countable(t, Shape::cells);
   const int nlev = int(t.size());
   levels_.assign(nlev, Level{});
   for (int L = 0; L < nlev; ++L) {

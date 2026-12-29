@@ -12,8 +12,9 @@ All notable changes to LattiFlow are listed here. The format follows
   `Formula`). `f` is a Python function of the scalars and the position, e.g.
   `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,
   `michaelis_menten`, `second_order`. The function is recorded once and evaluated in every cell by the solver, on the CPU and the
-  GPU, without Python and without compiling. Second order in time. Lattice scalars on regular and refined grids, adaptive refinement
-  included; not with finite-volume scalars, `lattiflow.ecs` or the adjoint, which raise an error.
+  GPU, without Python and without compiling. Second order in time. Lattice and finite-volume scalars on regular and refined grids,
+  adaptive refinement included; a run warns when the reaction is too fast for the time step. Not with `lattiflow.ecs` or the adjoint,
+  which raise an error.
 - Viscosity of each cell from a formula: `Simulation.set_viscosity(f)` and `Solver.set_viscosity(f)` (C++ `Solver::set_viscosity`),
   with `f` a function of the shear rate, the scalars and the position, e.g.
   `sim.set_viscosity(lambda shear_rate: 1e-6 + 1e-5 / (1 + 2 * shear_rate))` for a shear-thinning fluid. `lowest=` and `highest=` limit
@@ -22,8 +23,8 @@ All notable changes to LattiFlow are listed here. The format follows
   porous zones, two fluids, `lattiflow.ecs` or the adjoint, which raise an error.
 - `lattiflow.formula(f)`: a body force (`set_body_force_field`) or a scalar source (`set_scalar_source`, `add_scalar(source=)`) that the
   solver evaluates itself before every step, on the GPU too, in place of Python. A force can also read the velocity and the scalars:
-  `sim.set_body_force_field(acceleration=lf.formula(lambda u, v, c: (-a * c * u, -a * c * v)))`. Second order in time. Functions without
-  the marker work as before. Regular and refined grids (every level at its own time), every scheme of a scalar. C++: `set_body_force_formula`, `set_scalar_source_formula`.
+  `sim.set_body_force_field(acceleration=lf.formula(lambda u, v, c: (-a * c * u, -a * c * v)))`. Second order in time. A run and
+  `lattiflow.check` warn when such a drag is too strong for the time step. Functions without the marker work as before. Regular and refined grids (every level at its own time), every scheme of a scalar. C++: `set_body_force_formula`, `set_scalar_source_formula`.
 - `add_scalar(buoyancy=f)` with a function of the position: buoyancy whose direction changes in space, e.g. gravity towards a centre
   (C++ `Solver::set_buoyancy_field`). Regular and refined grids, every scheme of a scalar.
 - Water as it is: `ocean.buoyancy(gravity, temperature, salinity)`, the weight of seawater from its temperature and salinity as a force
@@ -126,6 +127,25 @@ All notable changes to LattiFlow are listed here. The format follows
 - Scalars with a large constant part, such as 300 K: `add_scalar(reference=300)` leaves the constant out of the transport, so that
   small changes of the density do not act on it (known issue 49). `lattiflow.check` warns when the reference is missing. Runs with a
   reference value other than 0 change by the size of the compressibility error.
+- Bodies with an interpolated wall that cross a periodic side: the links that go over the side see the surface too, so that a cylinder
+  along a periodic axis changes nothing along it (known issue 50). A face that goes exactly through cell centres, and a flat face of
+  a mesh, no longer lose or gain single cells and links by rounding (known issue 53). Forces on such bodies change slightly.
+- A porous shape that moves and is about as long as the box has its whole drag (known issue 52).
+- `update_porous()` between two runs, and the removal of a moving body, no longer change the outputs of the step that is already done;
+  the new values show from the next step on (known issue 54).
+- `nusselt()` with two buoyant scalars: `dissipation_u` counts the work of both. `delta` may be negative, as for salt with more at the
+  top; before, it was ignored (known issue 55).
+- `boundary_force()` is right at pressure boundaries and raises an error at slip and outflow boundaries, where it used the formula of a
+  wall (known issue 57). The HRR collision sees the porosity and the drag of porous zones (known issue 58).
+- `lattiflow.ecs` refuses bodies that move and scalar sources of the time, which are not part of its state (known issue 56).
+- Errors in place of a setting that vanished: `set_geometry` after a porous shape on a regular grid, cells marked with the id of a
+  porous shape that moves, and, in C++ on refined grids, `set_brinkman` after a rotation that changes with height (known issue 59). Adjoint: a wall
+  under `set_shape_links` that starts to move (known issue 63). A motion that is refused no longer blocks the corrected call.
+- `Runner` with finite-volume scalars: the result no longer depends on the speed of the computer; the run is cut into pieces of a
+  fixed number of steps (known issue 60).
+- `populations()` with a reference state after a change of the equations (known issue 61). Adaptive refinement with a moving body on a
+  finer level and a force that is a function of time (known issue 62).
+- C++: numbers in VTK files and in STL files as text do not follow the locale of the program.
 - A page with the LattiFlow logo to download ([Logo](docs/resources/logo.md)): with the tagline, the
   name alone and the icon, as SVG and PNG, for light and dark backgrounds. The logo at the end of
   every page opens it, and the icon marks the browser tab.

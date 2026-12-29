@@ -10,6 +10,7 @@ A ready law costs less time per step than the same rate written as a formula::
 from __future__ import annotations
 
 import inspect as _inspect
+import warnings as _warnings
 
 import numpy as _np
 
@@ -180,6 +181,96 @@ def _ops(v):
     return [("Constant", _number("a constant of the formula", v))]
 
 
+def _call(function, args):
+    """``function`` with ``args``, a dictionary of values by argument name."""
+    args = dict(args)
+    return function(*(args.pop(p.name) for p in _inspect.signature(function).parameters.values()
+                      if p.kind is p.POSITIONAL_ONLY and p.name in args), **args)
+
+
+def drag_limit(solver) -> float:
+    """The drag -k u of a force formula that a run of ``solver`` holds, k per time step: 0.33, or 0.2 with tau
+    above 1.5. Plain BGK: at most 2 (tau - 1/2). Linear analysis over all wavelengths, and runs
+    (docs/source-sponge-guide.md)."""
+    tau = solver.tau(0) if callable(solver.tau) else solver.tau
+    limit = 0.33 if tau <= 1.5 else 0.2
+    return min(limit, 2 * tau - 1) if solver.collision == "bgk" and not solver.smagorinsky else limit
+
+
+def drag_rate(solver) -> float:
+    """The largest k of the force formula of ``solver``, per time step (of level 0): the decrease of a
+    force component with its velocity component, -dF/du, at rest and at the largest speed expected (or
+    that of the flow now), at about 10^5 fluid cells. 0 without a formula that reads the velocity."""
+    if solver._force_formula is None:
+        return 0.0
+    function = solver._force_formula.function
+    index, names, axes, factor, dt, unit, speed = solver._force_inputs
+    reads = set(_inspect.signature(function).parameters)
+    letters = "uvw"[:solver.dim]
+    if not reads & set(letters):
+        return 0.0
+    refined = callable(solver.tau)  # RefinedSolver: the values of level 0, where the time step is longest
+    level = {"level": 0} if refined else {}
+    if speed is None:
+        speed = float(_np.nan_to_num(_np.abs(solver.velocity(**level)), posinf=0.0).max())  # also after a blow-up
+    skip = max(1, int((_np.prod(solver.shape) / 1e5) ** (1 / solver.dim)))
+    some = (slice(None, None, skip),) * solver.dim
+    args = {n: solver.scalar(index(n), **level)[some] for n in names if n in reads}
+    x = _np.meshgrid(*(_np.arange(n)[::skip] + 0.5 * refined for n in solver.shape), indexing="ij")
+    args.update({a: axes[a][0] + axes[a][1] * p for a, p in zip("xyz", x) if a in reads and a in axes})
+    if "t" in reads and "t" not in args:
+        args["t"] = solver.time_step * dt
+    step = 1e-3 * (speed or 1e-3)
+    fluid = True if refined else (solver.geometry[some] == 0) | (solver.geometry[some] >= 128)
+    k = 0.0
+    for a, letter in enumerate(letters):
+        if letter not in reads or letter in args:
+            continue
+        for u in (0.0, speed, -speed):
+            force = [_call(function, {**{n: 0.0 for n in letters if n in reads}, **args, letter: (u + d) * unit})[a]
+                     for d in (step, -step)]
+            slope = _np.where(fluid, (_np.asarray(force[1]) - force[0]) * factor / (2 * step), 0.0)
+            k = max(k, float(_np.nanmax(slope)))
+    return k
+
+
+def warn_strong_drag(solver) -> None:
+    """At the start of a run, once per formula: a warning if :func:`drag_rate` of ``solver`` is above
+    :func:`drag_limit`."""
+    if solver._drag_seen:
+        return
+    solver._drag_seen = True
+    k, limit = drag_rate(solver), drag_limit(solver)
+    if k > limit:
+        _warnings.warn(": ".join(strong_drag(k, limit)), stacklevel=4)
+
+
+def strong_drag(k, limit) -> tuple[str, str]:
+    """What is wrong with a drag ``k`` above ``limit``, both per time step, and what to change."""
+    return (f"the force formula takes {k:.3g} of the velocity away per time step, above {limit:.3g}, and the run "
+            "can blow up", (f"use a time step {k / limit:.2g} times smaller (a lower lattice_velocity)"
+                            if limit in (0.33, 0.2) else "use collision='trt', which holds 0.33")
+            + ", or a weaker drag")
+
+
+def warn_fast_reaction(solver) -> None:
+    """At the start of a run, once per reaction: a warning if the reactions of ``solver`` change a scalar by
+    more than its own size in one time step (of level 0)."""
+    if solver._reaction_seen:
+        return
+    solver._reaction_seen = True
+    k = solver._c.reaction_speed()
+    if k > 1:
+        _warnings.warn(": ".join(fast_reaction(k)), stacklevel=4)
+
+
+def fast_reaction(k) -> tuple[str, str]:
+    """What is wrong with reactions of the speed ``k`` per time step, and what to change."""
+    return (f"the reaction is too fast for the time step, its rate times the time step is {k:.3g}: above 1 the "
+            "result is not accurate, above 2 the run can blow up",
+            f"use a time step at least {k:.2g} times smaller (a lower lattice_velocity), or a slower reaction")
+
+
 def record(reaction, own, index, names, axes, dt, what="reaction", rates=None, components=None):
     """The lists (operations, values) of a reaction per time step, or of another formula (what).
 
@@ -210,8 +301,7 @@ def record(reaction, own, index, names, axes, dt, what="reaction", rates=None, c
                                  f"{''.join(r + ', ' for r in rates)}the scalars "
                                  f"{', '.join(names) or '(none has a name)'} and the position "
                                  f"{', '.join(axes)}")
-        value = reaction(*(args.pop(p.name) for p in _inspect.signature(reaction).parameters.values()
-                           if p.kind is p.POSITIONAL_ONLY and p.name in args), **args)
+        value = _call(reaction, args)
         if components is not None and (not isinstance(value, (tuple, list)) or len(value) != components):
             raise ValueError(f"the {what} must return {components} components, one per axis")
         parts = [_ops(v) + ([] if dt == 1.0 else [("Constant", dt), ("Multiply", 0.0)])

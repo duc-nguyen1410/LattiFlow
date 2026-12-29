@@ -69,10 +69,12 @@ void KokkosSolver<S, Exec, Real>::set_scalar_source_formula(int s, const Formula
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_reaction(int s, const Formula& reaction) {
   ScalarField& sc = field(s, "set_reaction");
-  if (any_fv())
-    throw std::logic_error("lattiflow::set_reaction: finite-volume scalars (ScalarScheme::Weno5, Muscl, "
-                           "...) do not support reactions yet, nor does a lattice scalar next to one");
   check_reaction(reaction, scalars_, s);
+  if (sc.fv) {  // fv_react() reads it at the next window
+    sc.reaction = reaction;
+    sc.q_react = reaction.op.empty() ? CView() : CView("lattiflow::fv_reaction", cfg_.nx, cfg_.ny, cfg_.nz);
+    return;
+  }
   for (int k = 0; k < int(scalars_.size()); ++k)  // the values that the formula reads
     if (!source_on(k)) refresh_value(k);
   with_reactions(kNoScalar, [&] { sc.reaction = reaction; });
@@ -294,7 +296,7 @@ bool KokkosSolver<S, Exec, Real>::source_on(int s) const {
   const ScalarField& sc = scalars_[s];
   return sc.rate != 0.0 || sc.g[0] != 0.0 || sc.g[1] != 0.0 || sc.g[2] != 0.0 ||
          sc.q.data() != nullptr || (sponge_sig_.data() != nullptr && sc.relax) ||
-         in_reaction(s) || formula_names(viscosity_formula_, s) || force_reads(s);
+         (in_reaction(s) && !sc.fv) || formula_names(viscosity_formula_, s) || force_reads(s);
 }
 
 template <class S, class Exec, class Real>
@@ -328,11 +330,11 @@ template <class Change>
 void KokkosSolver<S, Exec, Real>::with_reactions(int fresh, const Change& change) {
   std::array<CView, kMaxScalars> before;
   for (int s = 0; s < int(scalars_.size()); ++s)
-    if (!scalars_[s].reaction.op.empty() && s != fresh && fresh != kAllScalars)
+    if (reacts(s) && s != fresh && fresh != kAllScalars)
       before[s] = reaction_rate(s);
   change();
   for (int s = 0; s < int(scalars_.size()); ++s) {
-    const CView after = scalars_[s].reaction.op.empty() ? CView() : reaction_rate(s);
+    const CView after = reacts(s) ? reaction_rate(s) : CView();
     if (before[s].data() == nullptr && after.data() == nullptr) continue;
     with_output_forcing([&](const auto& F) {
       shift_reaction<S, SS, Exec>(scalars_[s].h, f_, flags_, table_, F, state_viscosity_, before[s],
@@ -349,7 +351,7 @@ void KokkosSolver<S, Exec, Real>::fill_scalars_again() {
     if (sc.fv) continue;  // no populations
     if (!v.data()) v = ScalarView("lattiflow::scalar_values", cfg_.nx, cfg_.ny, cfg_.nz);
     compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
-    with_start_forcing([&](const auto& F) {
+    with_output_forcing([&](const auto& F) {  // the flow has been filled with this force
       fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
                                state_viscosity_, v, 0.0, sources(), s, adj_.state_alpha(), sc.reference);
     });
@@ -545,6 +547,45 @@ void KokkosSolver<S, Exec, Real>::shear_of_velocity() const {
     shear(x, y, z) = Real(Kokkos::sqrt(2.0 * s));
   });
   shear_known_ = true;
+}
+
+template <class S, class Exec, class Real>
+double KokkosSolver<S, Exec, Real>::reaction_speed() const {
+  if (std::all_of(scalars_.begin(), scalars_.end(), [](const ScalarField& sc) { return sc.reaction.op.empty(); }))
+    return 0.0;
+  const int n = int(scalars_.size()), nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> cells(0, cells_);
+  const FlagView flags = flags_;
+  Kokkos::Array<CView, kMaxScalars> cs;
+  Kokkos::Array<double, kMaxScalars> h{};  // a hundredth of the largest value
+  for (int k = 0; k < n; ++k) {
+    const CView c = cs[k] = scalars_[k].c;
+    double most = 0.0;
+    Kokkos::parallel_reduce(
+        "lattiflow::largest_value", cells, KOKKOS_LAMBDA(const index_t idx, double& m) {
+          int x, y, z;
+          cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+          if (!is_boundary(flags(x, y, z))) m = Kokkos::fmax(m, Kokkos::fabs(double(c(x, y, z))));
+        },
+        Kokkos::Max<double>(most));
+    h[k] = most > 0.0 ? 0.01 * most : 0.01;
+  }
+  const Reactions<double> react = pack_reactions<double>(scalars_);
+  double speed = 0.0;
+  Kokkos::parallel_reduce(
+      "lattiflow::reaction_speed", cells, KOKKOS_LAMBDA(const index_t idx, double& m) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        double v[kMaxScalars];
+        for (int k = 0; k < n; ++k) v[k] = double(cs[k](x, y, z));
+        const auto rate = [&](int s, const double* c) {
+          return react.on(s) ? react.rate(s, x, y, z, [&](int k) { return c[k]; }) : 0.0;
+        };
+        m = Kokkos::fmax(m, reaction_speed_at(n, rate, v, h.data()));
+      },
+      Kokkos::Max<double>(speed));
+  return speed;
 }
 
 template <class S, class Exec, class Real>

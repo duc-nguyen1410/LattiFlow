@@ -58,11 +58,12 @@ inline void require_at_rest(const Boundary& b) {
                                   "add_geometry()");
 }
 
-// boundary_flow(): the boundaries whose links the momentum exchange follows as the time step does.
-inline void require_flow(int type, CellId id) {
+// boundary_force(), boundary_flow(): the boundaries whose links the momentum exchange follows as the
+// time step does.
+inline void require_flow(int type, CellId id, const char* call) {
   if (type != kBcBounceBack && type != kBcPressure)
-    throw std::invalid_argument("lattiflow::boundary_flow: boundary " + std::to_string(int(id)) +
-                                " is not a velocity or pressure boundary");
+    throw std::invalid_argument("lattiflow::" + std::string(call) + ": boundary " + std::to_string(int(id)) +
+                                " is not a wall and not a velocity or pressure boundary");
 }
 
 // Boundary table entry from the public description (both solvers).

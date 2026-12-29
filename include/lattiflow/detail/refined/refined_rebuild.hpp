@@ -1098,6 +1098,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     return dt;
   };
   std::vector<LevelTables> t = tree.lists();
+  require_countable(t, Shape::cells);
   const int nlev = int(t.size()), old_levels = num_levels();
   rep.changed = nlev != old_levels;
   for (int L = 0; L < nlev && !rep.changed; ++L) rep.changed = t[L].coords != levels_[L].coords;

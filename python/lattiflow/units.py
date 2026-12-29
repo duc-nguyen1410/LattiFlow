@@ -719,7 +719,7 @@ class Simulation:
 
     def _finest(self, field, pts):
         """A field of the solver (finest grid) at its level-0 cell coordinates ``pts``."""
-        k = 2 ** (self.levels - 1)
+        k = field.shape[-1] // self.solver.shape[-1]
         return field[(Ellipsis,) + tuple(
             _np.clip(_np.floor(_np.asarray(q) * k).astype(int), 0, k * n - 1)
             for q, n in zip(pts, self.solver.shape))]
@@ -1462,6 +1462,8 @@ class Simulation:
         """The id of every cell, shape ``shape``: 0 fluid, 1 to 127 a boundary
         or a solid shape, 128 to 255 a porous zone. Refined grid: the grid of
         ``cells`` (level 0)."""
+        if self._refined:
+            self.solver._ready()  # the shapes are marked with the blocks
         return self.solver.geometry[self._inner]
 
     def set_geometry(self, ids) -> None:
@@ -1482,7 +1484,7 @@ class Simulation:
         if ids.dtype.kind not in "iu" or ids.size and not (0 <= ids.min() and ids.max() <= 255):
             raise ValueError("ids must be integers from 0 to 255: those of add_boundary and "
                              "add_porous, 0 for fluid")
-        if self._bodies or self._moving:
+        if self._bodies or self._moving or self._zones:
             raise RuntimeError("call set_geometry before add_geometry (marking the cells removes "
                                "the shapes)")
         all_cells = _np.array(self.solver.geometry)
@@ -1662,6 +1664,11 @@ class Simulation:
 
         Notes
         -----
+        A drag ``-k u`` in a formula is explicit in time: the run can blow up
+        above ``k dt = 0.33`` (0.2 with a relaxation time above 1.5; with
+        ``collision="bgk"`` at most ``6 nu dt / dx²``). :meth:`run` warns once,
+        and :func:`lattiflow.check` has it under ``drag``.
+
         Replaces the field set before. The force that holds a curved
         ``background_velocity`` is separate and stays. Not stored in a
         checkpoint. Not with a phase field or the adjoint: the run raises an
@@ -1721,7 +1728,7 @@ class Simulation:
             formula, factor = self._force_formula
             names, axes = self._formula_inputs()
             self.solver._set_force_formula(formula, names.index, names, axes, factor, self.units.dt,
-                                           self.units.dx / self.units.dt)
+                                           self.units.dx / self.units.dt, self.units.lattice_velocity)
 
     def _formula_inputs(self):
         """The names of the scalars and the positions (m) for the formulas of reactions.py."""
@@ -2945,9 +2952,10 @@ class Simulation:
         velocity. The reactions of all scalars together have at most 64 operations.
 
         Second order in time. The change in one time step must stay small: rate times ``units.dt``
-        well below 1. The reaction is added to the source of :meth:`set_scalar_source`, and neither
-        removes the other. It is not stored in a checkpoint: set it again before
-        :meth:`load_checkpoint`. Not with finite-volume scalars, the adjoint or
+        well below 1; a run gives a warning above 1. The reaction is added to the source of
+        :meth:`set_scalar_source`, and neither removes the other. It is not stored in a checkpoint: set
+        it again before :meth:`load_checkpoint`. Lattice and finite-volume scalars can react, but a
+        solver with both kinds only the finite-volume ones, with each other. Not with the adjoint or
         ``lattiflow.ecs``.
         """
         i = self._scalar_index(i)
@@ -3336,8 +3344,9 @@ class Simulation:
         matrix itself is not a force of the fluid. So the mass of a porous
         shape on springs is the mass of the matrix alone.
 
-        Not for a free-slip or partial-slip face: the value there is not the
-        force on it, nor the wind stress. With a Stokes drift the force on a
+        For walls, bodies, velocity and pressure boundaries. A free-slip or
+        partial-slip face, an outflow and an extrapolated pressure boundary
+        raise an error. With a Stokes drift the force on a
         wall of the vertical axis is the one of u: it includes the viscous
         stress of u_s.
         """
@@ -3553,8 +3562,8 @@ class Simulation:
         i : int or str
             Number or name of the scalar.
         delta : float, optional
-            Difference of the scalar between the walls. Default: from the
-            values of :meth:`set_boundary`.
+            Value at the lower wall minus value at the upper wall. Default:
+            from the values of :meth:`set_boundary`.
         height : float, optional
             Distance of the walls (m). Default: that of the domain.
 
@@ -3565,6 +3574,10 @@ class Simulation:
             the fluid), "dissipation_u" and "dissipation_t" (from the
             dissipation), equal in a steady state; also "delta", "height" (m),
             "rayleigh" and "prandtl". Both walls need a fixed value of the scalar.
+            With several buoyant scalars the work of the others is left out of
+            "dissipation_u". It is NaN without a uniform buoyancy of this
+            scalar and with a viscosity per cell, and holds only for a flow
+            that buoyancy alone drives.
         """
         out = self.solver.nusselt(self._scalar_index(i), axis, delta,
                                   None if height is None else height / self.units.dx)

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <climits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -155,6 +156,15 @@ std::set<BlockKey> make_leaves(const std::array<int, 3>& nb, const Refinement& r
   for (const BlockKey& k : leaves)
     if (k[0] >= kMaxLevels) throw std::runtime_error("lattiflow: refinement exceeds the maximum level");
   return leaves;
+}
+
+// The kernels count the cells of a level in an int (index_t, grid.hpp).
+inline void require_countable(const std::vector<LevelTables>& levels, int cells_per_block) {
+  for (const LevelTables& t : levels)
+    if (1LL * t.coords.size() * cells_per_block > INT_MAX)
+      throw std::invalid_argument("lattiflow: a level of the refined grid has " + std::to_string(t.coords.size()) +
+                                  " blocks of " + std::to_string(cells_per_block) +
+                                  " stored cells; the limit per level is 2^31 - 1 cells");
 }
 
 // Blocks per level (nblocks, coords); the block index is the position in

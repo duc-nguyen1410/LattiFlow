@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -189,8 +190,7 @@ class RefinedSolver {
   // per cell in level-0 lattice units (scaled per level), evaluated at the
   // cell centres of every level; an empty function removes it. The second form
   // takes the array of Solver on the level-0 grid, interpolated linearly in
-  // finer cells like the arrays of set_sponge(). Not part of a checkpoint. Not
-  // with immersed (IBM) bodies yet: run() throws.
+  // finer cells like the arrays of set_sponge(). Not part of a checkpoint.
   virtual void set_body_force_field(const VectorFn& f) = 0;
   void set_body_force_field(const std::vector<double>& f);
   // Solver::set_body_force_formula, after build(): the formulas read the cell centre in level-0 cells
@@ -319,6 +319,7 @@ class RefinedSolver {
   virtual void set_scalar_source_formula(int s, const Formula& source) = 0;
   // Solver::set_reaction, after build(); position as in set_body_force_formula().
   virtual void set_reaction(int s, const Formula& reaction) = 0;
+  virtual double reaction_speed() const = 0;  // Solver::reaction_speed, per time step of level 0
   // Solver::set_viscosity, after build(): the viscosity and the limits in units of level 0, position as in
   // set_body_force_formula(). viscosity_field: on the uniform grid of `level`.
   virtual void set_viscosity(const Formula& nu, double lowest, double highest) = 0;
@@ -472,7 +473,8 @@ class RefinedSolver {
   virtual std::vector<double> reduce(const std::string& op, int level, const FieldRef& field,
                                      const ReduceOptions& options = {}) const = 0;
   // Nusselt::height in level-0 cells.
-  virtual Nusselt nusselt(int level, int s = 0, int axis = -1, double delta = -1.0,
+  virtual Nusselt nusselt(int level, int s = 0, int axis = -1,
+                          double delta = std::numeric_limits<double>::quiet_NaN(),
                           double height = -1.0) const = 0;
   virtual std::array<double, 3> gravity() const = 0;
   virtual std::array<double, 2> buoyancy(int s) const = 0;  // expansion, reference

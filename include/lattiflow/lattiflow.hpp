@@ -39,6 +39,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -491,7 +492,8 @@ struct ReduceOptions {
 //   volume      1 + <u_z T>' H / (kappa delta),  <u_z T>' = <u_z T> - <u_z><T>
 //   dissipation_u  1 + <eps_u> H^4 Pr^2 / (nu^3 Ra),  eps_u = nu |grad u|^2
 //   dissipation_t  <eps_T> H^2 / (kappa delta^2),     eps_T = kappa |grad T|^2
-// <.> = mean over the fluid cells. dissipation_u is NaN without buoyancy.
+// <.> = mean over the fluid cells. dissipation_u: NaN if scalar s has no uniform buoyancy; <eps_u> is
+// without the work of the other buoyant scalars. It holds for a flow that buoyancy alone drives.
 struct Nusselt {
   double wall = 0, wall_low = 0, wall_high = 0, volume = 0, dissipation_u = 0, dissipation_t = 0;
   double delta = 0, height = 0, rayleigh = 0, prandtl = 0;
@@ -682,7 +684,8 @@ class Solver {
   // For the id of a porous zone (add_porous()): the drag that the medium took
   // from the fluid in the last time step, the sum over the cells of the zone of
   // rho eps (nu / K + F_eps |u| / sqrt(K)) u, plus the pressure on its solid part at the end
-  // of the step, and the moment about `centre`.
+  // of the step, and the moment about `centre`. std::invalid_argument for a slip, outflow or
+  // extrapolated pressure boundary: the exchange there is not a force on a wall.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   // Mass that enters the fluid through the cells of the Velocity or Pressure boundary `id` per time
@@ -766,10 +769,17 @@ class Solver {
   // set_scalar_source(); an empty Formula removes it. Second order in time, evaluated with the values of
   // the step itself (docs/algorithms/scalar.md), so a run holds no history of it. The value does not
   // jump when the reaction changes. Not part of a checkpoint: set it again before load_checkpoint().
-  // Lattice scalars of the regular Solver on one device; not with the adjoint.
+  // A finite-volume scalar gets the mean rate of each window (docs/algorithms/weno_scalar.md). A
+  // reaction and the scalars that it reads are all lattice scalars or all finite-volume ones, and a
+  // reaction of a lattice scalar needs a solver without finite-volume scalars. The regular Solver on
+  // one device; not with the adjoint.
   virtual void set_reaction(int /*s*/, const Formula& /*reaction*/) {
     throw std::logic_error("lattiflow::set_reaction: needs the regular Solver on one device (not with MPI)");
   }
+  // How fast the reactions change the scalars now, per time step: the largest sum over j of |dR_s / dC_j|
+  // in a cell, as the mean slope over a hundredth of the largest value of scalar j. A run holds up to 2;
+  // above 1 it is not accurate. 0 without a reaction.
+  virtual double reaction_speed() const { return 0.0; }
 
   // Body force per unit volume from one formula per component, F(x, y, z, t, u, C_0, C_1, ...) in lattice
   // units, added to set_body_force_field(); an empty list removes it. Evaluated before every step
@@ -1065,8 +1075,8 @@ class Solver {
   // in a statistically steady convection cell).
   double buoyancy_flux() const { return reduce("mean", "buoyancy_flux")[0]; }
   // Nusselt / Sherwood number of scalar s across walls normal to `axis`
-  // (default: the last axis). delta / height < 0: taken from the walls.
-  virtual Nusselt nusselt(int s = 0, int axis = -1, double delta = -1.0,
+  // (default: the last axis). delta NaN, height < 0: taken from the walls.
+  virtual Nusselt nusselt(int s = 0, int axis = -1, double delta = std::numeric_limits<double>::quiet_NaN(),
                           double height = -1.0) const = 0;
   // Buoyancy settings (set_gravity, set_buoyancy): gravity vector, and the
   // expansion coefficient and reference value of scalar s.

@@ -88,7 +88,10 @@ struct BlockMomentumExchange {
       }
       const double fk = f(p, k, b), fi = f(p, i, b);
       const double plain = bounce_back<S>(i, fk, e, rho_w);
-      const double back = interpolated_bb<double>(link_fns, k, i, fk, fi, plain);
+      const double back =
+          table(id).type == kBcPressure
+              ? pressure_link<S>(i, fk, e.rho, [&](int j) { return double(f(p, j, b)); })
+              : interpolated_bb<double>(link_fns, k, i, fk, fi, plain);
       const double m = fk + back;  // f*_k + f_i
       const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
       const double q = links.frac(row, k) >= 0 ? links.frac(row, k) : 0.5;
@@ -100,9 +103,7 @@ struct BlockMomentumExchange {
       acc[3] += m * (r[1] * c[2] - r[2] * c[1]);
       acc[4] += m * (r[2] * c[0] - r[0] * c[2]);
       acc[5] += m * (r[0] * c[1] - r[1] * c[0]);
-      acc[6] += (table(id).type == kBcPressure
-                     ? pressure_link<S>(i, fk, e.rho, [&](int j) { return double(f(p, j, b)); })
-                     : back) - fk;
+      acc[6] += back - fk;
     }
   }
 };

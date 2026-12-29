@@ -81,7 +81,10 @@ struct MomentumExchange {
       }
       const double fk = f(x, y, z, k), fi = f(x, y, z, i);
       const double plain = bounce_back<S>(i, fk, b, rho_w);
-      const double back = interpolated_bb<double>(links, k, i, fk, fi, plain);
+      const double back =
+          table(id).type == kBcPressure
+              ? pressure_link<S>(i, fk, b.rho, [&](int j) { return double(f(x, y, z, j)); })
+              : interpolated_bb<double>(links, k, i, fk, fi, plain);
       const double m = fk + back;  // f*_k + f_i
       const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
       const double q = row >= 0 && link_q(row, k) >= 0 ? double(link_q(row, k)) : 0.5;
@@ -91,9 +94,7 @@ struct MomentumExchange {
       acc[3] += m * (r[1] * c[2] - r[2] * c[1]);
       acc[4] += m * (r[2] * c[0] - r[0] * c[2]);
       acc[5] += m * (r[0] * c[1] - r[1] * c[0]);
-      acc[6] += (table(id).type == kBcPressure
-                     ? pressure_link<S>(i, fk, b.rho, [&](int j) { return double(f(x, y, z, j)); })
-                     : back) - fk;
+      acc[6] += back - fk;
     }
   }
 };

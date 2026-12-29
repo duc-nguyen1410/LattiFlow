@@ -214,6 +214,109 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_ahead(int L, double steps) {
 }
 
 template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::fv_react(int L) {
+  Level& l = levels_[L];
+  const auto& v = fv_.levels[L];
+  const int n = int(scalars_.size());
+  Kokkos::Array<FView, kMaxScalars> now, old;  // empty: a lattice scalar, which no reaction here reads
+  Kokkos::Array<CView, kMaxScalars> q, out;    // out: empty without a reaction
+  bool any = false, known = true;
+  for (int s = 0; s < n; ++s) {
+    if (!scalars_[s].fv) continue;
+    now[s] = v.sc.at(s).now;
+    old[s] = v.sc.at(s).old;
+    known = known && v.sc.at(s).have_last;
+    q[s] = l.sc[s].q;
+    if (scalars_[s].reaction.op.empty()) continue;
+    any = true;
+    if (int(l.sc[s].q_react.extent(1)) != l.nblocks)
+      l.sc[s].q_react = CView("lattiflow::refined_fv_reaction", Shape::cells, l.nblocks);
+    out[s] = l.sc[s].q_react;
+  }
+  if (!any) return;
+  const ReactionsT react{pack_reactions<Real>(scalars_), places(L)};
+  const FlagView flags = l.flags;
+  const Real per_step = known ? Real(std::ldexp(1.0, -L) / (v.t_now - v.t_old)) : Real(0), steps = Real(v.m);
+  Kokkos::parallel_for(
+      "lattiflow::refined_fv_react", Policy(0, Shape::interior * l.nblocks), KOKKOS_LAMBDA(const index_t idx) {
+        const int b = idx / Shape::interior;
+        int x, y, z;
+        Shape::coords(idx - b * Shape::interior, x, y, z);
+        const int p = Shape::index(x, y, z), k = Weno::Shape::index(x, y, z);
+        if (is_boundary(flags(p, b))) return;
+        Real c[kMaxScalars], c0[kMaxScalars], r[kMaxScalars];
+        for (int s = 0; s < n; ++s) {
+          const bool fv = now[s].data() != nullptr;
+          c[s] = fv ? now[s](k, 0, b) : Real(0);
+          c0[s] = fv ? old[s](k, 0, b) : Real(0);
+        }
+        const auto rate = [&](int s, const Real* w) { return react.rate(s, p, b, [&](int j) { return w[j]; }); };
+        window_rates(n, rate, c, c0, per_step, steps, r);
+        for (int s = 0; s < n; ++s)
+          if (out[s].data() != nullptr) out[s](p, b) = r[s] + (q[s].data() != nullptr ? q[s](p, b) : Real(0));
+      });
+}
+
+template <class S, class Exec, class Real, int B>
+std::vector<double> RefinedKokkosSolver<S, Exec, Real, B>::reaction_speeds() const {
+  if (std::all_of(scalars_.begin(), scalars_.end(), [](const ScalarInfo& s) { return s.reaction.op.empty(); }))
+    return {};
+  const int n = int(scalars_.size()), nlev = num_levels();
+  std::vector<Kokkos::Array<CView, kMaxScalars>> c(nlev);   // lattice scalars
+  std::vector<Kokkos::Array<FView, kMaxScalars>> v(nlev);   // finite-volume scalars
+  Kokkos::Array<double, kMaxScalars> h{};  // a hundredth of the largest value
+  for (int L = 0; L < nlev; ++L)
+    for (int s = 0; s < n; ++s) {
+      if (scalars_[s].fv)
+        v[L][s] = fv_.levels[L].sc.at(s).now;
+      else
+        c[L][s] = levels_[L].sc[s].c;
+      const CView cs = c[L][s];
+      const FView vs = v[L][s];
+      const FlagView flags = levels_[L].flags;
+      double most = 0.0;
+      Kokkos::parallel_reduce(
+          "lattiflow::refined_largest_value", Policy(0, Shape::interior * levels_[L].nblocks),
+          KOKKOS_LAMBDA(const index_t idx, double& m) {
+            const int b = idx / Shape::interior;
+            int x, y, z;
+            Shape::coords(idx - b * Shape::interior, x, y, z);
+            const int p = Shape::index(x, y, z);
+            if (is_boundary(flags(p, b))) return;
+            m = Kokkos::fmax(m, Kokkos::fabs(vs.data() != nullptr ? double(vs(Weno::Shape::index(x, y, z), 0, b))
+                                                                  : double(cs(p, b))));
+          },
+          Kokkos::Max<double>(most));
+      h[s] = std::max(h[s], 0.01 * most);
+    }
+  for (int s = 0; s < n; ++s)
+    if (!(h[s] > 0.0)) h[s] = 0.01;
+  std::vector<double> out(nlev, 0.0);
+  for (int L = 0; L < nlev; ++L) {
+    const BlockReactions<double, CView, BlockPlaces<D, B, Real, WhereView>> react{pack_reactions<double>(scalars_),
+                                                                                  places(L)};
+    const Kokkos::Array<CView, kMaxScalars> cs = c[L];
+    const Kokkos::Array<FView, kMaxScalars> vs = v[L];
+    const FlagView flags = levels_[L].flags;
+    Kokkos::parallel_reduce(
+        "lattiflow::refined_reaction_speed", Policy(0, Shape::interior * levels_[L].nblocks),
+        KOKKOS_LAMBDA(const index_t idx, double& m) {
+          const int b = idx / Shape::interior;
+          int x, y, z;
+          Shape::coords(idx - b * Shape::interior, x, y, z);
+          const int p = Shape::index(x, y, z), k = Weno::Shape::index(x, y, z);
+          if (is_boundary(flags(p, b))) return;
+          double w[kMaxScalars];
+          for (int s = 0; s < n; ++s) w[s] = vs[s].data() != nullptr ? double(vs[s](k, 0, b)) : double(cs[s](p, b));
+          const auto rate = [&](int s, const double* a) { return react.rate(s, p, b, [&](int j) { return a[j]; }); };
+          m = Kokkos::fmax(m, reaction_speed_at(n, rate, w, h.data()));
+        },
+        Kokkos::Max<double>(out[L]));
+  }
+  return out;
+}
+
+template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
               const FvBuoyancy& m, double ahead) {
   const Level& l = levels_[L];

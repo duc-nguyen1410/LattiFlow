@@ -139,6 +139,7 @@ class GridPost {
                               " out of range (have " + std::to_string(s_.diffusivity.size()) + ")");
     if (axis < 0) axis = s_.dim - 1;
     if (axis >= s_.dim) throw std::invalid_argument("lattiflow::nusselt: axis out of range");
+    if (delta == 0.0) throw std::invalid_argument("lattiflow::nusselt: delta must not be 0");
     const int n[3] = {s_.n[0], s_.n[1], s_.n[2]};
     const double cpu = s_.cells_per_unit;
     const PostView T = resolve(FieldRef("scalar:" + std::to_string(s)), 1.0, "input").v;
@@ -192,31 +193,24 @@ class GridPost {
     wall(hi, -1, thi, ghi);
     Nusselt r;
     r.height = height > 0 ? height : double(hi - lo + 1) / cpu;
-    r.delta = delta > 0 ? delta : tlo - thi;
+    r.delta = std::isnan(delta) ? tlo - thi : delta;
     const double H = r.height, dT = r.delta, kappa = s_.diffusivity[s], nu = s_.viscosity;
     r.wall_low = -glo * H / dT;
     r.wall_high = -ghi * H / dT;
     r.wall = 0.5 * (r.wall_low + r.wall_high);
     // volume form: 1 + (<u_a T> - <u_a><T>) H / (kappa delta)
     const PostView u = resolve(FieldRef("velocity"), 1.0, "input").v;
-    const PostView uT = buffer("q:nusselt_uT", 2);
-    Kokkos::parallel_for(
-        "lattiflow::nusselt_uT",
-        Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {n[0], n[1], n[2]}),
-        KOKKOS_LAMBDA(int x, int y, int z) {
-          uT(0, x, y, z) = u(axis, x, y, z) * T(0, x, y, z);
-          uT(1, x, y, z) = u(axis, x, y, z);
-        });
-    const double cnt = region_sum<Exec>(uT, 0, all, Accum::Count);
-    const double m_uT = region_sum<Exec>(uT, 0, all, Accum::Sum) / cnt;
-    const double m_u = region_sum<Exec>(uT, 1, all, Accum::Sum) / cnt;
-    const double m_T = region_sum<Exec>(T, 0, all, Accum::Sum) / cnt;
-    r.volume = 1.0 + (m_uT - m_u * m_T) * H / (kappa * dT);
+    const double cnt = region_sum<Exec>(T, 0, all, Accum::Count);
+    r.volume = 1.0 + covariance(u, axis, T, all, cnt) * H / (kappa * dT);
     // dissipation forms
     const GridExt g = grid_ext(1.0);
     const PostView g2 = buffer("q:nusselt_g2", 1);
     gradient_quantity<Exec>(GradQuantity::GradSquared, u, self().post_flags(), g, nu, g2);
-    const double eps_u = nu * region_sum<Exec>(g2, 0, all, Accum::Sum) / cnt;
+    double eps_u = nu * region_sum<Exec>(g2, 0, all, Accum::Sum) / cnt;
+    for (int j = 0; j < int(s_.expansion.size()); ++j)  // without the work of the other scalars
+      if (j != s && s_.gravity[axis] * s_.expansion[j] != 0.0)
+        eps_u += s_.gravity[axis] * s_.expansion[j] *
+                 covariance(u, axis, resolve(FieldRef("scalar:" + std::to_string(j)), 1.0, "input").v, all, cnt);
     const PostView gT = buffer("q:nusselt_gradT", s_.dim);
     detail::gradient<Exec>(T, self().post_flags(), g, gT);
     const double eps_t = kappa * region_sum<Exec>(gT, -1, all, Accum::SumSq) / cnt;
@@ -231,6 +225,22 @@ class GridPost {
   }
 
   // ---- helpers (public: CUDA lambdas need a public enclosing function) -------
+  // <u_a c> - <u_a><c> over the cnt cells of a region.
+  double covariance(const PostView& u, int a, const PostView& c, const Region<FlagView, PostView>& where,
+                    double cnt) const {
+    const std::array<int, 3> n = self().post_info().n;
+    const PostView uc = buffer("q:covariance", 2);
+    Kokkos::parallel_for(
+        "lattiflow::covariance",
+        Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {n[0], n[1], n[2]}),
+        KOKKOS_LAMBDA(int x, int y, int z) {
+          uc(0, x, y, z) = u(a, x, y, z) * c(0, x, y, z);
+          uc(1, x, y, z) = u(a, x, y, z);
+        });
+    const double m_uc = region_sum<Exec>(uc, 0, where, Accum::Sum) / cnt;
+    const double m_u = region_sum<Exec>(uc, 1, where, Accum::Sum) / cnt;
+    return m_uc - m_u * (region_sum<Exec>(c, 0, where, Accum::Sum) / cnt);
+  }
   const Self& self() const { return static_cast<const Self&>(*this); }
 
   FieldData field_data(const Post& p) const {

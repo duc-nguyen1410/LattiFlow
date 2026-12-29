@@ -12,7 +12,8 @@ auto KokkosSolver<S, Exec, Real>::add_porous(const PorousZone& z) -> CellId {
     throw std::runtime_error("lattiflow: at most " + std::to_string(256 - kFirstPorousId) +
                              " porous zones can be registered");
   const CellId id = static_cast<CellId>(next_porous_++);
-  update_porous(id, z);
+  table_host_(id) = make_porous_entry<Real>(z);
+  Kokkos::deep_copy(table_, table_host_);
   return id;
 }
 
@@ -25,8 +26,7 @@ void KokkosSolver<S, Exec, Real>::update_porous(CellId id, const PorousZone& z) 
     PorousMotionT::set_zone(pm_.body(id), make_porous_entry<double>(z));
     return;
   }
-  table_host_(id) = make_porous_entry<Real>(z);
-  Kokkos::deep_copy(table_, table_host_);
+  porous_next_[id] = make_porous_entry<Real>(z);  // from the next step on
 }
 
 template <class S, class Exec, class Real>
@@ -35,6 +35,7 @@ void KokkosSolver<S, Exec, Real>::move_porous(CellId id, const PorousCoverage& c
   if (id < kFirstPorousId || id >= next_porous_ || pm_.has(id))
     throw std::invalid_argument("lattiflow::move_porous: id " + std::to_string(int(id)) +
                                 " is not a porous zone at rest");
+  use_new_porous();
   const BcEntry<Real> e = table_host_(id);
   BcEntry<double> zone;
   zone.porosity = e.porosity;
@@ -56,6 +57,7 @@ void KokkosSolver<S, Exec, Real>::mark_porous(CellId id, const std::vector<CellI
   if (id < kFirstPorousId || id >= next_porous_)
     throw std::invalid_argument("lattiflow::mark_porous: id " + std::to_string(int(id)) +
                                 " was not returned by add_porous()");
+  if (pm_.has(id)) moving_shape_marked(id);
   if (inside.size() != std::size_t(cells_))
     throw std::invalid_argument("lattiflow::mark_porous: got " + std::to_string(inside.size()) +
                                 " values, expected nx*ny*nz = " + std::to_string(cells_));
@@ -194,6 +196,7 @@ std::array<double, 6> KokkosSolver<S, Exec, Real>::boundary_force(CellId id, std
   if (!is_boundary(id) || id >= next_id_)
     throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
                                 " is not a registered boundary or porous zone");
+  detail::require_flow(table_host_(id).type, id, "boundary_force");
   const std::array<double, 7> sum = link_sums(id, centre, "boundary_force");
   std::array<double, 6> out;
   std::copy_n(sum.begin(), 6, out.begin());
@@ -205,7 +208,7 @@ double KokkosSolver<S, Exec, Real>::boundary_flow(CellId id) const {
   if (!is_boundary(id) || id >= next_id_)
     throw std::invalid_argument("lattiflow::boundary_flow: id " + std::to_string(int(id)) +
                                 " is not a registered boundary");
-  detail::require_flow(table_host_(id).type, id);
+  detail::require_flow(table_host_(id).type, id, "boundary_flow");
   return link_sums(id, {0.0, 0.0, 0.0}, "boundary_flow")[6];
 }
 
@@ -313,7 +316,8 @@ void KokkosSolver<S, Exec, Real>::mark_opening(CellId id, const Opening& opening
   for (const auto& [cell, row] : link_rows_) {
     const int x = int(cell / (std::int64_t(n[1]) * n[2])), y = int((cell / n[2]) % n[1]), z = int(cell % n[2]);
     for (int i = 1; i < S::Q; ++i)
-      if (link_qs_[row][i] >= 0 && ids_host_[index(x + S::cx(i), y + S::cy(i), z + S::cz(i))] == id)
+      if (link_qs_[row][i] >= 0 &&
+          ids_host_[index(wrap(x + S::cx(i), n[0]), wrap(y + S::cy(i), n[1]), wrap(z + S::cz(i), n[2]))] == id)
         link_qs_[row][i] = -1.0f;
   }
   ids_changed();

@@ -3,7 +3,7 @@
 //
 //   1. nu = formula, kept between two limits; relaxation rate of each cell 1 / (3 nu + 1/2)
 //      (KokkosSolver::update_viscosity; once only when the formula reads nothing but the position);
-//   2. the flow step with that rate in the collision, the wall rules and the drag of porous zones;
+//   2. the flow step with that rate in the collision and the wall rules;
 //   3. the collision writes the shear rate for the next step, from the stress that a Smagorinsky
 //      model forms (collision.hpp):
 //        |g| = sqrt(2 S_ab S_ab) = 3 sqrt(2) |Pi| / (2 rho tau).

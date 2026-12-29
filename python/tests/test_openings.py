@@ -46,7 +46,7 @@ def channel(cells, angle=0.5, refine=None, ends=1.5, length=1.5, time=12.0, **op
 def error(sim, angle=0.5):
     w, u, v = along(sim, angle, 0.3)
     inner = np.abs(w) < 0.42                         # the line between cell centres is not good beside the wall
-    return max(np.abs(u - 1.5 * (1 - 4 * w**2))[inner].max(), np.abs(v)[inner].max())
+    return np.maximum(np.abs(u - 1.5 * (1 - 4 * w**2))[inner].max(), np.abs(v)[inner].max())
 
 
 def test_slanted_channel():
@@ -208,6 +208,35 @@ def test_stress_in_a_pipe_of_blood():
     side = np.abs(s["position"][:, 0]) < 1.4
     assert s["stress"][side, 0] == pytest.approx(0.4 * 0.5 / 2, rel=0.08)
     assert np.abs(s["stress"][side, 1:]).max() < 0.003
+
+
+def test_stress_in_a_pipe_that_beats():
+    """Womersley's exact solution for the force 0.4 (1 + cos(w t)): the mean, the size and the delay of the stress."""
+    R, nu, w = 0.5, 0.05, 2.8                                                                 # layer: 3 cells
+    v, t = tube(R, -1.0, 1.0, (0, 0), 48)
+    sim = lf.Simulation(x=(-1.0, 1.0), y=(-0.75, 0.75), z=(-0.75, 0.75), periodic=(True, False, False), ref_length=1.0,
+                        cells=16, ref_velocity=1.0, viscosity=nu, device="cpu")
+    wall = sim.add_geometry((v, t), fluid="inside")
+    sim.set_body_force(acceleration=lambda t: (0.4 * (1 + np.cos(w * t)), 0.0, 0.0))
+    sim.run(time=8.0)
+    times, mean = [], []
+    for _ in range(12):
+        sim.run(time=2 * np.pi / w / 12)
+        s = sim.surface_shear_stress(wall)
+        side = np.abs(s["position"][:, 0]) < 0.9
+        times.append(sim.time)
+        mean.append(np.average(s["stress"][side, 0], weights=s["area"][side]))
+    times = np.array(times)
+    fit = np.linalg.lstsq(np.stack([np.ones(12), np.cos(w * times), np.sin(w * times)], axis=1), mean, rcond=None)[0]
+    z = R * np.sqrt(w / nu) * np.exp(0.75j * np.pi)
+    k = np.cumprod(np.concatenate([[1.0], (-z**2 / 4) / np.arange(1, 40)]))                    # (-z^2/4)^n / n!
+    f = np.cumprod(np.concatenate([[1.0], 1.0 / np.arange(1, 40)]))                           # 1 / n!
+    j0, j1 = (k * f).sum(), z / 2 * (k * f / np.arange(1, 41)).sum()
+    exact = -nu * 0.4 / (1j * w) * z / R * j1 / j0                                            # times exp(i w t)
+    beat = fit[1] - 1j * fit[2]
+    assert fit[0] == pytest.approx(0.4 * R / 2, rel=0.03)
+    assert abs(beat) == pytest.approx(abs(exact), rel=0.03)
+    assert abs(np.degrees(np.angle(beat / exact))) < 5
 
 
 def vessel(refine=None):

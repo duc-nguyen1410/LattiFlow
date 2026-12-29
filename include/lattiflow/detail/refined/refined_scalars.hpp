@@ -242,7 +242,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_scalar_values(int L) {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::fill_scalar(int L, int s, const CView& vals,
-    double uniform) {
+    double uniform, bool again) {
   const Level& l = levels_[L];
   const FView g = l.cur, h = l.sc[s].h, h2 = l.sc[s].h_old, none;
   const CView c = l.sc[s].c;
@@ -259,7 +259,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_scalar(int L, int s, const CVie
   ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
   const SrcT src = sources(L);
   SrcT out = sources(L, true);
-  if (time_step_ == 0) {  // as with_start_forcing() of the uniform grid
+  if (time_step_ == 0 && !again) {  // as with_start_forcing() of the uniform grid
     if (sc.buoy.n > 0) {
       sc.buoy = {}, sc.n_buoyant = 0;
       for (int a = 0; a < 3; ++a) sc.buoy.f0[a] = Real(std::ldexp(force_[a], -L));

@@ -62,7 +62,10 @@ FEATURES = {
     "slip": ("a free-slip or partial-slip boundary", _kind("slip")),
     "profile": ("an inlet with a velocity profile", _used("profile")),
     "averages": ("time averages (start_averaging)", _used("averages")),
-    "timed": ("a force, a source or an inlet that depends on time", lambda s: bool(s._timed or s._amplitudes)),
+    "moving": ("a body or a porous shape that moves (velocity=, angular_velocity= or spring= of add_geometry)",
+               lambda s: bool(s._moving_bodies)),
+    "timed": ("a force, a source or an inlet that depends on time",
+              lambda s: bool(s._timed or s._amplitudes or s._timed_sources)),
     "force_formula": ("a body force from lattiflow.formula", lambda s: s._force_formula is not None),
     "buoyancy_field": ("a buoyancy that is a function of position", lambda s: bool(s._buoyancy_fields)),
     "sponge_scalar": ("a sponge layer that relaxes a scalar (set_sponge)", lambda s: s._sponge),
@@ -117,7 +120,6 @@ NOT_TOGETHER = [
     ("porous", "fv", "", "its fluxes do not see the porosity", 'use scheme="lattice"'),
     ("moving_porous", "fv", "", "its fluxes do not see the porosity", 'use scheme="lattice"'),
     ("brinkman", "fv", "", "its fluxes do not see the solid cells", 'use scheme="lattice"'),
-    ("reaction", "fv", "", "the reaction is part of the lattice step", 'use scheme="lattice"'),
     # sponge, drag, rotation
     ("sponge", "drag", "", _LAYER, ""),
     ("sponge", "rotation", "2D", _LAYER, ""),
@@ -154,6 +156,8 @@ NOT_TOGETHER = [
     ("profile", "brinkman", "regular", _ADJOINT, "use a uniform inlet"),
     # lattiflow.ecs
     ("timed", "ecs", "", "it needs equations that do not change in time", ""),
+    ("moving", "ecs", "", "its state does not hold the place of the body", ""),
+    ("moving_porous", "ecs", "", "its state does not hold the place of the shape", "leave velocity= out for a shape at rest"),
     ("reaction", "ecs", "", _ECS, ""),
     ("force_formula", "ecs", "", _ECS, "give the force as an array"),
     ("buoyancy_field", "ecs", "", _ECS, ""),

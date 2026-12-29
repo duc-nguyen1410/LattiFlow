@@ -530,6 +530,9 @@ struct ScalarStage {
   }
 };
 
+// Largest change of a scalar by its reaction in one window, relative to its size: the window is chosen so.
+constexpr double kFvReaction = 0.1;
+
 // The scalar set of the flow kernel (scalar.hpp) with the finite-volume
 // scalars left out: the kernel does not update them (they have no
 // populations), and the buoyancy force of a neighbour (HRR) reads their value

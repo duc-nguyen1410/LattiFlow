@@ -12,7 +12,8 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_porous(const PorousZone& z) -> C
     throw std::runtime_error("lattiflow: at most " + std::to_string(256 - kFirstPorousId) +
                              " porous zones can be registered");
   const CellId id = static_cast<CellId>(next_porous_++);
-  update_porous(id, z);
+  table_host_(id) = make_porous_entry<Real>(z);
+  Kokkos::deep_copy(table_, table_host_);
   return id;
 }
 
@@ -67,8 +68,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::update_porous(CellId id, const Porou
     zone.fe = e.fe;
     return ibm_.set_zone(id, zone);
   }
-  table_host_(id) = make_porous_entry<Real>(z);
-  Kokkos::deep_copy(table_, table_host_);
+  porous_next_[id] = make_porous_entry<Real>(z);  // from the next step on
 }
 
 template <class S, class Exec, class Real, int B>
@@ -77,6 +77,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::move_porous(CellId id, const PorousC
   if (id < kFirstPorousId || id >= next_porous_ || ibm_.has(id))
     throw std::invalid_argument("lattiflow::RefinedSolver::move_porous: id " +
                                 std::to_string(int(id)) + " is not a porous zone at rest");
+  use_new_porous();
   const BcEntry<Real> e = table_host_(id);
   BcEntry<double> zone;
   zone.porosity = e.porosity;
@@ -137,6 +138,7 @@ std::array<double, 6> RefinedKokkosSolver<S, Exec, Real, B>::boundary_force(Cell
                                 std::to_string(int(id)) +
                                 " is neither a boundary registered with add_boundary() nor a "
                                 "body or porous zone added with add_geometry() or add_porous()");
+  require_flow(table_host_(id).type, id, "boundary_force");
   const std::array<double, 7> sum = link_sums(id, centre, "boundary_force");
   std::array<double, 6> out;
   std::copy_n(sum.begin(), 6, out.begin());
@@ -149,7 +151,7 @@ double RefinedKokkosSolver<S, Exec, Real, B>::boundary_flow(CellId id) const {
   if (!is_boundary(id) || id >= next_id_)
     throw std::invalid_argument("lattiflow::RefinedSolver::boundary_flow: id " + std::to_string(int(id)) +
                                 " is not a registered boundary");
-  require_flow(table_host_(id).type, id);
+  require_flow(table_host_(id).type, id, "boundary_flow");
   return link_sums(id, {0.0, 0.0, 0.0}, "boundary_flow")[6];
 }
 

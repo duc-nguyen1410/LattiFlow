@@ -158,7 +158,8 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
     save_buffers(w, sc.h, sc.h_next, bc);
     write_view(w, sc.c);
   }
-  if (has_viscosity()) write_view(w, nu_shear_);
+  if (has_viscosity()) w.value(int(shear_known_)), write_view(w, nu_shear_);
+  if (has_force_formula()) w.value(int(force_prev_known_));
   if (has_force_formula())
     for (int k = 0; k < S::dim; ++k) write_view(w, force_field_[k]), write_view(w, force_prev_[k]), write_view(w, force_prev2_[k]);
   if (phase_on_) {
@@ -227,12 +228,12 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
     load_buffers(r, sc.h, sc.h_next, bc, "scalar populations");
     read_view(r, sc.c, "scalar values");
   }
-  if (has_viscosity()) read_view(r, nu_shear_, "shear rate");
+  if (has_viscosity()) shear_known_ = r.value<int>() != 0, read_view(r, nu_shear_, "shear rate");
+  if (has_force_formula()) force_prev_known_ = r.value<int>() != 0;
   if (has_force_formula())
     for (int k = 0; k < S::dim; ++k)
       read_view(r, force_field_[k], "body force"), read_view(r, force_prev_[k], "body force"),
           read_view(r, force_prev2_[k], "body force");
-  shear_known_ = force_prev_known_ = true;
   fill_sources(double(time_step_));
   if (phase_on_) {
     if (!phase_volumes()) load_buffers(r, ph_h_, ph_h_next_, bc, "phase-field populations");

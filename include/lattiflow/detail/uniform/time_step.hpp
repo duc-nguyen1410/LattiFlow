@@ -230,10 +230,13 @@ struct HrrStreamCollide {
           forcing.target(xs, ys, zs, ug);
         }
       }
-      if constexpr (Sources)
-        post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
-                                         Fy, Fz, u, sg, wg, ug);
-      else
+      if constexpr (Sources) {  // also the runs with porous zones
+        const CellId id = flags(xs, ys, zs);
+        const bool porous = id >= kFirstPorousId;
+        const auto e = porous ? table(id) : BcEntry<Real>{};
+        post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx, Fy, Fz, u, sg, wg, ug,
+                                         porous, e.porosity, (Real(1) / omega - Real(0.5)) / Real(3) * e.inv_k, e.fe);
+      } else
         post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
                                          Fy, Fz, u);
       return true;

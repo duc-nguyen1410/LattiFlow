@@ -127,9 +127,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_windows(int left) {
     limited |= fv_limited(s.scheme) || s.bounded();
     all &= !s.fv || fv_limited(s.scheme);
   }
+  const std::vector<double> speed = reaction_speeds();
   for (int L = 0; L < num_levels(); ++L) {
     const double flux = fv_largest_flux(L);
     double worst = 2.0 * flux;
+    if (!speed.empty()) worst = std::max(worst, speed[L] / kFvReaction);
     for (const ScalarInfo& s : scalars_) {
       if (!s.fv) continue;
       const double d = std::ldexp(s.diffusivity, L) +
@@ -164,7 +166,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
     const ScalarInfo& sc = scalars_[s];
     if (!sc.fv) continue;
     typename Weno::Source src;
-    src.q = levels_[L].sc[s].q;
+    src.q = sc.reaction.op.empty() ? levels_[L].sc[s].q : levels_[L].sc[s].q_react;
     if (sponge_on() && sc.relax) {
       src.sig = levels_[L].sponge.sig;
       src.rate_max = sponge_max_[L];

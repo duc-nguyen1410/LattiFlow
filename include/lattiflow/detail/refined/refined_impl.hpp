@@ -169,6 +169,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   // The force and the viscosity set now go with the stored populations.
   void mark_state() {
+    use_new_porous();
     state_force_ = buoyancy();
     state_tau_ = cfg_.tau;
     set_at_ = time_step_;
@@ -590,6 +591,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       FView h, h_old;  // populations h_i (cell, i, block), like cur / old
       CView c;         // C per cell, written every step (buoyancy, output)
       CView q;         // per-cell source of this level (times 2^-L), or empty
+      CView q_react;   // finite-volume scalar with a reaction: its rate in the window, with q
       CView tf;        // per-cell sponge target, or empty
       CView b[3];      // set_buoyancy_field, level-0 values, or empty
     };
@@ -702,8 +704,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   using SrcReactT = BlockSources<Real, CView, true, ReactionsT>;
 
  private:
+  // A reaction of a lattice scalar, which its kernel solves; those of finite-volume scalars: fv_react().
+  bool reacts(int s) const { return !scalars_[s].fv && !scalars_[s].reaction.op.empty(); }
   bool reactions_on() const {
-    return std::any_of(scalars_.begin(), scalars_.end(), [](const ScalarInfo& s) { return !s.reaction.op.empty(); });
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (reacts(s)) return true;
+    return false;
   }
   SrcReactT reaction_sources(int L, bool output = false) const;
   // Calls fn with the sources of level L in the type of the kernels that this run needs.
@@ -1057,6 +1063,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // level ahead, into Level::Scalar::c in the cells of the blocks and their halo. At (m + 1) / 2 steps
   // of the window, one less if the force goes one step on (KokkosSolver::fv_midpoint).
   void fv_ahead(int L, double steps);
+  // The mean rates of the reactions in the window of level L that starts (window_rates()), each with the source
+  // per cell of its scalar: what fv_step() adds.
+  void fv_react(int L);
   // out = given + 2^-L sum_s b_s (C_s - ref_s) in the cells of the blocks and their
   // halo, with C_s = C + ahead (C - C_old).
   void fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
@@ -1185,7 +1194,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     fill_sources(L, t + std::ldexp(1.0, -L), false);
     if constexpr (kIsViscosity<Model>)
       if (!nu_fixed_) update_viscosity(L, l.rate);
-    if (any_fv() && fv_.levels[L].done == 0) fv_.start_eddy(L);
+    if (any_fv() && fv_.levels[L].done == 0) {
+      fv_.start_eddy(L);
+      fv_react(L);
+    }
     if (ibm_.on(L)) ibm_forcing(L);
     porous_jump(L, l.cur, scalars_for(L, true));
     stream_collide<General, Scalars>(L, here);
@@ -1428,7 +1440,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // c is kept by the step, in the interior cells only: elsewhere the sum of the populations.
   void store_scalar_values(int L);
 
-  void fill_scalar(int L, int s, const CView& vals, double uniform);
+  // again: the flow has just been filled with the whole force, the buoyancy included.
+  void fill_scalar(int L, int s, const CView& vals, double uniform, bool again = false);
 
   // The value C of scalar s in every padded cell of level L from its stored
   // populations: sum_i h*_i, with a source term C + Q/2 = sum_i h*_i solved for C
@@ -1437,6 +1450,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // The rate of the reaction of scalar s, per step of level L, at the stored values.
   CView reaction_rate(int L, int s) const;
+  // The speed of the reactions (reaction_speed_at()) on each level, per step of the level; empty without one.
+  std::vector<double> reaction_speeds() const;
+  double reaction_speed() const override {
+    double most = 0.0;
+    const std::vector<double> v = reaction_speeds();
+    for (int L = 0; L < int(v.size()); ++L) most = std::max(most, std::ldexp(v[L], L));
+    return most;
+  }
   // Runs change(), which alters values or reactions of the scalars, and keeps the stored populations at
   // sum_i h*_i = C + Q/2 with the reaction part of Q, and those before the collision at C - Q/2. change()
   // has filled the populations of scalar `fresh` anew, without a reaction (kNoScalar: of none, kAllScalars).
@@ -1469,6 +1490,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // the last step, or of set_uniform. The outputs (velocity(), probes) subtract
   // half of it, not of the force set now (it may have changed since).
   Buoyancy<Real> state_force_;
+  // Values of porous zones that update_porous() has set since the last step. The outputs go on with
+  // those of the last step; mark_state() puts the new ones into the table.
+  std::map<CellId, BcEntry<Real>> porous_next_;
+  void use_new_porous() {
+    if (porous_next_.empty()) return;
+    for (const auto& [id, e] : porous_next_) table_host_(id) = e;
+    porous_next_.clear();
+    Kokkos::deep_copy(table_, table_host_);
+  }
   double state_tau_ = 0.0;  // tau of level 0 of that step, for the drag of porous cells
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).

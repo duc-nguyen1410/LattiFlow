@@ -172,12 +172,15 @@ KOKKOS_FORCEINLINE_FUNCTION void velocity_gradient(const Vel& vel, Real g[3][3])
 // Velocity of a cell from its post-collision populations f*_i and the force
 // F it was collided with: the collision adds F to the momentum, so
 // u = (sum_i c_i f*_i - F / 2) / rho. In a sponge layer (sig > 0, factors w, target ut) F
-// gains the sponge force (sponge_force in forcing.hpp).
+// gains the sponge force (sponge_force in forcing.hpp). In a porous zone (eps < 1 or a drag: porous) as
+// velocity_post().
 template <class S, class Real, class Pop>
 KOKKOS_FORCEINLINE_FUNCTION void post_collision_velocity(const Pop& pop, Real fx, Real fy, Real fz,
                                                          Real* u, Real sig = Real(0),
                                                          const Real* w = nullptr,
-                                                         const Real* ut = nullptr) {
+                                                         const Real* ut = nullptr, bool porous = false,
+                                                         Real eps = Real(1), Real nuk = Real(0),
+                                                         Real fe = Real(0)) {
   Real r = 0, jx = 0, jy = 0, jz = 0;
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
@@ -186,6 +189,14 @@ KOKKOS_FORCEINLINE_FUNCTION void post_collision_velocity(const Pop& pop, Real fx
     jx += Real(S::cx(i)) * v;
     jy += Real(S::cy(i)) * v;
     jz += Real(S::cz(i)) * v;
+  }
+  if (porous) {
+    const Real j[3] = {jx, jy, jz};
+    Real Fb[3] = {fx, fy, fz};
+    if (sig > Real(0)) sponge_porous(sig, ut, r, eps, Fb, nuk);
+    velocity_post(r, j, Fb, true, eps, nuk, fe, u);
+    if (S::dim == 2) u[2] = 0;
+    return;
   }
   if (sig > Real(0)) sponge_force(sig, w, ut, r, jx, jy, jz, fx, fy, fz, Real(-0.5));
   const Real inv = Real(1) / r;

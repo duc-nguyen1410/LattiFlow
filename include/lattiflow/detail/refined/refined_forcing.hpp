@@ -76,10 +76,11 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_reaction(int s, const Formula& reaction) {
   info(s, "set_reaction");
   require_built("set_reaction");
-  if (any_fv())
-    throw std::logic_error("lattiflow::set_reaction: finite-volume scalars (ScalarScheme::Weno5, Muscl, "
-                           "...) do not support reactions yet, nor does a lattice scalar next to one");
   check_reaction(reaction, scalars_, s);
+  if (scalars_[s].fv) {  // fv_react() reads it at the next window
+    scalars_[s].reaction = reaction;
+    return;
+  }
   for (int L = 0; L < num_levels(); ++L) store_scalar_values(L);  // the values that the formula reads
   with_reactions(kNoScalar, [&] { scalars_[s].reaction = reaction; });
   Kokkos::fence();
@@ -160,6 +161,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_brinkman(const ScalarFn& alpha) 
   if (sponge_on() && !brinkman_)
     throw std::logic_error("lattiflow::set_brinkman: a Brinkman field cannot be combined with a "
                            "sponge layer (set_sponge)");
+  if (rotation_on())
+    throw std::logic_error("lattiflow::set_brinkman: a Brinkman field cannot be combined with a "
+                           "rotation that differs from plane to plane (set_rotation_profile)");
   const std::vector<std::vector<double>> a = eval_cells(alpha);
   for (const auto& l : a)
     for (double v : l)
@@ -303,6 +307,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_rotation_profile(const VectorFn&
   if (D != 3)
     throw std::invalid_argument("lattiflow::set_rotation_profile: a rotation that differs from "
                                 "plane to plane of the z axis needs a 3D solver");
+  if (brinkman_)
+    throw std::logic_error("lattiflow::set_rotation_profile: cannot be combined with a Brinkman "
+                           "field (set_brinkman)");
   if (sponge_on() && !plain_sponge({sponge_w_[0], sponge_w_[1], sponge_w_[2]},
                                    {sponge_w_[3], sponge_w_[4], sponge_w_[5]}))
     throw std::logic_error("lattiflow::set_rotation_profile: cannot be combined with a sponge "
@@ -378,7 +385,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::source_on(int s) const {
          on_any_level([s](const Level& l) {  // no scalars yet during build()
            return s < int(l.sc.size()) && l.sc[s].q.data() != nullptr;
          }) ||
-         (sponge_on() && sc.relax) || sc.buoyancy || in_reaction(scalars_, s) ||
+         (sponge_on() && sc.relax) || sc.buoyancy || (in_reaction(scalars_, s) && !sc.fv) ||
          std::any_of(force_formula_.begin(), force_formula_.end(),
                      [s](const Formula& f) { return formula_names(f, s); });
 }
@@ -703,6 +710,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::start_shear() {
   for (const Level& l : levels_) Kokkos::deep_copy(l.mom_old, l.mom_new);
   for (int L = 0; L < num_levels(); ++L) fill_halos(L, Real(1), level_model(L, model));
   for (int L = 0; L < num_levels(); ++L) start_shear(L, level_model(L, model), reaction_sources(L));
+  if (nu_fixed_) return;
+  for (int L = 0; L < num_levels(); ++L) {  // the records of the first step: with the viscosity of this state
+    update_viscosity(L, levels_[L].rate);
+    store_viscosity(L, levels_[L].mom_new);
+    store_viscosity(L, levels_[L].mom_old);
+  }
 }
 
 template <class S, class Exec, class Real, int B>
@@ -817,7 +830,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::start_changed_force() {
             rec(k, third) += Real(h * d[a] / 3.0);
             if (D == 3) rec(k, third + 1) += Real(h * d[a] / 3.0);
             for (int s = 0; s < ns; ++s)
-              rec(k, K + s * KS + 1 + a) -= Real(double(rec(k, K + s * KS)) * 0.5 * m * d[a] / rho);
+              rec(k, K + s * KS + 1 + a) -= Real((double(rec(k, K + s * KS)) - sc.ref[s]) * 0.5 * m * d[a] / rho);
           }
           for (int a = 0; a < D; ++a) {
             rec(k, 1 + D + a) += Real((jn[a] * jn[a] - j[a] * j[a]) / rho);  // S_aa
@@ -852,12 +865,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::with_reactions(int fresh, const Chan
   std::vector<std::array<CView, kMaxScalars>> before(num_levels());
   for (int L = 0; L < num_levels(); ++L)
     for (int s = 0; s < n; ++s)
-      if (!scalars_[s].reaction.op.empty() && s != fresh && fresh != kAllScalars) before[L][s] = reaction_rate(L, s);
+      if (reacts(s) && s != fresh && fresh != kAllScalars) before[L][s] = reaction_rate(L, s);
   change();
   bool start[kMaxScalars] = {};  // h_old has changed too: new interface records
   for (int L = 0; L < num_levels(); ++L)
     for (int s = 0; s < n; ++s) {
-      const CView after = scalars_[s].reaction.op.empty() ? CView() : reaction_rate(L, s);
+      const CView after = reacts(s) ? reaction_rate(L, s) : CView();
       if (before[L][s].data() == nullptr && after.data() == nullptr) continue;
       const bool both = s == fresh || fresh == kAllScalars || time_step_ == 0;
       shift_reaction(L, s, before[L][s], after, both);

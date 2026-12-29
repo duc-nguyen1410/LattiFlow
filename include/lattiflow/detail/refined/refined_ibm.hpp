@@ -843,10 +843,7 @@ class RefinedIbm {
     d.eps = b.zone.porosity;
     d.nuk = nu * b.zone.inv_k * h * h;  // K in cells of the level
     d.fe = b.zone.fe * h;
-    for (int a = 0; a < D; ++a) {
-      lo[a] = int(std::floor(b.s.c[a] - b.radius)) - 3;
-      size[a] = std::min(n[a], int(std::ceil(b.s.c[a] + b.radius)) + 4 - lo[a]);
-    }
+    for (int a = 0; a < D; ++a) porous_span(b.s.c[a], b.radius, n[a], lo[a], size[a]);
     const PorousBox box{lo[0], lo[1], lo[2], size[0], size[1], size[2], n[0], n[1], n[2], D};
     if (int(b.buf.extent(0)) < box.cells()) b.buf = BufView("lattiflow::porous_moments", box.cells(), 11);
     const Kokkos::RangePolicy<Exec> cells(0, box.cells());

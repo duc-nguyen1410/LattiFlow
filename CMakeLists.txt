@@ -271,7 +271,7 @@ if(LATTIFLOW_BUILD_TESTS)
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
             refined_curved refined_stability refined_hrr refined_layout refined_rows weno weno_inner equilibrium
-            force_term collision_pairs flow_flux)
+            force_term collision_pairs flow_flux locale)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
       refined_state refined_curved refined_hrr collision)
@@ -348,10 +348,13 @@ if(LATTIFLOW_BUILD_PYTHON)
     else()
       set(LATTIFLOW_PY_DIR "${CMAKE_BINARY_DIR}/python/lattiflow")
       set_target_properties(_core PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${LATTIFLOW_PY_DIR}")
-      add_custom_command(TARGET _core POST_BUILD
+      # A target of its own, which every build runs: a POST_BUILD command of _core runs only when
+      # _core is linked, and would leave the old copy after a change of a .py file alone.
+      add_custom_target(lattiflow_python
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_CURRENT_SOURCE_DIR}/python/lattiflow" "${LATTIFLOW_PY_DIR}"
         COMMENT "Assembling the lattiflow Python package in ${LATTIFLOW_PY_DIR}")
+      add_dependencies(_core lattiflow_python)      # so `--target _core` gives the whole package
       if(LATTIFLOW_BUILD_TESTS)
         add_test(NAME python
                  COMMAND "${Python_EXECUTABLE}" -m pytest -q

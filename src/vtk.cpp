@@ -191,6 +191,7 @@ void write_image(const std::string& path, const std::vector<Array>& arrays,
   h.imbue(std::locale::classic());
   h.precision(17);
   std::ostringstream ext;
+  ext.imbue(std::locale::classic());
   for (int k = 0; k < 6; ++k) ext << (k ? " " : "") << extent[k];
   const char* kind = cells ? "CellData" : "PointData";
   h << "<?xml version=\"1.0\"?>\n"
@@ -352,6 +353,7 @@ std::string write_vtk(const RefinedSolver& solver, const std::string& path_in,
   const fs::path stem = fs::path(path).replace_extension();
   fs::create_directories(stem);
   std::ostringstream m;
+  m.imbue(std::locale::classic());
   m << "<?xml version=\"1.0\"?>\n"
     << "<VTKFile type=\"vtkMultiBlockDataSet\" version=\"1.0\" byte_order=\"LittleEndian\" "
        "header_type=\"UInt64\">\n"

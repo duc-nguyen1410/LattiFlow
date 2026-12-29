@@ -68,6 +68,7 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
     const int m = std::min(steps, fv_start(fv_fixed_ > 0));
     for (int s = 0; s < int(scalars_.size()); ++s)
       if (scalars_[s].fv) fv_midpoint(s, m);
+    fv_react(m);
     if (fv_nut_.data() != nullptr) Kokkos::deep_copy(fv_nut_, Real(0));
     if (has_boundaries_) find_near();
     for (int k = 0; k < m; ++k) {
@@ -98,13 +99,14 @@ int KokkosSolver<S, Exec, Real>::fv_start(bool fixed, bool margin) {
   for (const ScalarField& sc : scalars_)
     if (sc.fv) most = std::min(most, 0.25 / (S::dim * largest(sc)));
   if (sponge_max_ > 0.0) most = std::min(most, 0.25 / sponge_max_);
+  if (const double speed = reaction_speed(); speed > 0.0) most = std::min(most, kFvReaction / speed);
   most = std::max(1.0, std::floor(most));
   if (fixed) {
     if (most < fv_fixed_)
       throw std::logic_error("lattiflow::run: the fixed window of " + std::to_string(fv_fixed_) +
                              " steps (set_fv_window) is too long for the diffusivity of a "
-                             "finite-volume scalar or for the sponge layer: at most " +
-                             std::to_string(int(most)) + " steps (1 / (4 dim D), 1 / (4 rate))");
+                             "finite-volume scalar, for the sponge layer or for a reaction: at most " +
+                             std::to_string(int(most)) + " steps (1 / (4 dim D), 1 / (4 rate), 0.1 / its speed)");
     with_output_forcing([&](const auto& F) {
       compute_moments<S, Exec>(f_, flags_, table_, F, fv_rho_, VectorView(), state_viscosity_,
                                 bc_u_);
@@ -133,6 +135,41 @@ void KokkosSolver<S, Exec, Real>::fv_midpoint(int s, int m) {
   fv_ahead(s, sc.c_mid, 0.5 * m * per_step);
   if (sc.c_force.data() != nullptr)
     fv_ahead(s, sc.c_force, (0.5 * (m + 1) - (force_reads_flow() ? 1.0 : 0.0)) * per_step);
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::fv_react(int m) {
+  const int n = int(scalars_.size()), nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  Kokkos::Array<CView, kMaxScalars> cs, old, q, out;  // out: empty without a reaction
+  bool any = false, known = true;
+  for (int s = 0; s < n; ++s) {
+    const ScalarField& sc = scalars_[s];
+    cs[s] = sc.c;
+    old[s] = sc.fv ? sc.c_prev : sc.c;
+    q[s] = sc.q;
+    if (sc.fv) out[s] = sc.q_react;
+    any = any || out[s].data() != nullptr;
+    known = known && (!sc.fv || sc.have_prev);
+  }
+  if (!any) return;
+  const Reactions<Real> react = reactions();
+  const FlagView flags = flags_;
+  const Real per_step = known ? Real(1.0 / fv_m_prev_) : Real(0), steps = Real(m);
+  Kokkos::parallel_for(
+      "lattiflow::fv_react", FvRange(0, cells_), KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        Real c[kMaxScalars], c0[kMaxScalars], r[kMaxScalars];
+        for (int s = 0; s < n; ++s) c[s] = cs[s](x, y, z), c0[s] = old[s](x, y, z);
+        const auto rate = [&](int s, const Real* v) {
+          return react.on(s) ? react.rate(s, x, y, z, [&](int k) { return v[k]; }) : Real(0);
+        };
+        window_rates(n, rate, c, c0, per_step, steps, r);
+        for (int s = 0; s < n; ++s)
+          if (out[s].data() != nullptr)
+            out[s](x, y, z) = r[s] + (q[s].data() != nullptr ? q[s](x, y, z) : Real(0));
+      });
 }
 
 template <class S, class Exec, class Real>
@@ -314,7 +351,7 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
   st.ex = fv_ex_;
   st.flags = flags_;
   st.table = table_;
-  st.q = sc.q;
+  st.q = sc.reaction.op.empty() ? sc.q : sc.q_react;
   st.bc_u = bc_u_;
   if (sc.relax) st.sig = sponge_sig_;
   st.tf = sc.target_field;
