@@ -626,7 +626,7 @@ upstream neighbours, the boundary table entry and the force; still one kernel
 per step. Boundary cells return at once and do no work. A porous zone also needs
 `Sources = true` and two small kernels before the step, for the cells at its surface only: `lattiflow::porous_sides`
 stores density, momentum and drag of each of them, and `lattiflow::porous_jump` computes from these what the
-surface changes ([time step](algorithms/time_step.md)).
+surface changes ([time step](algorithms/time_step.md)). What this costs is in §7.4.
 
 ### 6.2 Scalars and buoyancy
 
@@ -934,6 +934,10 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
   extra time is 0.56 and 0.37.
+- **A porous zone** makes the kernel longer for every cell (§2.3) and adds two kernels for its surface (§6.1).
+  In double precision a step takes 2.0 to 2.6 times as long as in a periodic box without a zone (RTX 2000 Ada, 160³
+  cells; the zone is a quarter of the box, a ball or the whole box). With a quarter of the box, 2.5 % of the cells lie
+  at the surface, and its two kernels take 11 % of the step in double and 38 % in single precision.
 - **IBM costs 1.4 steps extra in 2D** (0.58 ms per step for one disc): 10
   small kernels, 6 deep copies and 24 fences per step (§6.4); with a fence
   the GPU idles while the host launches the next kernel.

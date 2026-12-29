@@ -165,6 +165,9 @@ solver on the fine grid to 10⁻³. The pressure is continuous at the surface of
 zone, so the pressure drop of a bed across a channel follows Ergun's law: 73.80 Pa
 in [this example](../examples/packed_bed.md), exact 73.96 Pa.
 
+Speed: on an RTX 2000 Ada, in 3D and double precision, a step takes 2.0 to 2.6 times as long as in a
+periodic box without a zone ([what each feature costs](../gpu-guide.md#74-what-each-feature-costs-featurespy)).
+
 Note: with BGK collision the half-way bounce-back wall error inside a thin
 Brinkman layer grows with τ (at r = √(ε/K) ≈ 0.9 per cell: 1.5 % at τ = 0.6,
 2.6 % at 0.8, 17 % at 1.2; it converges at second order with resolution at
