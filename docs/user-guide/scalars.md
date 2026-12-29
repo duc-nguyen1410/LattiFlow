@@ -40,15 +40,17 @@ VTK output includes the scalars automatically (`scalar`, or `scalar0`,
 
 ## Finite volumes for a sharp scalar
 
-By default a scalar has populations of its own, like the flow. For a sharp scalar of very low diffusivity, such as
-salt, finite volumes can move it instead: fluxes between neighbouring cells.
+By default a scalar has populations of its own, like the flow. Keep this default as long as the grid resolves the
+scalar: it costs less and works with more features. Finite volumes, fluxes between neighbouring cells, are for a scalar
+that the flow carries much faster than it diffuses, such as salt or dye:
 
 ```python
 sim.add_scalar(1e-4, scheme="weno5", bounds=(0, 1))
 ```
 
-`"weno5"` is the more accurate scheme, and `"fv"` never leaves the bounds of the start and the walls
-([which one](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). Most features take both kinds of scalar:
+Take them when the cell Péclet number, speed × cell size / diffusivity, is above about 20. `"weno5"` is the more
+accurate scheme, and `"fv"` never leaves the bounds of the start and the walls
+([measurements](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). What works with each kind of scalar:
 
 | Feature | `scheme="lattice"`, the default | `scheme="fv"`, `"weno5"` |
 |---|---|---|
@@ -63,7 +65,8 @@ sim.add_scalar(1e-4, scheme="weno5", bounds=(0, 1))
 | Optimization with the [adjoint](../adjoint-guide.md) | yes | no |
 
 A call that does not work with such a scalar stops with an error that says so. All pairs of features:
-[what works together](combinations.md).
+[what works together](combinations.md). The [interface of two fluids](two-phase.md#finite-volumes-for-the-interface)
+can move by finite volumes too.
 
 ## Source terms and sponge layers
 

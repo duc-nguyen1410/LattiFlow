@@ -483,7 +483,7 @@ When not to use a finite-volume scheme:
 - where the grid resolves the scalar (first row of the table) the lattice scheme is accurate enough and costs less;
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
-- `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of
+- there is an error with immersed (IBM) bodies, porous zones, a viscosity per cell, the adjoint and the exact tangent steps of
   `lattiflow.ecs` (`tangent`, `vector_jacobian`, `optimal_perturbation`); the
   rest of `lattiflow.ecs` takes finite-volume scalars on a regular grid, best with `"weno5"`
   ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)); MPI does not offer it;
