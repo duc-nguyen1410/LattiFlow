@@ -773,5 +773,5 @@ def test_the_limit_of_the_mobility_is_that_of_the_finest_level():
     s = lf.Solver((32, 32), refine=[((0, 0), (32, 32), 1)], device="cpu")
     s.add_phase_field(1.0, 10.0, 0.02, 0.02, 1e-3, W, 0.3, scheme="weno5")
     s.set_phase(drop((16.0, 16.0), 5.0, 1))
-    with pytest.raises(RuntimeError, match="mobility < 0.25"):
+    with pytest.raises(RuntimeError, match="mobility < 0.1875"):
         s.run(1)

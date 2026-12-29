@@ -38,7 +38,7 @@ solver class (setup, level loop, output on a chosen level).
   balance**: neighbours differ by at most one level.
 - Each block is stored with a one-cell halo: `(B+2)^d` cells, in
   `f(cell, i, block)` (`LayoutLeft`; one block's cells contiguous).
-  `BlockShape<Dim, B>` does the index arithmetic; with B a template parameter
+  `BlockShape<Dim, B, Real>` does the index arithmetic; with B a template parameter
   it folds into shifts.
 - Same-level neighbours are read in place through a neighbour table
   `nbr(direction, block)`; only halo cells that face a coarser or finer level

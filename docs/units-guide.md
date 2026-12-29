@@ -133,7 +133,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
-| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
+| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total, contact_angle)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s, degrees | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a vector or a function of time (s) | `body_force` |
 | `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m), or of position and time (s), or an array `(dim, *shape)` | `set_body_force_field` |
 | `set_body_force_field(acceleration=lattiflow.formula(f))` | m/s²; `f` of the position (m), the time (s), the velocity (m/s) and the scalars | `set_body_force_field` |
@@ -142,6 +142,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` |
+| `add_geometry(shape, fluid="inside")`: the fluid is inside the shape, all around it is solid ([Domains](user-guide/domains.md)) | m | `add_geometry(fluid="inside")` |
+| `add_opening(centre, normal, radius, velocity=)` or `(..., pressure=)`, with `profile="parabolic"` and `scalar=` | m; m/s or Pa, a number or a function of time (s) | `add_boundary`, `mark_opening` |
+| `flow_rate(id)`: what enters through an opening, an inlet or an outlet, below 0 where it leaves | m³/s (2D: m²/s) | `flow_rate` |
+| `surface_shear_stress(id)`: the friction on each triangle (2D: side) of a shape at rest | Pa, m, m² | none |
 | `add_geometry(shape, velocity=, angular_velocity=)`, `set_body_motion(id, velocity, angular_velocity)` | m/s, rad/s | `add_geometry`, `set_body_motion` |
 | `add_geometry(shape, spring=dict(mass=, stiffness=, damping_coefficient=, dof=))` | kg, N/m, kg/s in 3D; kg/m, N/m², kg/(m s) in 2D (per metre of depth) | `add_geometry(spring=...)` |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)`: a porous zone; with `velocity=`, `angular_velocity=` or `spring=` a porous shape that moves like a body | no unit, m², no unit | `add_geometry(porosity=...)` |
@@ -152,7 +156,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
-| `add_phase_field(density, surface_tension, viscosity, width, mobility)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
+| `add_phase_field(density, surface_tension, viscosity, width, mobility, scheme)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
 | `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
@@ -171,19 +175,26 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
-| `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `force(id)`; in a vessel with openings its pressure is that of `pressure()`, 0 at rest | N (3D), N/m (2D) | `boundary_force` |
 | `torque(id, centre)` | N m (3D), N m per metre of depth (2D) | `boundary_force` |
 | `add_boundary(kind, ...)`, `update_boundary(id, ...)`, `add_porous(porosity, permeability, forchheimer)`, `update_porous(id, ...)` | as `set_boundary`; m² | the same names |
 | `set_geometry(ids)`, `geometry()` | the id of every cell of the domain | `geometry` |
 | `vorticity()`, `dissipation()` | 1/s, m²/s³ | `vorticity`, `dissipation` |
-| `mass()`, `kinetic_energy()`, `enstrophy()`; `nusselt(i)` | kg, J, m³/s² (2D: per metre of depth); no unit | the same names |
-| `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
+| `probe(points)`, `run_probes(time, points, every)` | m, s; m/s, Pa, kg/m³, the scalar's unit | the same names |
+| `mean(f)`, `rms(f)`, `max(f)`, `min(f)`, `plane_average(f, axis)`; `integrate(f)`, `surface_integral(f, axis, position)`, `flux_through(axis, position)`; `norm(f)` | the unit of the field `f`, for an integral times m³ or m² (2D: m² or m); `norm`: the root of the integral of the square; positions and `region=` in m | the same names |
+| `grad(f)`, `div(f)`, `curl(f)`, `laplacian(f)`, `strain_rate()`, `stream_function()`, `wall_shear_stress()` | the unit of `f` per m (`laplacian`: per m²); 1/s, m²/s, Pa | the same names |
+| `q_criterion()`, `lambda2()`, `delta_criterion()`, `liutex()`, `liutex_magnitude()`, `omega_criterion()`, `liutex_omega()` | 1/s², 1/s², 1/s⁶, 1/s, 1/s, none, none | the same names |
+| `pdf(f)`, `joint_pdf(f, g)`, `skewness(f)`, `flatness(f)`, `energy_spectrum()`, `scalar_spectrum(i)` | wavenumbers in rad/m, energy in m³/s² | the same names |
+| `write_vtk(path)`, `vtk_series(prefix)` ([ParaView](user-guide/paraview-output.md)) | files in m, s and SI units | `write_vtk`, `VtkSeries` |
+| `mass()`, `kinetic_energy()`, `enstrophy()`; `nusselt(i)`, `sherwood(i)`, `reynolds_number(length)` | kg, J, m³/s² (2D: per metre of depth); no unit | the same names |
+| `buoyancy_flux()`, `thermal_dissipation(i)` | m²/s³, the scalar's unit squared per second | the same names |
+| `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `time_rms(name)`, `time_covariance(a, b)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
 | `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
 | `steps`, `num_cells`, `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape` | numbers of the run | |
-| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids (2D) their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
+| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too, the two fluids in 2D ([refined grids](#refined-grids)).
+All of these work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -212,7 +223,8 @@ in time ([functions of time](#forces-and-sources-that-depend-on-time)).
 radius)` with metres) and an STL file or mesh in 3D; `scale=1e-3` reads a
 file drawn in millimetres. It returns the id for `force(id)`. A body rests,
 moves as you say, or hangs on a spring
-([moving bodies](#moving-and-spring-mounted-bodies)).
+([moving bodies](#moving-and-spring-mounted-bodies)). With `fluid="inside"` the
+shape is a vessel with the flow in it ([Domains](user-guide/domains.md)).
 
 **Force in 2D.** A 2D body stands for a cylinder of any length, so `force`
 returns newtons per metre of depth. In 3D it returns newtons.
@@ -358,8 +370,7 @@ a force given later, or during a run, starts half a time step late.
 
 On a refined grid a function is evaluated once per time step of the coarsest
 level, and every level gets the value of the same time. Functions of time do not
-work with `run_probes`, the adjoint or `lattiflow.ecs`, and a force field not
-with immersed bodies on a refined grid (there `set_body_force(f(t))` does).
+work with `run_probes`, the adjoint or `lattiflow.ecs`.
 
 ### Walls, inlets and bodies that depend on time
 
@@ -930,10 +941,9 @@ lattice units, which is almost always a physical value given by mistake.
 Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
-- probes, spectra, other derived fields and VTK output (`VtkSeries` takes
-  `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
-  lattice units);
-- the adjoint and exact coherent structures.
+- the adjoint and exact coherent structures;
+- the populations, and `monitor` (`lattiflow.post.TimeSeries` records any numbers of a `Simulation` in time,
+  from a callback of the [run manager](user-guide/running.md#callbacks)).
 
 With `refine=`, `sim.solver` is the `RefinedSolver` that
 `Solver(..., refine=...)` returns, in lattice units of the coarsest level.

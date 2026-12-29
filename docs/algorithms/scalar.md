@@ -134,9 +134,10 @@ collision solves this with two evaluations of $R$. With $d = 1/(1 + \sigma/2)$:
 - **Stability.** For a decay $R = -kC$ alone, one step multiplies the value by
   $1 - k + k^2/2$, which is $e^{-k}$ to second order. It stays below 1 for $k < 2$ per time
   step. A faster reaction needs a smaller time step.
-- **Several scalars.** If a reaction reads another scalar, `reaction_rates` does steps 1 to 3
+- **Several scalars.** If a reaction reads another scalar, `reaction_rates()` does steps 1 to 3
   for all scalars of the cell together, so that each rate sees values of the same stage. What
-  one scalar loses and the other gains is then equal to round-off.
+  one scalar loses and the other gains is then equal to round-off. A scalar whose reaction reads
+  no other one takes the shorter `reaction_rate()`.
 
 Only runs with a reaction use the kernel with these steps (`React` in the code).
 

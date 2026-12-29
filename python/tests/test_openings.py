@@ -95,10 +95,12 @@ def test_an_opening_after_a_look_at_the_grid():
 
 @pytest.mark.parametrize("method", ["auto", "staircase"])
 def test_force_on_a_vessel_at_rest(method):
-    """The pressure at rest does not push, also with cells of two sizes at the two openings. In a steady flow the wall
-    carries the pressure drop, whatever the size of the cells is."""
+    """The pressure at rest does not push, also with cells of two sizes at the two openings (staircase walls only: an
+    interpolated wall lies inside one level). In a steady flow the force on the wall with fine cells in one half lies
+    between those with coarse and with fine cells everywhere."""
     along_wall = []
-    for refine in (None, [], [((32, 0), (64, 32), 1)], [((0, 0), (32, 32), 1)]):
+    everywhere, halves = [((0, 0), (64, 32), 1)], ([((32, 0), (64, 32), 1)], [((0, 0), (32, 32), 1)])
+    for refine in (None, [], everywhere, *(halves if method == "staircase" else ())):
         s = lf.Solver((64, 32), tau=0.8, device="cpu", refine=refine)
         w = s.add_geometry([(2, 8), (62, 8), (62, 24), (2, 24)], fluid="inside", method=method)
         i, o = s.add_boundary("velocity", velocity=(0, 0)), s.add_boundary("pressure")
@@ -109,8 +111,10 @@ def test_force_on_a_vessel_at_rest(method):
         s.update_boundary(i, velocity=(0.02, 0))
         s.run(3000)
         along_wall.append(s.boundary_force(w)[0][0])
-    assert along_wall[1] == pytest.approx(along_wall[0], rel=1e-9)
-    assert along_wall[2:] == pytest.approx([along_wall[0]] * 2, rel=0.03)
+    uniform, coarse, fine = along_wall[:3]
+    assert coarse == pytest.approx(uniform, rel=1e-9)
+    assert fine == pytest.approx(coarse, rel=0.05)                 # staircase: 0.0827 and 0.0855
+    assert all(coarse < force < fine for force in along_wall[3:])  # staircase: 0.0828 and 0.0854
 
 
 def test_blocks_give_the_same_flow():

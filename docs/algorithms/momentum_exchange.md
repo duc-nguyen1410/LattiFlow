@@ -37,10 +37,25 @@ The returning $f_i$ is computed by the **same** rule as in the time step
 [boundary.md](boundary.md)), so the force is consistent with the boundary
 condition the fluid actually feels.
 
+## A vessel with openings
+
+At rest a link carries $2 w_k \rho\,\mathbf c_k$, together the pressure $\rho/3$ on the wall. Around a closed body
+these pushes cancel. The wall of a vessel has holes, so at rest it would be pushed away from them. With openings
+(`mark_opening()`) the pressure therefore counts from that of density 1, and a link gives
+
+$$
+\Delta\mathbf{P} = \mathbf{c}_k \left[ f^*_k(\mathbf{x}) + f_i(\mathbf{x}) - 2 w_k \right] .
+$$
+
+This is the pressure that `Simulation.pressure()` shows, 0 at rest (test `test_force_on_a_vessel_at_rest`). Without
+openings nothing is taken off.
+
 ## `MomentumExchange<S, Real, ...>`
 
-A Kokkos `parallel_reduce` functor over all cells; the result is 6 doubles
-$(F_x, F_y, F_z, T_x, T_y, T_z)$.
+What one cell gives is `wall_force()` in `detail/cell/body_force.hpp`, the same function on both kinds of grid.
+`MomentumExchange` is a Kokkos `parallel_reduce` functor that sums it over all cells; the result is 7 doubles:
+$(F_x, F_y, F_z, T_x, T_y, T_z)$ and the mass that the links bring into the
+fluid in one step, $\sum_{\text{links}} [f_i(\mathbf{x}) - f^*_k(\mathbf{x})]$.
 
 | Member | Meaning |
 |---|---|
@@ -49,21 +64,23 @@ $(F_x, F_y, F_z, T_x, T_y, T_z)$.
 | `link_row`, `link_q` | link fractions (empty if none) |
 | `id` | the wall whose force is wanted (any boundary id) |
 | `nx, ny, nz`, `centre[3]` | grid size and torque centre |
+| `rest` | the density whose pressure does not count: 1 with openings, else 0 |
 
 For each fluid cell, it loops over directions k ≥ 1; if the downstream cell
 $\mathbf{x} + \mathbf{c}_k$ has the wall's id, it adds that link's
 $\Delta\mathbf{P}$ and torque. Sums are in double whatever the storage
 precision.
 
-Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)).
-Works for any wall or velocity boundary with bounce-back (a body, a channel
-wall, a moving lid), not for free-slip or partial-slip walls. IBM bodies
-use `ibm_force()` instead ([ibm.md](ibm.md)).
+Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)) and,
+for the flow through an inlet, an outlet or an opening, by `boundary_flow(id)`.
+Works for walls (a body, a channel wall, a moving lid) and for velocity and
+pressure boundaries; at the other kinds `require_flow()` (`boundary_table.hpp`)
+raises an error. IBM bodies use `ibm_force()` instead ([ibm.md](ibm.md)).
 
 ## Refined grids: `BlockMomentumExchange` (`detail/refined/refined_force.hpp`)
 
 `RefinedKokkosSolver::boundary_force(id, centre)` uses the same link formula
-on every level. `BlockMomentumExchange` is the functor above on the blocks of
+on every level. `BlockMomentumExchange` sums `wall_force()` over the blocks of
 one level: a `parallel_reduce` over the interior cells of every block, with
 `interpolated_bb()` for the returning population where the cell has link
 fractions ([refined_step.md](refined_step.md#curved-walls)) and `bounce_back()`

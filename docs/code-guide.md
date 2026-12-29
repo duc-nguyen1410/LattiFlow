@@ -82,11 +82,14 @@ CUDA compiler.
    | `cell/step_cells.hpp` | how a kernel runs over the cells: all at once on a GPU, apart from the boundaries on a CPU | |
    | `uniform/time_step.hpp` | the `StreamCollide` kernel of the uniform solver | §4 |
    | `uniform/fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
-   | `uniform/momentum_exchange.hpp` | force and torque on walls | §12 |
+   | `cell/body_force.hpp` | force and torque of the fluid on a body, what one cell gives, for both solvers: `wall_force()` (walls), `porous_force()` (porous zones) | §9, §12 |
+   | `uniform/momentum_exchange.hpp` | force and torque on walls: `wall_force()` summed over the cells | §12 |
    | `uniform/halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
    | `output/checkpoint.hpp` | checkpoint files: `CheckpointWriter`, `CheckpointReader`, header check; used by `save_checkpoint()` / `load_checkpoint()` of both solvers ([checkpoint.md](algorithms/checkpoint.md)) | |
-   | `cell/phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, collisions of g and h | §18 |
-   | `uniform/phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
+   | `cell/phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, the contact angle at a wall, collisions of g and h | §18 |
+   | `cell/phase_volumes.hpp` | two-phase flow, one cell: the step of φ by finite volumes (`scheme="weno5"`) | §18 |
+   | `cell/cell_values.hpp` | `CellValues`: a few numbers for some cells only, computed by a kernel of their own before the step (surfaces of porous zones, walls beside two fluids) | |
+   | `uniform/phase_step.hpp` | two-phase flow: `PhaseSum` or `PhaseMove`, `PhaseStreamCollide`, initial state, outputs | §18 |
    | `output/derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
    | `output/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |
    | `output/grid_post.hpp` | `GridPost`: derived fields, reductions and Nusselt number on a uniform grid, once for both solvers | §19 |
@@ -117,7 +120,7 @@ CUDA compiler.
    | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
-   | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
+   | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
    | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
    | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
@@ -156,7 +159,7 @@ CUDA compiler.
 
 With a phase field (`add_phase_field()`), `advance()` runs
 `run_phase_steps()` instead: per step the `PhaseSum` kernel ($\phi = \sum_i h_i$
-after streaming) and the `PhaseStreamCollide` kernel (stream $g$ and $h$, walls,
+after streaming; with `scheme="weno5"` `PhaseMove`, a step of $\phi$ by finite volumes) and the `PhaseStreamCollide` kernel (stream $g$ and $h$, walls,
 `phase_cell()`), then both buffer pairs are swapped
 ([algorithms/phase_step.md](algorithms/phase_step.md)). `f_` / `f_next_` then
 hold the hydrodynamic $g_i$.
@@ -202,6 +205,7 @@ they find a neighbour.
 | `ib_field_[3]` | (nx, ny, nz) | IBM force field |
 | `ph_h_`, `ph_h_next_` | (nx, ny, nz, Q) | phase-field populations $h_i$ (two-phase only; `f_` then holds $g_i$) |
 | `ph_phi_`, `ph_p_`, `ph_u_[3]` | (nx, ny, nz) | $\phi$, pressure and velocity of the last step (two-phase only) |
+| `ph_phi_next_`, `ph_s_[3]` | (nx, ny, nz) | with `scheme="weno5"`, in place of the $h_i$: the second buffer of $\phi$, and $4\phi(1-\phi)\mathbf n/W$ of the last step |
 
 Host-side copies: `ids_host_` (the geometry, C order) and the IBM body list
 `ibm_`.
@@ -243,7 +247,7 @@ feature is used.
 | checkpoint and restart | `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp` | `test_checkpoint.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
 | GPU / CPU performance | | `test_device_arrays.py` | `docs/gpu/`, guide [gpu-guide.md](gpu-guide.md) |
-| two-phase flow (phase field) | | `test_multiphase.py`; refined grids: `test_refined_two_fluids.py` | `examples/rayleigh_taylor.py`, `examples/rising_bubble.py --adaptive`, `docs/multiphase/` |
+| two-phase flow (phase field) | | `test_multiphase.py`, `test_contact_angle.py`; refined grids: `test_refined_two_fluids.py` | `examples/rayleigh_taylor.py`, `examples/rising_bubble.py --adaptive`, `examples/drop_on_a_wall.py`, `docs/multiphase/` |
 | convective outflow, moving walls (local density) | `tests/test_boundaries.cpp` | `test_outflow.py` | `docs/boundaries/` (`cylinder_outflow.py`, `reflection.py`, `moving_plates_drift.py`) |
 | post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |

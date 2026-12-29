@@ -39,8 +39,9 @@ collision of `ScalarSet::update_source()`. It is a separate instantiation, so
 the kernels without these features are the code they were
 ([level_coupling.md](level_coupling.md), "Sponge layers and scalar sources").
 With `Planes = true`, `BlockSources` also has the terms of an ocean surface layer
-(the stress of a free-slip face, a rotation per plane) and the rule for the
-surface of a porous zone; `planes_on()` picks these kernels when one of them is set.
+(the stress of a free-slip face, a rotation per plane), and the kernel adds what
+`porous_jump()` computed before the step for the surface of a porous zone
+([time_step.md](time_step.md)); `planes_on()` picks these kernels when one of them is set.
 
 A Brinkman field (`set_brinkman`) uses the same kernel. The drag
 $-\alpha\rho\mathbf{u}$ is the force of a sponge layer with target velocity
@@ -134,9 +135,10 @@ needs (`kNearMargin`). Level interfaces deep inside a body do no harm.
 Checks (`tests/test_refined_curved.cpp`): without refinement, or with level 1
 everywhere, the velocity equals the regular solver's bit for bit. Poiseuille
 flow in a channel inclined by atan(1/2), $32 × 16$ to $128 × 64$ level-0
-cells: the error falls from 2.9e-3 to 2.7e-4 of the maximum velocity (mean
-order 1.70; staircase walls 4.4e-2 to 1.2e-2, order 0.96), and is 1.15 times
-that of the uniform fine grid on the last one, where level 0 fills the centre.
+cells: the error falls from 5.8e-4 to 5.4e-5 of the maximum velocity (mean
+order 1.72; staircase walls 4.4e-2 to 1.2e-2, order 0.96). On the last grid level 0
+fills the centre, and the uniform fine grid has 3.3e-5. With a coarse region of the same
+size the error falls by a factor of 4.0 when the cells are halved, so the edge of a level is second order too.
 
 ## Relaxation per level
 

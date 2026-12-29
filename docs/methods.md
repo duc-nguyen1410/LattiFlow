@@ -763,6 +763,10 @@ $\beta > 0$ and warm fluid rises; for salinity $\beta < 0$ in this sign
 convention (salty fluid sinks). Several scalars give double-diffusive
 convection (salt fingers).
 
+A density that is not a straight line enters through a formula for the body force, $\mathbf F = \mathbf g\,(\rho(T, S) - \rho_0)$,
+which each cell evaluates itself: `lattiflow.ocean.buoyancy` for seawater and for fresh water with its largest density
+at 4 °C ([example](examples/cold_water.md)).
+
 In the code the reference values are folded into the uniform part:
 $\mathbf{F} = \mathbf{f} + \sum_s \mathbf{b}_s C_s(\mathbf{x})$ with
 $\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} = \mathbf{F}_{body} + \sum_s \mathbf{g}\beta_s C_{0,s}$.
@@ -823,7 +827,8 @@ $$
 
 $E_i$ is the pressure in the two populations of the link; in a fluid at rest it is
 $3 w_i\,p\,[\varepsilon(\mathbf{x}) + \varepsilon(\mathbf{x} - \mathbf{c}_i)]$. $E_i^{other}$ takes out
-what is not pressure: the momentum flux, the viscous stress, the drag and the given force.
+what is not pressure: the momentum flux, the viscous stress, the drag and the given force
+([formula](scalar-porous-guide.md#55-partial-and-full-porosity-and-the-limits-of-the-model)).
 The opposite link gets the same amount with the other sign. So mass is conserved, a
 uniform pressure at rest is an exact steady state, and the exchange is stable down to
 $\tau = 1/2$. Inside a zone `pressure()` returns $\varepsilon p$.
@@ -833,7 +838,7 @@ cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision is available for this (`collision="trt"`;
 see [collision-guide.md](collision-guide.md)).
 
-**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()` and `porous_surface()` in `flow_cell.hpp`.
+**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()`, and `porous_side()` and `porous_surface()` in `flow_cell.hpp`, which `porous_jump()` of the solvers calls.
 
 Derivation of the model, exact solutions and validation: [scalar-porous-guide.md §5](scalar-porous-guide.md#5-porous-media).
 
@@ -884,7 +889,13 @@ link), $q = 1/2$ (plain bounce-back); $q$ is kept ≥ 10⁻³.
 *The two steps in 2D: the ray finds the cells inside, then each link from the fluid into
 the body gets its fraction q. Click the picture to enlarge it.*
 
-**Code:** `rasterize()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
+**Fluid inside the shape.** With `fluid="inside"` the shape is a vessel: the cells
+outside the surface are the solid ones, and the links are found in the same way.
+Flat ends where the surface is open are closed first. `mark_opening()` makes the cells
+up to 2 cells behind a flat cut an inlet or an outlet (§6), in any direction. 2 cells of
+wall close off what lies behind them.
+
+**Code:** `rasterize()`, `close_ends()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
 
 ## 11. Interpolated bounce-back (Bouzidi)
 
@@ -934,8 +945,13 @@ $$
 with the returning population computed by the same (interpolated) bounce-back
 rule as in the time step, and the torque arm taken at the wall point
 $\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
-$\mathbf{x}_c$. This works for any wall or velocity boundary with bounce-back (bodies,
-channel walls, a moving lid), not for free-slip or partial-slip walls.
+$\mathbf{x}_c$. This works for walls (bodies, channel walls, a moving lid) and for velocity and
+pressure boundaries. At slip walls, at outflow boundaries and at `"pressure_extrapolated"` the populations come
+back by other rules, and `boundary_force()` raises an error.
+
+The wall of a vessel with openings (`mark_opening()`) has holes, so the pressure at rest would not cancel around it.
+There the pressure counts from that of density 1: each link gives $\mathbf c_k\,(f^*_k + f_{\bar k} - 2 w_k)$, and a
+vessel at rest feels no force.
 
 ```{image} pictures/wall_force.png
 :alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
@@ -945,7 +961,7 @@ channel walls, a moving lid), not for free-slip or partial-slip walls.
 
 *Every link of a wall carries momentum across it; the sum over the links is the force. Click the picture to enlarge it.*
 
-**Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_bodies.hpp`.
+**Code:** `wall_force()` in `body_force.hpp` for one cell, `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_bodies.hpp`.
 
 ## 13. Immersed boundary method (moving bodies)
 
@@ -1373,10 +1389,10 @@ $\sigma_{f\to c}$.
   centre, so on the finest level it equals `density()` etc.
 - MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
 
-Measured cost: on a GPU a refined run reaches 62–71 % of the regular solver's
+Measured cost: on a GPU a refined run of version 0.4.0 reaches 62–71 % of the regular solver's
 speed per cell update in 2D and 41–62 % in 3D (NVIDIA A30,
 [performance](resources/performance.md)): more kernel launches and the interface
-work.
+work. Later versions store the blocks in another way and are faster.
 
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
 `make_tables`), `refined_step.hpp` (`BlockStreamCollide`),
@@ -1696,12 +1712,31 @@ shear rate; $h$ always uses BGK.
 $\nabla\phi = c_s^{-2}\sum_i w_i\mathbf c_i\phi(\mathbf x + \mathbf c_i)$,
 $\nabla^2\phi = 2c_s^{-2}\sum_i w_i[\phi(\mathbf x + \mathbf c_i) - \phi(\mathbf x)]$,
 $\nabla\rho = (\rho_H - \rho_L)\nabla\phi$. A wall neighbour counts with the
-cell's own $\phi$ (zero normal gradient: a 90° contact angle). $\phi$ is the
+value behind the wall (below). $\phi$ is the
 only non-local quantity; one extra kernel computes it per step before the
 fused stream–collide kernel ([algorithms/phase_step.md](algorithms/phase_step.md)).
 
 **Walls.** Half-way bounce-back: $g_i = g^*_{\bar i} + 6w_i\mathbf c_i\cdot\mathbf u_w$,
 $h_i = h^*_{\bar i}$ (no flux of $\phi$).
+
+**Contact angle** $\theta_c$ of a wall, measured in the heavy fluid. With the normal $\mathbf e$ into the
+fluid, $\mathbf e\cdot\nabla\phi = -(4/W)\cos\theta_c\,\phi(1-\phi)$ at the wall
+(Fakhari & Bolster 2017; Liang et al. 2019). So $\ln(\phi/(1-\phi))$ rises by $k = 4\cos\theta_c/W$ from the fluid
+cell to the wall cell, and the value behind the wall is $\phi/(\phi + (1-\phi)\,e^{-k})$: $\phi$ itself at 90°, the
+default. A diagonal link starts from the fluid cell in front of the wall cell that it meets
+([derivation](multiphase-guide.md#26-walls-the-contact-angle)).
+
+**The interface by finite volumes** (`scheme="weno5"`). The same equation without $h_i$: with
+$\mathbf s = 4\phi(1-\phi)\,\mathbf n/W$,
+
+$$
+\phi^{t+1} = \phi - \sum_{\text{faces}} (\mathbf u\cdot\mathbf e_f)\,\phi_f + \sum_i 6 w_i M J_i , \qquad
+J_i = \phi(\mathbf x + \mathbf c_i) - \phi - ½\,\mathbf c_i\cdot\bigl(\mathbf s + \mathbf s(\mathbf x + \mathbf c_i)\bigr),
+$$
+
+where $\phi_f$ is the WENO-5 value at the face minus $½\,\mathbf u\cdot\mathbf s$, which makes the step
+second order in time. $\sum\phi$ stays to round-off
+([details](multiphase-guide.md#27-the-same-equation-by-finite-volumes)).
 
 **Parameters in practice.** $W = 4$–5, $M \approx 0.01$–$0.05$ (or set from a
 Péclet number $UL/M$), $\nu \ge 0.005$ in both fluids, velocities well below
@@ -1740,7 +1775,7 @@ from the hydrostatic pressure of each column of cells, and the first
 peak of that velocity comes out right (0.251, reference 0.250 to 0.252)
 instead of 0.29.
 
-**On a refined grid** (2D) the finest level holds the interface and can follow it.
+**On a refined grid** the finest level holds the interface and can follow it.
 Every block of a coarser level holds one fluid: it has no $h_i$, and $\rho$ and
 $\nu$ are constant there. $W$ and $M$ count in cells and time steps of the finest
 level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
@@ -1751,6 +1786,7 @@ level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 |---|---|---|
 | Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: +1.1 … 0.0 %; ratios 10, 100 and 1000: +1.4 … +0.2 %, about $0.1\,(W/R)^2$ ([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)) |
 | same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.8–2.1·10⁻⁶ (ratio 1), 5–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Drop at rest on a wall, as large as half a disc of $R$ = 24, $W = 4$ (`test_contact_angle.py`) | the angle that was given | within 1° from 45° to 150° at ratio 1 and from 60° to 150° at 1000; 30° gives 28.6° at both |
 | Drop that oscillates, $R$ = 32 / 48 / 64, $W = 4$, ratio 1, $\nu = 0.01$; ratios 10 and 100, $R = 32$, $\nu = 0.02$ (`oscillation.py`) | exact linear theory of two viscous fluids ([multiphase guide §6.3](multiphase-guide.md#63-an-oscillating-drop-the-capillary-frequency)) | period +3.5 / +1.7 / +1.1 %; +1.4 % and +0.4 % |
 | Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
 | Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | sharp: 51 % / 29 %; diffuse: 2.1 % / 1.1 % (0.5 % at $W = 8$, $h = 64$); the heavy layer runs at 0.998 of the diffuse solution (0.73–0.76 in versions up to 0.3.2, which lost shear stress in the interface) |
@@ -1763,6 +1799,7 @@ level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 | Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, to $t^* = 5$ | stability | BGK and MRT run to the end at ratio 19 and 99, on after the spike has reached the bottom at $t^*$ = 2.95 / 2.45; at 999 MRT runs to $t^* = 4.95$ and BGK blows up at 2.3, when the spike comes to the bottom at 0.07 cells per step |
 
 **Code:** `include/lattiflow/detail/cell/phase_field.hpp` (one cell),
+`cell/phase_volumes.hpp` (the step of $\phi$ by finite volumes),
 `phase_step.hpp` (kernels of the regular solver).
 
 ## 19. Post-processing
@@ -1864,6 +1901,9 @@ quantities.
   *Phil. Trans. R. Soc. Lond. A* 360, 437. (Title, year, DOI
   10.1098/rsta.2001.0955 checked; the relaxation rates quoted in §4.1 are
   from memory, unverified.)
+- Fakhari A., Bolster D. (2017) Diffuse interface modeling of three-phase contact line
+  dynamics on curved boundaries: A lattice Boltzmann model for large density and
+  viscosity ratios. *J. Comput. Phys.* 334, 620–638. doi:10.1016/j.jcp.2017.01.025
 - Fakhari A., Mitchell T., Leonardi C., Bolster D. (2017) Improved locality of
   the phase-field lattice-Boltzmann model for immiscible fluids at high
   density ratios. *Phys. Rev. E* 96, 053301.
@@ -1913,6 +1953,8 @@ quantities.
   pre-collision distribution functions. *Math. Comput. Simul.* 72, 165–168.
   doi:10.1016/j.matcom.2006.05.017 (title, authors, year, DOI checked;
   volume and pages unverified).
+- Liang H., Liu H., Chai Z., Shi B. (2019) Lattice Boltzmann method for contact-line motion of
+  binary fluids with high density ratio. *Phys. Rev. E* 99, 063306. doi:10.1103/PhysRevE.99.063306
 - Liang H., Xu J., Chen J., Wang H., Chai Z., Shi B. (2018) Phase-field-based
   lattice Boltzmann modeling of large-density-ratio two-phase flows.
   *Phys. Rev. E* 97, 033309.

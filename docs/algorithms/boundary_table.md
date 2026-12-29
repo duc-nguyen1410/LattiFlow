@@ -39,6 +39,7 @@ One table entry:
 | `local_rho` | moving wall | use the density of the fluid cell instead of `rho` |
 | `relax` | outflow | pull of the ghost values towards `rho`, per step |
 | `slip` | slip | Navier slip length in level-0 cells; < 0 for free slip |
+| `wet` | wall, two fluids | cosine of the [contact angle](../multiphase-guide.md#26-walls-the-contact-angle); 0 for 90°, the default |
 | `profile`, `amp` | inlet | the inlet reads a per-cell velocity profile, scaled by `amp` |
 | `scalar_type[s]` | scalars | `kScZeroFlux`, `kScValue`, `kScOutflow`, `kScFlux`, `kScRobin` |
 | `scalar_value[s]` | scalars | `kScValue`: $C_w$; `kScFlux`: flux $q$; `kScRobin`: $C_\infty$ |

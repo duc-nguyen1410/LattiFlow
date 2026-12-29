@@ -29,7 +29,8 @@ package and runs the teaching notebooks. The job with the MPI tests (1, 2 and 4 
 A run takes about an hour. It has no GPU job, because the runners have no GPU: the
 Python tests that need a GPU are skipped there, and pytest lists them. The seven long suites
 (`boundaries`, `refined`, `refined_3d`, `refined_ibm`, `refined_curved`, `geometry`, `ibm`, CTest label `long`), all GPU cases and
-the examples run only on a developer's machine: run the full `ctest` there before a release.
+the examples at full length run only on a developer's machine: run the full `ctest` there before a release.
+The Python tests run most of the examples with short settings.
 
 ## Where things are
 

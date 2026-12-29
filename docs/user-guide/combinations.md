@@ -11,7 +11,8 @@ the two work together.
 - **✕** They do not work together.
 - **○** They do not work together on one kind of grid, or in 2D only.
 
-What holds for scalars holds for everything that needs a scalar, such as a reaction.
+What holds for scalars holds for everything that needs a scalar, such as a reaction. One rule is
+not in the table: all scalars of one reaction are lattice scalars, or all are finite-volume scalars.
 
 Point at a mark to read the reason. The full text is [below](#reasons-and-ways-out).
 

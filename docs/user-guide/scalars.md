@@ -38,6 +38,37 @@ In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
 VTK output includes the scalars automatically (`scalar`, or `scalar0`,
 `scalar1`, … when there are several).
 
+## Finite volumes for a sharp scalar
+
+By default a scalar has populations of its own, like the flow. Keep this default as long as the grid resolves the
+scalar: it costs less and works with more features. Finite volumes, fluxes between neighbouring cells, are for a scalar
+that the flow carries much faster than it diffuses, such as salt or dye:
+
+```python
+sim.add_scalar(1e-4, scheme="weno5", bounds=(0, 1))
+```
+
+Take them when the cell Péclet number, speed × cell size / diffusivity, is above about 20. `"weno5"` is the more
+accurate scheme, and `"fv"` never leaves the bounds of the start and the walls
+([measurements](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). What works with each kind of scalar:
+
+| Feature | `scheme="lattice"`, the default | `scheme="fv"`, `"weno5"` |
+|---|---|---|
+| Given values and fluxes at walls, sources, reactions, sponge layers, buoyancy, eddy diffusivity | yes | yes |
+| Shapes at rest, averages, refined and adaptive grids | yes | yes |
+| A source written with [`lf.formula`](own-terms.md#force-and-source-with-or-without-lf-formula) | yes | no; the same function without `lf.formula` works |
+| Diffusivity in lattice units | no fixed limit | at most 1/8 in 2D and 1/12 in 3D, halved with each level of refinement |
+| [Checkpoint](checkpoint.md) | yes | on a refined grid only |
+| [`lattiflow.ecs`](../ecs-guide.md) | yes | on a uniform grid only |
+| Bodies that move, `method="ibm"` | yes | no |
+| [Porous](porous-media.md) zones and shapes | yes | no |
+| Viscosity per cell, `set_viscosity` | yes | no |
+| Optimization with the [adjoint](../adjoint-guide.md) | yes | no |
+
+A call that does not work with such a scalar stops with an error that says so. All pairs of features:
+[what works together](combinations.md). The [interface of two fluids](two-phase.md#finite-volumes-for-the-interface)
+can move by finite volumes too.
+
 ## Source terms and sponge layers
 
 ```python
@@ -69,7 +100,8 @@ sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))      # growth up to 1
 ```
 
 How to write and check it: [write your own terms](own-terms.md). Common laws are
-[ready to use](ready-formulas.md).
+[ready to use](ready-formulas.md). Lattice and finite-volume scalars can react, but all scalars
+of one reaction are of one kind.
 
 ## Give a large constant part as the reference
 
@@ -114,6 +146,10 @@ force **F** = −**g** Σₛ βₛ (Cₛ − Cₛ,ref), i.e. a density
 Ra = g β ΔC H³ / (ν D). Keep the free-fall velocity √(g β ΔC H) at or below
 about 0.1. In C++: `set_gravity(gx, gy, gz)` and
 `set_buoyancy(s, expansion, reference)`.
+
+A density that is no straight line, such as that of water near 4 °C, enters as a formula in the force:
+`ocean.buoyancy` for seawater and fresh water ([ready formulas](ready-formulas.md#the-sea-surface-ocean)), or
+[a function of your own](own-terms.md).
 
 ![Rayleigh–Bénard convection and salt fingers](../convection.png)
 

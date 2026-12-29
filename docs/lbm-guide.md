@@ -234,15 +234,18 @@ lattice moments of the weights) must equal those of the Gaussian up to
 order five:
 
 $$
-\begin{aligned}
-\sum_i w_i &= 1, &
-\sum_i w_i c_{i\alpha} &= 0, \\
-\sum_i w_i c_{i\alpha} c_{i\beta} &= c_s^2\,\delta_{\alpha\beta}, &
-\sum_i w_i c_{i\alpha} c_{i\beta} c_{i\gamma} &= 0, \\
+\sum_i w_i = 1, \qquad
+\sum_i w_i c_{i\alpha} c_{i\beta} = c_s^2\,\delta_{\alpha\beta},
+$$
+
+$$
 \sum_i w_i c_{i\alpha} c_{i\beta} c_{i\gamma} c_{i\delta}
-&= c_s^4\,(\delta_{\alpha\beta}\delta_{\gamma\delta} + \delta_{\alpha\gamma}\delta_{\beta\delta} + \delta_{\alpha\delta}\delta_{\beta\gamma}), &
-\sum_i w_i c_{i\alpha} c_{i\beta} c_{i\gamma} c_{i\delta} c_{i\epsilon} &= 0 .
-\end{aligned}
+= c_s^4\,(\delta_{\alpha\beta}\delta_{\gamma\delta} + \delta_{\alpha\gamma}\delta_{\beta\delta} + \delta_{\alpha\delta}\delta_{\beta\gamma}),
+$$
+
+$$
+\sum_i w_i c_{i\alpha} = \sum_i w_i c_{i\alpha} c_{i\beta} c_{i\gamma} =
+\sum_i w_i c_{i\alpha} c_{i\beta} c_{i\gamma} c_{i\delta} c_{i\epsilon} = 0 .
 \tag{2.1}
 $$
 

@@ -109,12 +109,14 @@ counted from 0; time is `time_step * dt`.
 
 The runner advances the solver with `sim.run(n)`, with `n` the number of
 steps to the next thing that is due. The pieces give the same bits as one
-`sim.run(steps)`. With nothing attached, `progress=None` and `check=None` the
+`sim.run(steps)`, except with [finite-volume scalars](../algorithms/weno_scalar.md#a-fixed-window-and-the-state-between-two-runs),
+where a piece also ends a window of the scalar. With nothing attached, `progress=None` and `check=None` the
 run is one call of `sim.run`; with the defaults it is a piece per 1000 steps
 (the check) and per two seconds (the progress line). With a wall-clock
 schedule the runner estimates from the speed of the last piece how many steps
 fit into the time that is left; the first pieces of a run are short (1, 8,
-64, ... steps) until the speed is known.
+64, ... steps) until the speed is known. With finite-volume scalars it takes pieces of a fixed
+number of steps instead, so that a script gives the same numbers every time it runs.
 
 The loop itself costs under a microsecond per piece. On an 800 × 200 grid a
 callback every 100 steps changed the run time by less than the scatter
@@ -195,8 +197,9 @@ of the check, not of the cause. `check=None` switches the check off.
 
 `run.add_output(writer, schedule)` writes a snapshot when the schedule is due.
 
-- A [`VtkSeries`](paraview-output.md) writes `.vti` files (lattice units,
-  the whole grid) and the `.pvd` file that ParaView opens.
+- `sim.vtk_series(prefix)` of a `Simulation` writes `.vti` files for [ParaView](paraview-output.md) (the
+  whole grid, in m, s and SI units) and the `.pvd` file to open. For a `Solver` it is `lf.VtkSeries(prefix)`,
+  in lattice units.
 - A `runner.NpzSeries(prefix, fields, index=None)` writes NumPy files
   `prefix_<step>.npz`, one per snapshot, with the arrays in the units of
   `run.sim` (SI for a `Simulation`), plus `step` and `time`.

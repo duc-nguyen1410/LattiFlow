@@ -87,15 +87,32 @@ All notable changes to LattiFlow are listed here. The format follows
   scripts as printed (`docs/pictures/own_terms_runs.py`).
 - User guide: page "Ready formulas for your field": what each of the twelve add-ons gives and for which call, the lines
   that matter, the picture of its example, and where the constants come from.
+- User guide: "Post-processing in brief" starts from the question (how often does the wake swing, how much water passes, where is a vortex) with a
+  complete script in SI units, its picture and tables of the calls; "ParaView output" starts from `Simulation` too.
+- User guide: the contact angle of two fluids at a wall, and which of the two schemes moves the interface, with a picture and
+  a table; the multiphase guide derives both. Page of `drop_on_a_wall.py`; the page of the rising bubble shows both schemes
+  side by side.
+- Ready formulas for the sea: the real density of seawater and fresh water as buoyancy, and the numbers of double diffusion. Page
+  of `cold_water.py`, water under ice, against published numbers.
+- Algorithm pages, GPU guide and Performance: the kernel for the surfaces of porous zones, the rows of a block on a GPU, the short
+  form of sharp scalars with `bounds` and eddy diffusivity.
+- User guide: a table of what works with a scalar of finite volumes. Porous media: how accurate a porous shape that moves is.
+- User guide: a bubble in 3D on an adaptive grid, and the memory that its start needs. Multiphase guide: where the
+  largest mobility of the finite volumes comes from. Methods: the force on a vessel with openings.
+- LBM guide: formula (2.1) is there again. Browsers showed an error message in its place.
+- Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
+  scalar in its window of flow steps.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
   in place of lists typed by hand.
-- User guide: page "Domains": which domains work, a bend as a complete script, a pipe or a vessel from an STL file or a scan,
-  and curved walls against two exact solutions.
+- User guide: page "Domains": which domains work, a bend and a channel in any direction as complete scripts, pipes and
+  vessels from an STL file or a scan, and curved and slanted walls against three exact solutions.
 - Examples page: twelve new cards, each with a page of its own (problem, reference, result, how to run).
 - Examples page: ordered by field (health, water, air and Earth, buildings and machines, materials, flow basics, methods), with
   a tile for each field at the top and short cards. The table by feature and the notes about the scripts stand at the end.
 - Pages of `room_air.py`, `river_outfall.py`, `heart_waves.py`, `wind_farm.py`, `capillary_pulse.py`, `planet_core.py` and
   `stokes_ekman.py`.
+- Page of `branching_vessel.py`: blood in an artery that branches twice, with a picture of the three steps of the set-up
+  (surface, openings, blocks).
 - Page of `rising_bubble.py`: two films of a grid whose blocks follow the bubble, with cells 16 times as large far away as at the
   interface (`--adaptive --max-level 4`).
 - Methods: page "Functions of the user in every cell" with a picture, and the time scheme of a reaction on the page about scalars.

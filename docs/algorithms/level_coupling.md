@@ -177,8 +177,8 @@ $$\mathbf j^*_L \mathrel{-}= \tfrac12(1 - 2^{-L})\,\mathbf D,\qquad
 \mathbf j_{record} \mathrel{-}= \tfrac12(1 + 2^{-L})\,\mathbf D ,$$
 
 with the second moments of the new momentum and the scalar fluxes
-$\mathbf J \mathrel{-}= C\mathbf D/2\rho$. The next level-0 step then gains the
-same on every level.
+$\mathbf J \mathrel{-}= (C - C_\text{ref})\,\mathbf D/2\rho$, with $C_\text{ref}$ the
+`reference` of the scalar. The next level-0 step then gains the same on every level.
 
 ## A given force per cell
 

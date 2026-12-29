@@ -97,7 +97,7 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    export OMP_PROC_BIND=spread OMP_PLACES=threads
    ./build/release/lattiflow_run --lattice D2Q9 --device gpu --size 2048 --steps 2000
    ./build/release/lattiflow_run --dim 3 --device gpu --size 256   # D3Q19
-   ./build/release/lattiflow_run --dim 3 --device gpu --walls      # with walls
+   ./build/release/lattiflow_run --dim 3 --device gpu --size 256 --walls      # with walls
    ./build/release/lattiflow_cavity --re 100 --n 128 --device gpu                     # vs Ghia
    ```
    `--dim 3` picks D3Q19; use `--lattice D3Q27` for the 27-velocity set.

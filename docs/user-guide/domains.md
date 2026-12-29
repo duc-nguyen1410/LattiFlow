@@ -1,21 +1,23 @@
-# Domains: boxes, bends and pipes
+# Domains: boxes, bends, pipes and vessels
 
 The grid is always a box of square cells, in 2D or 3D. A domain of another form lies inside
 this box: everything outside the channel is solid.
 
 ```{image} ../pictures/domains_curved.png
-:alt: Three flows inside curved walls, coloured by the speed, with the solid in grey. A ring between two cylinders, the inner one turns; a channel that bends by 90 degrees with the flow in at the bottom and out at the left; the cross section of a round pipe
+:alt: Four flows coloured by the speed, with the solid in grey. A ring between two cylinders, the inner one turns; a channel that bends by 90 degrees with the flow in at the bottom and out at the left; a slanted channel with a flat cut at each end; the cross section of a round pipe
 :width: 100%
 :target: ../_images/domains_curved.png
 ```
 
-*Three domains with curved walls; grey is solid, darker blue is faster. The script of the bend is below.
-Click the picture to enlarge it.*
+*Four domains inside a box; grey is solid, darker blue is faster. The scripts of the two in the middle are
+below. Click the picture to enlarge it.*
 
 | Domain | How to build it |
 |---|---|
 | channel, cavity, box | the sides of the box: `periodic=` and `set_boundary` ([Equations and their terms](equations.md)) |
-| bend, ring, pipe, vessel | the solid around the channel as a shape: `add_geometry` |
+| bend, pipe, vessel, a channel in any direction | its outline (2D) or its surface (3D): `add_geometry(shape, fluid="inside")` |
+| an inlet or outlet that is not at a side of the box | a flat cut across the channel: `add_opening` |
+| ring, or a flow around bodies | the solid parts as shapes: `add_geometry(shape)` |
 | channels from a picture or a scan of a sample | an array that marks the solid cells: `set_geometry`; these walls have steps |
 | a wall that moves | `add_geometry` with `velocity`, `angular_velocity` or `spring` ([Bodies](bodies.md)) |
 
@@ -24,8 +26,8 @@ LattiFlow has no grid that follows a curved wall, and no cylinder or sphere coor
 
 ## A channel that bends
 
-The channel lies between the radii 1 m and 2 m. Two shapes make the solid around it. A shape may
-reach out of the box.
+The channel lies between the radii 1 m and 2 m. Its outline is one closed line. The two ends of the outline
+reach out of the box, so the channel ends at two sides of the box: the inlet and the outlet.
 
 ```python
 import numpy as np
@@ -44,9 +46,9 @@ sim.set_boundary("x+", "wall")
 sim.set_boundary("y+", "wall")
 
 t = np.linspace(-0.1, np.pi / 2 + 0.1, 200)
-arc = np.c_[2 * np.cos(t), 2 * np.sin(t)]
-sim.add_geometry(np.r_[arc, [(-0.5, 3), (3, 3), (3, -0.5)]])  # outside radius 2
-sim.add_geometry(lf.circle((0, 0), 1.0))                      # inside radius 1
+arc = np.c_[np.cos(t), np.sin(t)]
+channel = np.r_[2 * arc, arc[::-1]]     # one closed line
+sim.add_geometry(channel, fluid="inside")
 sim.run(time=25)
 
 u, v = sim.velocity()
@@ -54,33 +56,61 @@ flow_in, flow_out = v[:, 2].sum() / 48, -u[2, :].sum() / 48
 print("flow in %.3f, flow out %.3f m2/s" % (flow_in, flow_out))
 ```
 
-It prints `flow in 0.997, flow out 1.000 m2/s`. Inlets and outlets are sides of the box, so let the channel end at a side.
+It prints `flow in 0.997, flow out 1.000 m2/s`.
 
-## Pipes and vessels in 3D
+## A channel in any direction
 
-`add_geometry` takes an STL file. The file must hold the **wall**, a closed solid, and not the
-space inside it.
-
-A scan of a vessel often gives only the surface of the space inside. Put a box around it and
-join the two surfaces: what lies between them is then solid.
+This channel ends inside the box. An opening is a flat cut across it. Give the middle of the cut, the normal
+that points **into** the channel, and half the width of the cut; then a velocity or a pressure.
 
 ```python
 import numpy as np
 import lattiflow as lf
 
-def wall_around(inside, margin):
-    """The solid between a box and the closed surface `inside`."""
-    v, t = inside.vertices, inside.triangles
-    lo, hi = v.min(0) - margin, v.max(0) + margin
-    corners = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
-               for z in (lo[2], hi[2])]
-    sides = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1),
-             (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
-    return lf.Mesh(np.r_[v, corners], np.r_[t, np.array(sides) + len(v)])
+angle = np.radians(30)
+along = np.array([np.cos(angle), np.sin(angle)])
+across = np.array([-along[1], along[0]])     # at right angles
+channel = [s * along + w * across for s, w in
+           [(-2, -0.5), (2, -0.5), (2, 0.5), (-2, 0.5)]]
+
+sim = lf.Simulation(x=(-2, 2), y=(-2, 2), ref_length=1.0, cells=32,
+                    ref_velocity=1.5, viscosity=1 / 40, density=1.0,
+                    periodic=(False, False), collision="trt")
+sim.add_geometry(channel, fluid="inside")
+inlet = sim.add_opening(-1.5 * along, along, 0.5,
+                        velocity=1.0, profile="parabolic")
+outlet = sim.add_opening(1.5 * along, -along, 0.5, pressure=0.0)
+sim.run(time=25)
+
+flow_in, flow_out = sim.flow_rate(inlet), -sim.flow_rate(outlet)
+print("flow in %.3f, flow out %.3f m2/s" % (flow_in, flow_out))
 ```
 
-With `vessel = lf.load_stl("vessel.stl")` the call is `sim.add_geometry(wall_around(vessel, 1.0))`.
-Take a margin that reaches out of the box of the simulation.
+It prints `flow in 0.999, flow out 0.998 m2/s`. `velocity=` is the mean speed through the cut. The channel
+goes on behind the cuts; the fluid there stays at rest.
+
+`add_geometry` returns the number of the wall, and `sim.force(wall)` is the force of the fluid on it. The pressure in
+this force is that of `sim.pressure()`, 0 at rest, so a vessel at rest feels no force.
+
+## Pipes and vessels in 3D
+
+In 3D the shape is a closed surface of triangles: an STL file, for example from a scan, or a `lattiflow.Mesh`.
+The calls are the same.
+
+```{image} ../pictures/vessel_steps.png
+:alt: Three steps. 1, a closed surface: the fluid is inside, the rest is solid. 2, flat cuts at the ends with their normals, a velocity at the inlet and a pressure at the other four ends. 3, only the blocks of cells at the vessel are stored
+:width: 100%
+:target: ../_images/vessel_steps.png
+```
+
+*The vessel of the example [blood in a branching artery](../examples/branching_vessel.md), which draws its own
+surface and runs as it is. Click the picture to enlarge it.*
+
+- The surface of a scan is often open at its ends. Flat ends are closed for you; any other hole is an error.
+- With `refine=[]` only the blocks of cells at the vessel are stored, so a large box around a thin vessel
+  costs little ([grid refinement](grid-refinement.md)).
+- The wall is rigid and at rest.
+- If the file holds the wall itself, a solid with a hole, leave out `fluid="inside"`.
 
 ## How exact it is
 
@@ -88,12 +118,12 @@ Take a margin that reaches out of the box of the simulation.
 |---|---|---|
 | between two cylinders, the inner one turns, Re 100 | 16 across the gap | 0.45 % of the speed of the wall |
 | | 32 across the gap | 0.40 % |
-| round pipe in 3D, Re 100, wall made with `wall_around` | 16 across the pipe | 0.29 % of the largest speed |
-| | 32 across the pipe | 0.15 % |
+| channel at 30 degrees between two openings, Re 40 | 16 across the channel | 2.25 % of the largest speed |
+| | 32 across the channel | 1.25 % |
+| round pipe in 3D, periodic along its axis, Re 100 | 16 across the pipe | 0.31 % of the largest speed |
+| | 32 across the pipe | 0.13 % |
 
 The first two cells next to the turning cylinder are left out: a wall that moves acts on the cells
-around it. Script: [domains_runs.py](../pictures/domains_runs.py).
-
-One limit: where a curved wall crosses a **periodic** side of the box, the first layer of cells at this
-side does not get the exact place of the wall. In the pipe the error there is 1 to 2 % of the largest
-speed, with 16 to 32 cells across. The table holds the middle of the pipe.
+around it. In the slanted channel the last half width before each opening is left out: a slanted cut consists
+of whole cells, and its place is right to about half a cell. Script:
+[domains_runs.py](../pictures/domains_runs.py).

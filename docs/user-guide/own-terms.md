@@ -175,10 +175,11 @@ follows late. The dots of the run lie on the exact lines (largest difference 0.0
 A force can also read the velocity, for example the turning of the wind on a rotating
 Earth, `lambda y, u, v: (f(y) * v, -f(y) * u)`.
 
-A **drag** as a formula has a limit. In one time step it must take away less than the part
-$2\,(\tau - \tfrac12)$ of the velocity, with $\tau$ = `sim.tau()`: 2 % at $\tau = 0.51$, 20 % at
-$\tau = 0.6$, and never more than 33 %. Above it small errors grow until the run fails. With
-`collision="trt"` 24 % are stable at every $\tau$ from 0.501 to 1.5.
+A **drag** as a formula has a limit: in one time step it can take away 33 % of the velocity.
+Above it small errors grow until the run fails. BGK holds less, the part
+$2\,(\tau - \tfrac12)$ with $\tau$ = `sim.tau()`: 2 % at $\tau = 0.51$, 20 % at $\tau = 0.6$. With
+`collision="trt"` it is 33 % at every $\tau$ from 0.505 to 1. The run warns once when a drag is
+too strong ([where the limit comes from](../source-sponge-guide.md#the-limit-of-a-drag-that-is-a-formula)).
 
 For a drag $-k\,\mathbf{u}$ with a constant $k$ use `sim.set_drag(k)`, which has no such
 limit, and [a porous zone](porous-media.md) for plants or a filter.
@@ -193,6 +194,9 @@ as in earlier versions. Then Python computes the values, not the solver.
 | the position only | a plain function | evaluated once; it may use any Python code, e.g. an interpolation in measured data |
 | the time | `lf.formula(f)` | a plain function is evaluated by Python in every step, which is slow; `every=` makes it rarer |
 | the velocity or a scalar | `lf.formula(f)` | a plain function cannot read them |
+
+The source of a [finite-volume scalar](scalars.md#finite-volumes-for-a-sharp-scalar), `scheme="weno5"` or `"fv"`, takes
+a plain function only; `lf.formula` is an error there. A force as a formula works beside every scalar.
 
 `set_reaction` and `set_viscosity` always use a formula and need no `lf.formula`.
 
@@ -274,9 +278,10 @@ A reaction adds 31 % on the GPU, and 9 % as a ready law of `lf.reactions` (`deca
 
 - **Call `print(lf.check(sim))` first.** It names the values that are out of range
   ([preflight checks](preflight.md)).
-- **The term is too fast for the time step.** The largest rate times `sim.units.dt` must
-  stay well below 1. More `cells` or a smaller `lattice_velocity` (default 0.05) make the
-  step smaller.
+- **The term is too fast for the time step.** Keep the largest rate times `sim.units.dt`
+  below 0.2; the error of a reaction is then below 1 %. Above 1 the run warns once, and a
+  decay above 2 blows up. More `cells` or a smaller `lattice_velocity` (default 0.05) make
+  the step smaller.
 - **A root or a logarithm of a negative number.** A scalar can fall a little below zero
   beside a sharp edge, and `np.sqrt(c)` is then not a number. Write
   `np.sqrt(np.maximum(c, 0.0))`.
@@ -287,6 +292,9 @@ A reaction adds 31 % on the GPU, and 9 % as a ready law of `lf.reactions` (`deca
 ## Limits
 
 - Formulas work on regular and [refined grids](grid-refinement.md), fixed and adaptive.
-- A few features do not work with a formula, such as finite-volume scalars. The call
-  then raises an error and names a way out: [what works together](combinations.md).
+- All scalars of one reaction are of one kind: lattice (the default) or finite-volume
+  (`scheme="weno5"` or `"fv"`). In a run with both kinds only the finite-volume ones can react.
+- A few features do not work with a formula, for example `set_viscosity` in a run with
+  finite-volume scalars. The call then raises an error and names a way out:
+  [what works together](combinations.md).
 - A checkpoint does not hold your terms. Set them again before `load_checkpoint`.
