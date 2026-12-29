@@ -130,6 +130,47 @@ def test_velocity_zero_is_close_to_the_zone_at_rest(eps, K, collision):
     np.testing.assert_allclose(moving, zero, rtol=0.004)  # 0.05 to 0.22 % measured
 
 
+@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt", "hrr"])
+def test_faster_flow_through_a_moving_shape(collision):
+    # as above at the speed 0.08: the edge of the moving shape loses less pressure than the sharp one of the
+    # zone at rest, on every grid (known issue 64). 0.3 to 4.8 % measured
+    U, out = 0.08, []
+    for motion in ({}, {"velocity": (0.0, 0.0)}, {"velocity": (-U, 0.0)}):
+        s = box(u=(0.0, 0.0) if motion.get("velocity", (0.0,))[0] else (U, 0.0), collision=collision)
+        z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=0.4, permeability=20.0, forchheimer=0, **motion)
+        s.run(400)
+        force = []
+        for _ in range(60):  # the mean over the sound waves of the start
+            force.append(s.boundary_force(z, centre=(40.3, 32.4))[0][0])
+            s.run(10)
+        out.append(np.mean(force))
+    rest, zero, moving = out
+    np.testing.assert_allclose([zero, moving], rest, rtol=0.1)
+
+
+@pytest.mark.parametrize("motion, low, high", [({}, 0.98, 1.02), ({"velocity": (0.0, 0.0)}, 0.75, 1.0)])
+def test_pressure_at_the_faces_of_a_slab(motion, low, high):
+    # flow through a slab: the pressure falls by rho u^2 (1 / eps^2 - 1) / 2 where the fluid enters the pores and
+    # rises by as much where it leaves them. 1.00 of it for the zone at rest, 0.8 for the shape (known issue 64)
+    n, a, b, eps, K, u = 96, 24, 60, 0.25, 50.0, 0.01
+    s = box((n, 4), u=(u, 0.0), collision="trt")
+    s.add_geometry([(a, -9), (b, -9), (b, 13), (a, 13)], porosity=eps, permeability=K, forchheimer=0, **motion)
+    s.body_force = (0.1 / K * u * (b - a) / n, 0.0)  # balances the drag
+    s.run(12000)
+    p = (s.density()[:, 2] - 1) / 3
+    if not motion:
+        p[a:b] /= eps  # the density of a zone at rest holds porosity x pressure
+    x = np.arange(n) + 0.5
+
+    def value(first, last, at):  # the straight line through the cells first ... last - 1, at a face
+        return np.polyval(np.polyfit(x[first:last], p[first:last], 1), at)
+
+    fall = value(a - 16, a - 6, a) - value(a + 6, a + 16, a)
+    rise = value(b + 6, b + 16, b) - value(b - 16, b - 6, b)
+    exact = s.velocity()[0][:a].mean() ** 2 * (1 / eps**2 - 1) / 2
+    assert low < fall / exact < high and low < rise / exact < high, (fall / exact, rise / exact)
+
+
 def test_turning_shape():
     # a square that turns in fluid at rest: a torque against the turning, no net force
     s = box((64, 64))
