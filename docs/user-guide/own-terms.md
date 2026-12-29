@@ -195,6 +195,9 @@ as in earlier versions. Then Python computes the values, not the solver.
 | the time | `lf.formula(f)` | a plain function is evaluated by Python in every step, which is slow; `every=` makes it rarer |
 | the velocity or a scalar | `lf.formula(f)` | a plain function cannot read them |
 
+The source of a [finite-volume scalar](scalars.md#finite-volumes-for-a-sharp-scalar), `scheme="weno5"` or `"fv"`, takes
+a plain function only; `lf.formula` is an error there. A force as a formula works beside every scalar.
+
 `set_reaction` and `set_viscosity` always use a formula and need no `lf.formula`.
 
 ## What a formula can use

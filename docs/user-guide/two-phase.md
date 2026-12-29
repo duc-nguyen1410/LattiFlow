@@ -94,7 +94,7 @@ It prints `2.75 R wide and 0.81 R high`. A part of a circle with the same area a
   `add_geometry(..., method="staircase")` for a solid body.
 - **During a run.** `sim.update_boundary(plate, contact_angle=120)` changes it. `plate` is the number that
   `set_boundary` returned.
-- **Which grids.** Regular grids in 2D and 3D, and refined grids in 2D.
+- **Which grids.** Regular and refined grids, in 2D and in 3D.
 - **One angle, also in motion.** On many real surfaces the edge of a drop stands steeper while it moves forward than
   while it draws back. Here both have the same angle.
 
@@ -103,8 +103,8 @@ the wall is in the [multiphase guide](../multiphase-guide.md#26-walls-the-contac
 
 ## Small cells only around the interface
 
-The interface needs small cells, the fluid away from it mostly does not. In 2D adaptive
-refinement lets the grid follow the interface: give `refine=[]` to `Simulation` and call
+The interface needs small cells, the fluid away from it mostly does not. With adaptive
+refinement the grid follows the interface, in 2D and in 3D: give `refine=[]` to `Simulation` and call
 `sim.set_adaptive_refinement()`. For the drop above:
 
 ```python
@@ -133,7 +133,7 @@ sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5), surface_tension
 | | `scheme="lattice"`, the default | `scheme="weno5"` |
 |---|---|---|
 | What moves the interface | populations of its own, like those of the flow | finite volumes: fluxes between neighbouring cells |
-| Numbers stored per cell | 40 in 2D, 81 in 3D | 25 in 2D, 47 in 3D |
+| Numbers stored per cell | 41 in 2D, 81 in 3D | 26 in 2D, 47 in 3D |
 | Speed on a GPU, single precision | 1 | 1.3 |
 | Speed on a GPU, double precision | 1 | 0.6 in 2D, 0.7 in 3D |
 | Speed on a CPU | 1 | about 0.5 |
@@ -146,8 +146,8 @@ Both solve the same equation. In the [rising bubble](../examples/rising_bubble.m
 numbers of the benchmark differ by at most 0.0007 between them. So take `"weno5"` when the memory is short, or for a
 run in single precision on a GPU. On an adaptive grid it runs at 0.7 times the speed in both precisions.
 
-It works with everything else on this page. The mobility must stay below 0.5 cells² per time step in 2D and 0.375 in
-3D (the default is 0.02), and the grid needs at least 3 cells along each axis.
+It works with everything else on this page. The mobility must stay below 0.375 cells² per time step, with
+`lattice="D3Q27"` below 0.346 (the default is 0.02), and the grid needs at least 3 cells along each axis.
 
 ## In lattice units
 

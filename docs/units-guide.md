@@ -175,7 +175,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
-| `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `force(id)`; in a vessel with openings its pressure is that of `pressure()`, 0 at rest | N (3D), N/m (2D) | `boundary_force` |
 | `torque(id, centre)` | N m (3D), N m per metre of depth (2D) | `boundary_force` |
 | `add_boundary(kind, ...)`, `update_boundary(id, ...)`, `add_porous(porosity, permeability, forchheimer)`, `update_porous(id, ...)` | as `set_boundary`; m² | the same names |
 | `set_geometry(ids)`, `geometry()` | the id of every cell of the domain | `geometry` |
@@ -191,10 +191,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `time_rms(name)`, `time_covariance(a, b)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
 | `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
 | `steps`, `num_cells`, `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape` | numbers of the run | |
-| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids (2D) their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
+| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these work on a refined grid (`refine=`) too, the two fluids in 2D ([refined grids](#refined-grids)).
+All of these work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes

@@ -399,9 +399,19 @@ with all values on the right from step $t$ and $\mathbf e_f$ the outward normal 
   in front of it. The contact angle comes in through $\mathbf s$ and the forces.
 
 What one cell gives, its neighbour gets, so $\sum\phi$ stays to round-off. In single precision it changed by
-$2\times10^{-6}$ in 20 000 steps of a drop at rest, against $2\times10^{-4}$ with the populations. The step is
-stable for a mobility below 0.5 in 2D and 0.375 in 3D. Which scheme to take:
-[two-phase flow](user-guide/two-phase.md#finite-volumes-for-the-interface).
+$2\times10^{-6}$ in 20 000 steps of a drop at rest, against $2\times10^{-4}$ with the populations. Which scheme to
+take: [two-phase flow](user-guide/two-phase.md#finite-volumes-for-the-interface).
+
+**The largest mobility.** One step multiplies a pattern that changes its sign from cell to cell by
+
+$$
+1 - 6M \sum_i w_i\,\bigl(1 - \cos \mathbf k\cdot\mathbf c_i\bigr) , \tag{2.9}
+$$
+
+and it grows when this is below $-1$. The first pattern to grow changes along two axes, like the fields of a chessboard,
+$\mathbf k = (\pi, \pi)$. Its sum is $8/9$, so $M < 3/8 = 0.375$ in cells and time steps, in 2D and with D3Q19. With
+D3Q27 the pattern that changes along all three axes comes first, with $26/27$: $M < 9/26 = 0.346$. A larger mobility
+is an error.
 
 ---
 
@@ -1398,11 +1408,10 @@ the HRR collision (`phase_check_support()` in `solver_phase.hpp`). `probe()` and
 `dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
 viscosity and one density. No-slip walls work, at rest or moving, each with its
 contact angle (§2.6). A velocity boundary of `Solver` lets in volume but no phase, so
-it is no inlet for two fluids; `Simulation` refuses it. On a refined grid two
-fluids work in 2D, with small cells around the interface
+it is no inlet for two fluids; `Simulation` refuses it. Two fluids also work on a refined grid,
+with small cells around the interface
 ([guide](user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface));
-there the list is longer by time averages and checkpoints, and in `Simulation` by
-bodies with a staircase wall.
+there the list is longer by time averages and checkpoints.
 
 ---
 

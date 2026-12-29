@@ -56,6 +56,7 @@ accurate scheme, and `"fv"` never leaves the bounds of the start and the walls
 |---|---|---|
 | Given values and fluxes at walls, sources, reactions, sponge layers, buoyancy, eddy diffusivity | yes | yes |
 | Shapes at rest, averages, refined and adaptive grids | yes | yes |
+| A source written with [`lf.formula`](own-terms.md#force-and-source-with-or-without-lf-formula) | yes | no; the same function without `lf.formula` works |
 | Diffusivity in lattice units | no fixed limit | at most 1/8 in 2D and 1/12 in 3D, halved with each level of refinement |
 | [Checkpoint](checkpoint.md) | yes | on a refined grid only |
 | [`lattiflow.ecs`](../ecs-guide.md) | yes | on a uniform grid only |

@@ -188,7 +188,7 @@ its name, meaning, unit and default.
 | `force(id)` | works, for every body, every porous shape and the faces of the domain |
 | `set_stokes_drift(profile)`, `stokes_drift(level=)` | work, in 3D: every level takes the differences of the drift on its own cell size; `stokes_drift()` comes on the uniform grid of the finest level, or of `level=`, like `velocity()` ([how](../source-sponge-guide.md#87-on-a-refined-grid)) |
 | `set_adaptive_refinement(vorticity, max_level, every)` | only on a refined grid: [adaptive refinement](#adaptive-refinement) |
-| `add_phase_field`, `set_phase`, `phase()` | work in 2D: [two fluids](#two-fluids-small-cells-around-the-interface). Width and mobility count in cells and time steps of the **finest** level; `phi=` and `pressure=` as arrays have the shape of the finest level |
+| `add_phase_field`, `set_phase`, `phase()` | work: [two fluids](#two-fluids-small-cells-around-the-interface). Width and mobility count in cells and time steps of the **finest** level; `phi=` and `pressure=` as arrays have the shape of the finest level |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
@@ -437,6 +437,33 @@ t = 3: height 1.0735, rise velocity 0.1915, 64 blocks
 The uniform grid with 64 cells per diameter gives 1.0728 and 0.1912 in the last line, with
 twice the cell updates.
 
+The same bubble in 3D, with 32 cells per diameter at the interface:
+
+```python
+import numpy as np
+import lattiflow as lf
+
+sim = lf.Simulation(size=(1.0, 1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7,
+                    viscosity=0.01, lattice_velocity=0.02, periodic=(True, True, False),
+                    collision="trt", refine=[])
+sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
+sim.set_gravity((0, 0, -0.98))
+sim.set_adaptive_refinement(max_level=1)                # interface: 2 * 16 cells per diameter
+sim.set_phase(distance=lambda x, y, z:
+              np.sqrt((x - 0.5)**2 + (y - 0.5)**2 + (z - 0.5)**2) - 0.25)
+sim.run(time=0.5)
+bubble = sim.phase() < 0.5
+z = sim.coordinates()[2]
+print(f"height {(bubble * z).sum() / bubble.sum():.4f}, rise velocity "
+      f"{sim.velocity()[2][bubble].mean():.4f}")
+```
+
+It prints `height 0.5904, rise velocity 0.3103` after about 20 seconds on 16 CPU threads. The uniform
+grid with these small cells everywhere gives 0.5903 and 0.3098. In 3D a block has 16³ cells, so
+refinement pays for bubbles that are many cells wide: in a box of 4 diameters along each axis the
+blocks of the start need 61 % of the cell updates of the uniform grid with 32 cells per diameter, and
+17 % with 64.
+
 - **What is where.** The finest level, `max_level`, covers the interface and 12 cells
   on each side of it. Every block of a coarser level holds one fluid. A look at
   the flow every few steps (`every`) keeps it so.
@@ -455,6 +482,9 @@ twice the cell updates.
   corrected to round-off. In between the largest error in 222 random flows was 2.2 · 10⁻⁴ of it.
 - **Lattice velocity.** Take 0.02, as in the example. The error of the model in the amount of fluid,
   which this correction hides, grows with the square of the lattice velocity.
+- **Memory at the start.** `sim.set_phase` computes the start pressure on the uniform grid of the
+  finest level. This takes 220 bytes of main memory for each of its cells, 3.7 GB for 256³ cells, also
+  when the blocks of the run need less.
 
 In case 1 of the benchmark, with 64, 128 and 256 cells per diameter, the blocks need 50, 30 and 16 %
 of the cell updates of the uniform grid, and the height of the bubble at the end differs from
@@ -465,10 +495,10 @@ the time of the uniform grid, with 128 cells 1.2 to 1.3 times its time, and with
 times ([run times](../examples/rising_bubble.md#run-time)).
 
 Walls with their [contact angle](two-phase.md#the-contact-angle-at-a-wall), moving walls, periodic sides, gravity, a
-uniform body force, the collision models `"bgk"`, `"trt"` and `"mrt"`, and both
-[schemes for the interface](two-phase.md#finite-volumes-for-the-interface) work with it. Not yet: 3D, bodies, scalars, porous zones,
-LES, time averages, checkpoints, and what [two fluids](two-phase.md#results-parameters-and-limits)
-refuse on a uniform grid too. The error names the input. How it works:
+uniform body force, solid bodies at rest (`add_geometry(..., method="staircase")`), the collision models `"bgk"`,
+`"trt"` and `"mrt"`, and both [schemes for the interface](two-phase.md#finite-volumes-for-the-interface) work with it.
+Not yet: other bodies, scalars, porous zones, LES, time averages, checkpoints, and what
+[two fluids](two-phase.md#results-parameters-and-limits) refuse on a uniform grid too. The error names the input. How it works:
 [docs/algorithms/refined_phase.md](../algorithms/refined_phase.md).
 
 ## With Solver, in lattice units
@@ -559,7 +589,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | derived fields (`vorticity`, `derived`, ...), reductions, `nusselt`, time averages, spectra | same, on the uniform grid of the finest level or of `level=`. Not yet: `device=True`, `method="moments"`, averages of a derived field |
 | `monitor` | same |
 | `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
-| `add_phase_field`, `set_phase`, `phase` | same, in 2D ([two fluids](#two-fluids-small-cells-around-the-interface)): the width in cells of the finest level, the other values in units of level 0; `set_phase` takes `phi` and `pressure` as functions `f(x, y)` of the position in level-0 cells |
+| `add_phase_field`, `set_phase`, `phase` | same ([two fluids](#two-fluids-small-cells-around-the-interface)): the width in cells of the finest level, the other values in units of level 0; `set_phase` takes `phi` and `pressure` as functions of the position in level-0 cells, `f(x, y)` or `f(x, y, z)` |
 | adjoint and tangent calls, MPI | not yet |
 | – | `set_adaptive_refinement(vorticity, velocity, max_level, every)`, only on a refined grid: [adaptive refinement](#adaptive-refinement), with the reference velocity in lattice units and `every` in steps; `add_geometry(..., max_level=)` gives the blocks around one shape a level of their own. With two fluids `set_adaptive_refinement(max_level=..., every=...)`. `refine="adaptive"` is an input of `Simulation` only, which knows the reference velocity |
 
@@ -874,7 +904,7 @@ grid of the finest level, or of `level=...`):
 - BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
 - [adaptive refinement](#adaptive-refinement) (`set_adaptive_refinement`), with
   the inputs of this list but time averages;
-- [two fluids](#two-fluids-small-cells-around-the-interface) (`add_phase_field`), in 2D, on
+- [two fluids](#two-fluids-small-cells-around-the-interface) (`add_phase_field`), on
   fixed boxes or on blocks that follow the interface;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.

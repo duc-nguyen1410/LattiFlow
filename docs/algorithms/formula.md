@@ -46,7 +46,7 @@ left at the end is the result.
 
 | Term | When | Values it reads | File |
 |---|---|---|---|
-| source, `set_scalar_source` | before the step, into an array per cell | position and time of the new time level | `force_formula.hpp` |
+| source, `set_scalar_source`, of a lattice scalar | before the step, into an array per cell | position and time of the new time level | `force_formula.hpp` |
 | force, `set_body_force_field` | before the step, into an array per cell | position and time of the new time level; velocity and scalars extrapolated, see below | `force_formula.hpp` |
 | viscosity, `set_viscosity` | before the step, into the relaxation rate of each cell | scalars, position, shear rate of the step before | `viscosity.hpp` |
 | reaction, `set_reaction` | inside the collision of the scalar | the value of this step, [solved in the cell](scalar.md#reactions-reactions-real-detail-formula-formula-hpp) | `formula.hpp` |

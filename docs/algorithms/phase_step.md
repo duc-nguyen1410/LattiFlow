@@ -86,6 +86,6 @@ $\rho = \rho_L$, $p = 0$ and the wall velocity.
 refuses, before a run, what the two-phase step does not handle (scalars,
 porous zones, pressure boundaries, IBM or interpolated bodies, LES).
 
-With `scheme="weno5"` the arrays `ph_phi_next_` and `ph_s_[3]` take the place of `ph_h_` and `ph_h_next_`: 25 values
-per cell in all instead of 40 with D2Q9, and 47 instead of 81 with D3Q19. `ph_wall_` holds the values behind the
+With `scheme="weno5"` the arrays `ph_phi_next_` and `ph_s_[3]` take the place of `ph_h_` and `ph_h_next_`: 26 values
+per cell in all instead of 41 with D2Q9, and 47 instead of 81 with D3Q19. `ph_wall_` holds the values behind the
 walls.

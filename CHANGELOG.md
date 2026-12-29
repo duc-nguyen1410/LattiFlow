@@ -92,6 +92,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - Algorithm pages, GPU guide and Performance: the kernel for the surfaces of porous zones, the rows of a block on a GPU, the short
   form of sharp scalars with `bounds` and eddy diffusivity.
 - User guide: a table of what works with a scalar of finite volumes. Porous media: how accurate a porous shape that moves is.
+- User guide: a bubble in 3D on an adaptive grid, and the memory that its start needs. Multiphase guide: where the
+  largest mobility of the finite volumes comes from. Methods: the force on a vessel with openings.
 - LBM guide: formula (2.1) is there again. Browsers showed an error message in its place.
 - Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
   scalar in its window of flow steps.

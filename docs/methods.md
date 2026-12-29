@@ -949,6 +949,10 @@ $\mathbf{x}_c$. This works for walls (bodies, channel walls, a moving lid) and f
 pressure boundaries. At slip walls, at outflow boundaries and at `"pressure_extrapolated"` the populations come
 back by other rules, and `boundary_force()` raises an error.
 
+The wall of a vessel with openings (`mark_opening()`) has holes, so the pressure at rest would not cancel around it.
+There the pressure counts from that of density 1: each link gives $\mathbf c_k\,(f^*_k + f_{\bar k} - 2 w_k)$, and a
+vessel at rest feels no force.
+
 ```{image} pictures/wall_force.png
 :alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
 :width: 100%
@@ -957,7 +961,7 @@ back by other rules, and `boundary_force()` raises an error.
 
 *Every link of a wall carries momentum across it; the sum over the links is the force. Click the picture to enlarge it.*
 
-**Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_bodies.hpp`.
+**Code:** `wall_force()` in `body_force.hpp` for one cell, `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_bodies.hpp`.
 
 ## 13. Immersed boundary method (moving bodies)
 
@@ -1771,7 +1775,7 @@ from the hydrostatic pressure of each column of cells, and the first
 peak of that velocity comes out right (0.251, reference 0.250 to 0.252)
 instead of 0.29.
 
-**On a refined grid** (2D) the finest level holds the interface and can follow it.
+**On a refined grid** the finest level holds the interface and can follow it.
 Every block of a coarser level holds one fluid: it has no $h_i$, and $\rho$ and
 $\nu$ are constant there. $W$ and $M$ count in cells and time steps of the finest
 level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).

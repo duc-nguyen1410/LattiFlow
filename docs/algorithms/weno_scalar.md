@@ -589,7 +589,7 @@ before.
 
 ## What it does not support (yet)
 
-There is an error with immersed (IBM) bodies, porous zones, a viscosity per cell (`set_viscosity`), two-phase flow, the adjoint and the exact tangent steps
+There is an error with a source written with `lattiflow.formula` (the plain function works), immersed (IBM) bodies, porous zones, a viscosity per cell (`set_viscosity`), two-phase flow, the adjoint and the exact tangent steps
 (`ecs.tangent`, `ecs.vector_jacobian`, `ecs.optimal_perturbation`). A
 finite-volume scalar has no populations (`populations(s)` raises; its state is
 `fv_state(s)`, above). `Solver` cannot save it in a checkpoint; `RefinedSolver`

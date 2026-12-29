@@ -89,6 +89,9 @@ print("flow in %.3f, flow out %.3f m2/s" % (flow_in, flow_out))
 It prints `flow in 0.999, flow out 0.998 m2/s`. `velocity=` is the mean speed through the cut. The channel
 goes on behind the cuts; the fluid there stays at rest.
 
+`add_geometry` returns the number of the wall, and `sim.force(wall)` is the force of the fluid on it. The pressure in
+this force is that of `sim.pressure()`, 0 at rest, so a vessel at rest feels no force.
+
 ## Pipes and vessels in 3D
 
 In 3D the shape is a closed surface of triangles: an STL file, for example from a scan, or a `lattiflow.Mesh`.

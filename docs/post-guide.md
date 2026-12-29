@@ -281,7 +281,9 @@ outlets are not walls.
 
 On a curved wall this sees the steps of the cells. For a shape of `add_geometry`
 use `Simulation.surface_shear_stress(id)`: the stress on each triangle of the
-surface (2D: each side), from the velocity at points above it.
+surface (2D: each side), from the velocity at points above it. The part of a vessel
+behind an opening holds fluid at rest and has the stress 0: leave it out of a mean by
+the `position` of the triangles.
 
 **Stream function** (2D, `stream_function`). With $u = \partial\psi/\partial y$,
 $v = -\partial\psi/\partial x$, the code integrates with the trapezoidal
