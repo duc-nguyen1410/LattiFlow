@@ -1356,6 +1356,17 @@ class Solver:
         """Scalar ``i``, shape ``shape`` (boundary cells show their boundary value)."""
         return self._c.scalar(int(i)).reshape(self.shape)
 
+    def add_ice(self, share, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,
+                conductivity: float = 1.0, heat_capacity: float = 1.0) -> None:
+        """Ice that melts and freezes, as :meth:`Simulation.add_ice`, here in lattice units.
+        share: the share of ice in each cell at the start, 0 to 1, shape ``shape``."""
+        self._c.add_ice(int(temperature), _np.asarray(share, dtype=_np.float64).ravel(), float(latent_heat),
+                        float(melting_point), float(conductivity), float(heat_capacity))
+
+    def liquid_fraction(self) -> _np.ndarray:
+        """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""
+        return self._c.liquid_fraction().reshape(self.shape)
+
     def total_scalar(self, i: int = 0) -> float:
         """Sum of scalar ``i`` over the fluid cells; of rho C with a finite-volume scheme."""
         return self._c.total_scalar(int(i))

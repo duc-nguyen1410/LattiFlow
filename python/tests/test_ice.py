@@ -1,0 +1,168 @@
+"""Ice that melts and freezes (Simulation.add_ice): exact fronts in 1D, heat kept, ice as a wall, restart, errors."""
+import math
+
+import numpy as np
+import pytest
+
+import lattiflow as lf
+
+DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
+
+
+def front_factor(latent, wall, far, k, c):
+    """lam of the exact front h = 2 lam sqrt(D t) of Neumann's problem, melting point 0: the material at the plate
+    has diffusivity D, conductivity and heat capacity 1, the one beyond k and c."""
+    a = k / c
+
+    def f(x):
+        return (wall * math.exp(-x * x) / (math.sqrt(math.pi) * math.erf(x))
+                + math.sqrt(k * c) * far * math.exp(-x * x / a) / (math.sqrt(math.pi) * math.erfc(x / math.sqrt(a)))
+                - latent * x)
+    lo, hi = 1e-6, 4.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if f(mid) > 0 else (lo, mid)
+    return lo
+
+
+def front(freezing, conductivity=1.0, capacity=1.0, cells=16, melting_point=0.0, dim=2, **options):
+    """A plate at x = 0 melts ice, or freezes water. Height of the front minus the exact one, in cells, at 40 times while the
+    exact front moves over the last four of `cells` cells (within a cell it moves in jerks: one time alone says nothing)."""
+    latent, plate, far = (2.0, -1.0, 0.5) if freezing else (2.0, 1.0, -1.0)
+    if freezing:  # the ice is at the plate
+        x = front_factor(latent / capacity, -plate, -far, 1 / conductivity, 1 / capacity)
+        fast = conductivity / capacity
+        beyond = 1.0
+    else:
+        x, fast, beyond = front_factor(latent, plate, far, conductivity, capacity), 1.0, conductivity / capacity
+    length = 1 + 3 * math.sqrt(beyond / fast) / x  # the far end feels nothing
+    n = math.ceil(length * cells)
+    sim = lf.Simulation((n / cells,) + (4 / cells,) * (dim - 1), ref_length=1.0, cells=cells, ref_velocity=1.0, viscosity=0.1,
+                        lattice_velocity=0.05, periodic=(False,) + (True,) * (dim - 1), **options)
+    T = sim.add_scalar(0.1)
+    sim.set_boundary("x-", "wall", scalar=plate + melting_point, scalar_bc="value")
+    sim.set_boundary("x+", "wall")
+    sim.set_scalar(far + melting_point)
+    sim.add_ice(lambda *p: np.full_like(p[0], 0.0 if freezing else 1.0), temperature=T, latent_heat=latent,
+                melting_point=melting_point, conductivity=conductivity, heat_capacity=capacity)
+    off = []
+    for exact in np.linspace(cells - 4, cells, 41)[1:]:
+        sim.run(time=(exact / cells / (2 * x)) ** 2 / (0.1 * fast) - sim.time)
+        exact = 2 * x * math.sqrt(0.1 * fast * sim.time) * cells
+        water = sim.liquid_fraction()
+        assert np.ptp(water, axis=1).max() == 0  # flat
+        line = water.reshape(n, -1)[:, 0]
+        off.append((1 - line).sum() - exact if freezing else line.sum() - exact)
+    print(f"front minus exact, in cells of {cells}: mean {np.mean(off):.4f}, from {min(off):.4f} to {max(off):.4f}")
+    return np.array(off)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("freezing", [False, True])
+def test_front_moves_as_the_exact_solution(freezing, device):
+    off = front(freezing, device=device)
+    assert abs(off.mean()) < 0.1 and np.abs(off).max() < 0.5
+
+
+@pytest.mark.parametrize("case", [dict(melting_point=5.0), dict(precision="single"), dict(dim=3), dict(capacity=0.51)])
+def test_front_in_other_cases(case):
+    off = front(False, cells=8, device="cpu", **case)
+    assert abs(off.mean()) < 0.1 and np.abs(off).max() < 0.5
+
+
+@pytest.mark.parametrize("freezing", [False, True])
+def test_front_of_ice_that_conducts_as_real_ice(freezing):
+    """First-order accurate: the error stays the same part of a cell."""
+    off = [front(freezing, 2.76, 0.51, cells=n, device="cpu").mean() for n in (8, 16)]
+    assert np.abs(off).max() < 0.5
+
+
+def convection(device, dim=2, precision="double"):
+    """A warm plate below ice, all other walls insulated: the water convects and melts the ice."""
+    sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=32 if dim == 2 else 16, ref_velocity=1.0,
+                        viscosity=0.003, lattice_velocity=0.05, periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision)
+    T = sim.add_scalar(0.003, buoyancy=(0.0,) * (dim - 1) + (1.0,))
+    up = "xyz"[dim - 1]
+    sim.set_boundary(up + "-", "wall")
+    sim.set_boundary(up + "+", "wall")
+    ice = lambda *p: p[-1] > 0.7 + 0.05 * np.cos(2 * np.pi * p[0])
+    sim.set_scalar(lambda *p: np.where(ice(*p), 0.0, np.where(p[-1] < 0.4 + 0.1 * np.cos(2 * np.pi * p[0]), 2.0, 0.0)))
+    sim.add_ice(ice, temperature=T, latent_heat=0.5, heat_capacity=0.5, conductivity=2.0)
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [2, 3])
+def test_heat_is_kept_while_a_flow_melts_the_ice(dim, device):
+    sim = convection(device, dim)
+    heat, water = sim.solver.total_scalar(0), sim.liquid_fraction().sum()
+    sim.run(time=6.0)
+    more = sim.liquid_fraction().sum() / water - 1
+    speed = np.abs(sim.velocity()).max()
+    print("heat", sim.solver.total_scalar(0) / heat - 1, "water", more, "speed", speed)
+    assert sim.solver.total_scalar(0) == pytest.approx(heat, rel=1e-11)
+    assert more > 0.02 and 0.05 < speed < 2.0
+    assert sim.scalar(0).min() > -0.05 and sim.scalar(0).max() < 2.05
+    u, ice = sim.velocity(), sim.liquid_fraction() < 0.45
+    assert ice.any() and np.abs(u[:, ice]).max() == 0
+
+
+def test_ice_at_rest_is_a_wall():
+    """Ice at the melting point beside water at the melting point: nothing melts, and the flow is that of a channel with a wall."""
+    speeds = []
+    for ice in (True, False):
+        sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.05, periodic=(True, False), device="cpu")
+        sim.set_boundary("y-", "wall")
+        sim.set_boundary("y+", "wall")
+        T = sim.add_scalar(0.05)
+        if ice:
+            sim.add_ice(lambda x, y: y > 0.75, temperature=T, latent_heat=1.0)
+        else:
+            y = sim.coordinates()[1]
+            wall = sim.add_boundary("wall")
+            sim.set_geometry(np.where(np.broadcast_to(y > 0.75, sim.shape), wall, 0))
+        sim.set_body_force(acceleration=(0.5, 0.0))
+        sim.run(time=1.0)
+        speeds.append(sim.velocity())
+    assert np.abs(speeds[0]).max() > 0.1
+    np.testing.assert_array_equal(*speeds)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_restart_goes_on_exactly(tmp_path, device):
+    sims = [convection(device) for _ in range(2)]
+    sims[0].run(steps=700)
+    sims[0].save_checkpoint(tmp_path / "ice.chk")
+    sims[1].load_checkpoint(tmp_path / "ice.chk")
+    for sim in sims:
+        sim.run(steps=700)
+    assert (sims[0].liquid_fraction() < 0.5).any()
+    for name in ("liquid_fraction", "velocity", "scalar"):
+        np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
+
+
+def test_errors():
+    def box(**options):
+        sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.01, device="cpu", **options)
+        sim.add_scalar(0.01, name="T")
+        return sim
+    ice = lambda x, y: y > 0.5
+    with pytest.raises(NotImplementedError, match="refined"):
+        box(refine=[((0.0, 0.0), (0.5, 0.5), 1)]).add_ice(ice, "T", latent_heat=1.0)
+    with pytest.raises(ValueError, match="latent_heat"):
+        box().add_ice(ice, "T", latent_heat=0.0)
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        box().add_ice(lambda x, y: 2 * y, "T", latent_heat=1.0)
+    sim = box()
+    sim.add_scalar(0.01)
+    with pytest.raises(RuntimeError, match="second scalar"):
+        sim.add_ice(ice, "T", latent_heat=1.0)
+    sim = box()
+    sim.add_ice(ice, "T", latent_heat=1.0)
+    with pytest.raises(ValueError, match="already"):
+        sim.add_ice(ice, "T", latent_heat=1.0)
+    sim.set_scalar_source("T", rate=1.0)
+    with pytest.raises(RuntimeError, match="source"):
+        sim.run(steps=1)
+    with pytest.raises(RuntimeError, match="add_ice"):
+        box().liquid_fraction()

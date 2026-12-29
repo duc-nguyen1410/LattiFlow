@@ -170,11 +170,15 @@ KOKKOS_FORCEINLINE_FUNCTION Real omega_minus(Real omega_plus, Real lambda) {
 // non-equilibrium part is then hardly damped, and flows with shear end in NaN,
 // on a regular grid (known issue 26) and at a level interface (issue 24,
 // docs/algorithms/level_coupling.md).
+// least: the 1/10; two fluids on refined grids take kLeastTwoFluids.
 template <class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real bounded_lambda(Real lambda, Real tau) {
+KOKKOS_FORCEINLINE_FUNCTION Real bounded_lambda(Real lambda, Real tau, Real least = Real(0.1)) {
   const Real s = tau - Real(0.5);
-  return Kokkos::min(lambda, s * (Real(0.1) + Real(20.0) * s));
+  return Kokkos::min(lambda, s * (least + Real(20.0) * s));
 }
+// With 1/10 a dam break in the solver of two fluids ends in NaN that runs with Lambda as given; without
+// a bound the edges of a level do (docs/algorithms/refined_phase.md).
+constexpr double kLeastTwoFluids = 0.5;
 
 // Smagorinsky: local relaxation rate 1/tau from the non-equilibrium stress
 //   Pi_ab = sum_i c_ia c_ib (f_i - f_i^eq + F_i / 2),   |Pi| = sqrt(Pi_ab Pi_ab),

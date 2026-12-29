@@ -89,6 +89,9 @@ namespace lattiflow::detail {
 // Solver
 // ---------------------------------------------------------------------------
 
+template <class Real>
+struct IceLaw;  // solver_ice.hpp
+
 template <class S, class Exec, class Real>
 class KokkosSolver final
     : public Solver,
@@ -288,6 +291,10 @@ class KokkosSolver final
   int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override;
 
   void set_scalar_bounds(int s, double lower, double upper) override;
+
+  // Ice (solver_ice.hpp), advanced after each flow step by advance_ice().
+  void add_ice(const Ice& ice, const std::vector<double>& share) override;
+  std::vector<double> liquid_fraction() const override;
 
   int num_scalars() const override { return int(scalars_.size()); }
   ScalarScheme scalar_scheme(int s) const override {
@@ -665,7 +672,7 @@ class KokkosSolver final
   // The per-cell value of a scalar with a source term or of a finite-volume
   // scalar (for the outputs), else empty.
   CView stored_value(int s) const {
-    return scalars_[s].fv || source_on(s) ? scalars_[s].c : CView();
+    return scalars_[s].fv || is_ice(s) || source_on(s) ? scalars_[s].c : CView();
   }
 
   // The source terms as passed to the kernels.
@@ -673,7 +680,7 @@ class KokkosSolver final
 
   // C = sum_i h_i per cell of a scalar without a source term, into its c.
   void refresh_value(int s) {
-    if (scalars_[s].fv) return;  // c is the value
+    if (scalars_[s].fv || is_ice(s)) return;  // c is the value
     compute_scalar<SS, Exec>(scalars_[s].h, flags_, table_, scalars_[s].c, s, CView());
   }
 
@@ -892,12 +899,15 @@ class KokkosSolver final
 
   void swap_buffers() {
     std::swap(f_, f_next_);
+    if (ice_.on) return;  // advance_ice() swaps those of the temperature
     for (auto& sc : scalars_) std::swap(sc.h, sc.h_next);
   }
 
   // run() without the fences and the bookkeeping of finish_run().
   void advance(int steps) {
-    if (any_fv())
+    if (ice_.on)
+      advance_ice(steps);
+    else if (any_fv())
       advance_fv(steps);
     else
       advance_flow(steps);
@@ -999,7 +1009,7 @@ class KokkosSolver final
     // which is part of the force: alone it takes the kernels without scalars.
     bool scalars = false, source = false;
     for (int s = 0; s < int(scalars_.size()); ++s)
-      if (!scalars_[s].fv) scalars = true, source = source || source_on(s);
+      if (!scalars_[s].fv && !is_ice(s)) scalars = true, source = source || source_on(s);
     const bool general = has_boundaries_ || scalars || any_force() || forcing().n > 0;
     const bool sources = force_field_[0].data() != nullptr || sponge_sig_.data() != nullptr ||
                          rot_.data() != nullptr || source || any_stress() || next_porous_ > kFirstPorousId;
@@ -1057,8 +1067,29 @@ class KokkosSolver final
 
   void advance_fv(int steps);
 
+  // ---- ice (solver_ice.hpp) --------------------------------------------------------
+  struct IceState {
+    bool on = false;
+    Ice law;
+    CellId id = kFluid;  // of the cells that are ice
+    CView phi;           // share of water
+    FlagView next;       // ids after the step
+    bool moved = false;  // flags_ has changed since ids_host_ was written
+  } ice_;
+  bool is_ice(int s) const { return ice_.on && s == ice_.law.temperature; }
+  void check_ice(const char* what) const;
+  IceLaw<Real> ice_law() const;
+  void advance_ice(int steps);
+  double total_heat() const;
+
  public:  // the steps below: CUDA lambdas need a public enclosing function
   using FvRange = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
+
+  void fill_heat();
+  template <class Force>
+  long long ice_step(const Force& F);
+  void ice_change();
+  void temperature_in_ice(int s, const ScalarView& out) const;
 
   // Step 1: the density into fv_rho_; returns the window m: the one of set_fv_window
   // (fixed), else the one that the flow allows. margin: a shorter one, to be kept while the flow
@@ -1416,6 +1447,7 @@ class KokkosSolver final
 #include "lattiflow/detail/uniform/solver_bodies.hpp"
 #include "lattiflow/detail/uniform/solver_forcing.hpp"
 #include "lattiflow/detail/uniform/solver_fv_scalars.hpp"
+#include "lattiflow/detail/uniform/solver_ice.hpp"
 #include "lattiflow/detail/uniform/solver_phase.hpp"
 #include "lattiflow/detail/uniform/solver_results.hpp"
 #include "lattiflow/detail/uniform/solver_scalars.hpp"

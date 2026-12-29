@@ -670,6 +670,12 @@ NB_MODULE(_core, m) {
            }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
       .def("set_scalar_bounds",
            [](PySolver& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
+      .def("add_ice",
+           [](PySolver& p, int temperature, const FlatIn<double>& share, double latent_heat, double melting_point,
+              double conductivity, double heat_capacity) {
+             p.s().add_ice({temperature, latent_heat, melting_point, conductivity, heat_capacity}, to_vector(share));
+           }, "temperature"_a, "share"_a, "latent_heat"_a, "melting_point"_a, "conductivity"_a, "heat_capacity"_a)
+      .def("liquid_fraction", [](const PySolver& p) { return to_numpy(p.s().liquid_fraction()); })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
       .def("set_scalar_uniform",

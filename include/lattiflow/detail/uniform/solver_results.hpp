@@ -82,6 +82,7 @@ auto KokkosSolver<S, Exec, Real>::device_scalar(int s) -> DeviceArray {
   ScalarView& out = out_c_[s];
   if (!out.data()) out = ScalarView("lattiflow::scalar_out", cfg_.nx, cfg_.ny, cfg_.nz);
   compute_scalar<SS, Exec>(sc.h, flags_, table_, out, s, stored_value(s));
+  temperature_in_ice(s, out);
   Kokkos::fence();
   return view_of(out, 64);
 }

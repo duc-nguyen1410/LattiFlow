@@ -2717,6 +2717,52 @@ class Simulation:
         # the boundary layers take the value of the nearest fluid cell
         self.solver.set_scalar(_np.pad(v, self._pads, mode="edge"), i)
 
+    def add_ice(self, region, temperature: int | str = 0, *, latent_heat: float, melting_point: float = 0.0,
+                conductivity: float = 1.0, heat_capacity: float = 1.0) -> None:
+        """Put ice into the water. It melts where heat arrives and water freezes where heat is taken
+        away, so its shape follows from the run. The ice does not move and is a no-slip wall for the
+        flow; heat goes through it.
+
+        Parameters
+        ----------
+        region : function
+            Where the ice is at the start: a function of the position (m), given arrays, that is
+            true in the ice, e.g. ``lambda x, y: y > 0.8``, or the share of ice in each cell, 0 to 1.
+            An array of shape ``shape`` works too.
+        temperature : int or str
+            The scalar that is the temperature (its number or its name), added with
+            :meth:`add_scalar` with the lattice scheme. Its diffusivity is that of the water.
+            Set its start with :meth:`set_scalar`, before or after this call: ice cannot be
+            warmer than the melting point and water not colder.
+        latent_heat : float
+            Heat to melt the ice, divided by the heat capacity of the water, both per volume, so
+            in the unit of the temperature. Water: 334 kJ/kg / (4.2 kJ/kg/K) = 80 K.
+        melting_point : float
+            Temperature at which ice melts and water freezes.
+        conductivity, heat_capacity : float
+            Of the ice, divided by those of the water (heat capacity per volume). 1: as the water.
+
+        See also :meth:`liquid_fraction`. ``solver.total_scalar(i)`` of the temperature is the heat of
+        water and ice with the latent heat; without heat through the walls it stays the same.
+
+        Limits: fresh water, a regular grid, the temperature as the only scalar. Not with two fluids, moving bodies,
+        interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
+        density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
+        melting itself uses the share of water in the cell. With a conductivity other than 1 the front is
+        first-order accurate.
+        """
+        if self._refined:
+            raise NotImplementedError("add_ice: ice does not work on refined grids yet; leave out refine")
+        share = region(*_np.meshgrid(*self.coordinates(), indexing="ij")) if callable(region) else region
+        share = _np.broadcast_to(_np.asarray(share, dtype=_np.float64), self.shape)
+        self.solver.add_ice(_np.pad(share, self._pads, mode="edge"), self._scalar_index(temperature),
+                            latent_heat=latent_heat, melting_point=melting_point,
+                            conductivity=conductivity, heat_capacity=heat_capacity)
+
+    def liquid_fraction(self) -> _np.ndarray:
+        """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""
+        return self.solver.liquid_fraction()[self._inner]
+
     def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
         """Scalar ``i`` (its number or its name) in its own unit, shape
         ``shape`` (refined grid, and ``level``: as :meth:`velocity`).

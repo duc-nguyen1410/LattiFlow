@@ -102,6 +102,11 @@ void KokkosSolver<S, Exec, Real>::set_scalar_bounds(int s, double lower, double 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_scalar_uniform(double value, int s) {
   ScalarField& sc = field(s, "set_scalar_uniform");
+  if (is_ice(s)) {
+    Kokkos::deep_copy(sc.c, Real(value));
+    fill_heat();
+    return;
+  }
   if (sc.fv) {
     Kokkos::deep_copy(sc.c, Real(value));
     fv_reset_midpoint(sc);
@@ -127,6 +132,11 @@ void KokkosSolver<S, Exec, Real>::set_scalar(const std::vector<double>& values, 
                                 " values, expected nx*ny*nz = " + std::to_string(cells_));
   HostScalar hv(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz);
   auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
+  if (is_ice(s)) {
+    Kokkos::deep_copy(sc.c, to_cells(values.data(), "lattiflow::scalar_values"));
+    fill_heat();
+    return;
+  }
   if (sc.fv) {
     Kokkos::deep_copy(sc.c, cells_from<Real, CView, Exec>(dv, cfg_.nx, cfg_.ny, cfg_.nz,
                                                           "lattiflow::scalar_values"));
@@ -150,6 +160,7 @@ std::vector<double> KokkosSolver<S, Exec, Real>::scalar(int s) const {
   std::vector<double> out(static_cast<std::size_t>(cells_));
   ScalarView d("lattiflow::scalar", cfg_.nx, cfg_.ny, cfg_.nz);
   compute_scalar<SS, Exec>(sc.h, flags_, table_, d, s, stored_value(s));
+  temperature_in_ice(s, d);
   Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
   return out;
 }
@@ -158,6 +169,7 @@ template <class S, class Exec, class Real>
 double KokkosSolver<S, Exec, Real>::total_scalar(int s) const {
   const ScalarField& sc = field(s, "total_scalar");
   if (sc.fv) return fv_total(sc.c);
+  if (is_ice(s)) return total_heat();
   if (source_on(s)) return sum_cells<Exec>(sc.c, flags_);  // sum_i h_i = C + Q/2 there
   return sum_populations<SS, Exec>(sc.h, flags_);
 }

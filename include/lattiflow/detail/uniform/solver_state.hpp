@@ -146,10 +146,12 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
   w.header("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
-  w.header("boundary cells", static_cast<long long>(bc.size()));
+  if (ice_.on) w.header("ice", "on");  // the cells that are ice change: they are in the file
+  else w.header("boundary cells", static_cast<long long>(bc.size()));
   w.header("immersed bodies", static_cast<long long>(ibm_.size()));
   w.header("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
   w.value(std::int64_t(time_step_));
+  if (ice_.on) write_view(w, flags_), write_view(w, ice_.phi);
   save_buffers(w, f_, f_next_, bc);
   w.array(state_forcing_.f, 3);  // the force of the last step (output_forcing())
   w.value(state_forcing_.n);
@@ -208,17 +210,25 @@ template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   no_fv_scalars("load_checkpoint", "checkpoints");
   CheckpointReader r(path);
-  const std::vector<index_t> bc = boundary_cells();
+  std::vector<index_t> bc = boundary_cells();
   check_header(r, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
                precision_name(sizeof(Real)), 1);
   r.expect("scalars", static_cast<long long>(scalars_.size()));
   r.expect("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
-  r.expect("boundary cells", static_cast<long long>(bc.size()));
+  if (ice_.on) r.expect("ice", "on");
+  else r.expect("boundary cells", static_cast<long long>(bc.size()));
   r.expect("immersed bodies", static_cast<long long>(ibm_.size()));
   r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
   time_step_ = flow_step_ = r.value<std::int64_t>();
+  if (ice_.on) {
+    read_view(r, flags_, "cells of ice");
+    read_view(r, ice_.phi, "share of water");
+    ids_host_ = geometry();
+    ids_changed();
+    bc = boundary_cells();
+  }
   load_buffers(r, f_, f_next_, bc, "flow populations");
   mark_state();
   r.array(state_forcing_.f, 3, "force of the last step");

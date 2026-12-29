@@ -379,6 +379,15 @@ struct Sponge {
 std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,
                                 double rate);
 
+// Ice in fresh water (Solver::add_ice), in lattice units.
+struct Ice {
+  int temperature = 0;         // the scalar that is the temperature
+  double latent_heat = 1.0;    // heat to melt over the heat capacity of the water, in units of the temperature
+  double melting_point = 0.0;  // temperature at which ice melts and water freezes
+  double conductivity = 1.0;   // of the ice over that of the water
+  double heat_capacity = 1.0;  // of the ice over that of the water, per volume
+};
+
 // Two immiscible fluids with a conservative phase field (docs/methods.md §18):
 // an order parameter phi = 0 in the light and 1 in the heavy fluid, moved by
 // the conservative Allen-Cahn equation (Geier et al. 2015, Fakhari et al.
@@ -753,6 +762,17 @@ class Solver {
   // scalar and makes or destroys none: values that start outside the bounds, or that a source, a
   // boundary with a given flux (ScalarBC::Flux) or a value outside at a boundary brings there, are not cut off.
   virtual void set_scalar_bounds(int /*s*/, double /*lower*/, double /*upper*/) { no_fv("set_scalar_bounds"); }
+  // Ice that melts and freezes in the water, by the temperature in the scalar Ice::temperature (a lattice
+  // scalar). share: the share of ice in each cell at the start, 0 to 1, (nx, ny, nz). A cell with more ice
+  // than water is a wall at rest for the flow. total_scalar() of the temperature is then the heat of water and
+  // ice with the latent heat, over the heat capacity of the water. Regular grid, the temperature alone.
+  virtual void add_ice(const Ice& /*ice*/, const std::vector<double>& /*share*/) {
+    throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
+  }
+  // The share of water in each cell, 1 water, 0 ice.
+  virtual std::vector<double> liquid_fraction() const {
+    throw std::logic_error("lattiflow::liquid_fraction: call add_ice() first");
+  }
   virtual int num_scalars() const = 0;
   virtual ScalarScheme scalar_scheme(int /*s*/ = 0) const { return ScalarScheme::Lattice; }
   virtual double scalar_diffusivity(int s = 0) const = 0;

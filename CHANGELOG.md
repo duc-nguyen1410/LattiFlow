@@ -4,6 +4,23 @@ All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.6.0)
+
+### Added
+
+- Ice that melts and freezes in fresh water: `Simulation.add_ice(region, temperature=, latent_heat=, melting_point=,
+  conductivity=, heat_capacity=)` and `Simulation.liquid_fraction()` (C++ `Solver::add_ice`). The ice is a wall for the flow and
+  conducts heat; its shape follows from the run, and the heat is kept to round-off. Regular grid, 2D and 3D, with the temperature as
+  the only scalar.
+
+### Fixed
+
+- Two fluids on refined grids with TRT or MRT: runs at a small relaxation time ended in NaN although the regular grid of the
+  finest cells runs, e.g. a dam break at a Reynolds number of 500 (known issue 65). The limit of Λ was too low. Results on refined grids with two
+  fluids change slightly where τ is below 0.6.
+- Two fluids on refined grids: `run()` stops with an error when the flow is not finite any more. Before, the results were NaN
+  without a message.
+
 ## Unreleased (towards 0.5.0)
 
 ### Added
