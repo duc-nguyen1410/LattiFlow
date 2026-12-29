@@ -49,8 +49,11 @@ class Clock:
         return getattr(self.time, name)
 
 
-def test_the_time_limit_still_stops_a_run():
+def test_the_time_limit_still_stops_a_run(monkeypatch):
+    """With a clock of 1 ms per step the limit of 7 s falls on step 7000, inside the second piece of 6103 steps."""
     sim = case("fv", {})
-    r = runner.Runner(sim, check=None, progress=None, wall_time_limit=1.0)
-    r.run()
-    assert r.stop_reason == "wall_time_limit" and r.wall_seconds < 6
+    clock = Clock(1.0)
+    monkeypatch.setattr(clock, "perf_counter", lambda: 1e-3 * sim.solver.time_step, raising=False)
+    monkeypatch.setattr(runner, "_time", clock)
+    r = runner.Runner(sim, check=None, progress=None, wall_time_limit=7.0).run()
+    assert r.stop_reason == "wall_time_limit" and 7000 <= r.step <= 7001
