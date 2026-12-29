@@ -17,7 +17,8 @@ walls, inlets and outlets:
 
 All of them work on the `Solver` (CPU and GPU, every lattice, both
 precisions, MPI) and on the `RefinedSolver` (every level, with level
-interfaces crossing the boundary). For each one the guide states the
+interfaces crossing the boundary). A wall also takes the angle at which the interface of two fluids meets it,
+`contact_angle=` ([two-phase flow](../user-guide/two-phase.md#the-contact-angle-at-a-wall)). For each boundary of the table the guide states the
 condition, derives the formula the code uses, and points to the check that
 verifies it. Everything is reproduced by one script:
 
@@ -544,8 +545,9 @@ units); call it before or after `build()`.
   normal is the local staircase normal, so the slip condition holds only
   approximately; curved slip walls (and slip on `add_geometry()` bodies, which
   use interpolated bounce-back or IBM) are not supported.
-- **Forces on slip walls.** `boundary_force()` (momentum exchange) assumes
-  bounce-back links and is not correct for free or partial slip walls.
+- **Forces on slip walls and outlets.** `boundary_force()` (momentum exchange) works for
+  walls, velocity and pressure boundaries. At free and partial slip walls, zero-gradient and
+  outflow boundaries and at `"pressure_extrapolated"` it raises an error.
 - **Partial slip and BGK.** With BGK the wall has the extra numerical slip $C$
   of (5), as plain bounce-back does; use TRT (`trt_lambda = 3/16`) for an
   exact slip length.

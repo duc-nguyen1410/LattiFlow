@@ -291,9 +291,9 @@ meaning (the tolerance is `1e-9`), and:
 | `--arnoldi` | `40` | largest number of Arnoldi steps; 0 skips the multipliers |
 | `--state FOLDER` | off | results folder of an earlier run: only the Floquet multipliers |
 
-`ecs_cylinder_mode.py` and `ecs_cylinder_modes.py` have `--D` (20), `--tag`,
-`--xlim` and `--ylim`: the diameter and the suffix that name the folder, and
-the part of the domain to draw, in $D$.
+`ecs_cylinder_mode.py` and `ecs_cylinder_modes.py` have `--re` (100), `--D` (20),
+`--tag`, `--xlim` and `--ylim`: the Reynolds number, the diameter and the suffix
+that name the folder, and the part of the domain to draw, in $D$.
 
 `ecs_cylinder.py` prints a log with the time of each line, and writes it to
 the output folder. These lines are from the run of the first row of the
@@ -316,8 +316,8 @@ at the end of the line that begins with `symmetry`. Both forms solve the same
 problem in the same cells: with 8 cells across the cylinder, and with 16 on a
 refined grid (`--re 40`), they print the same digits.
 
-It writes the folder `cyl_re100_D20/` in the current folder (with `--refine`
-`cyl_re100_D<diameter>_refine<levels>/`): `log.txt`, `results.json`,
+It writes the folder `cyl_re<Re>_D<diameter>/` in the current folder, here `cyl_re100_D20/`
+(with `--refine` also `_refine<levels>` at the end): `log.txt`, `results.json`,
 `state.npy` (the steady state), `leading_mode.npy` and `fields.npz` (the
 velocity of the steady wake and of the modes). The two plotting scripts write
 `mode.png` and `modes.png` there. `ecs_cylinder_orbit.py` writes

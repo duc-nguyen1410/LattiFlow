@@ -224,9 +224,9 @@ point of a flow map:
 
 $S(a)$ shifts a state by $a$ cells along a periodic axis (§3.8). The flow map
 is **autonomous** only if nothing in the solver depends on the time step
-number: boundary values, forces and bodies must be steady. A moving body
-with prescribed motion makes $F^T$ depend on when it starts; the ECS layer
-does not handle that.
+number: boundary values, forces, sources and bodies must be steady. `FlowMap`
+raises an error for a force, a source or an inlet that is a function of time, and
+for a body that moves, because a state does not hold the place of the body.
 
 The equations are the ones set on the solver. A steady scalar source is part
 of them, so the perturbation equations about a background gradient

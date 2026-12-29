@@ -11,7 +11,8 @@ populations is compared with LattiFlow's step (CPU, double precision):
   2. walls   : the three scalar boundary rules (value, zero flux, outflow);
   3. buoyancy: F = F_body - g sum_s beta_s (C_s - C0_s), C_s from the previous step;
   4. porous  : Guo & Zhao (2002) velocity, drag, equilibrium and forcing with
-               1/eps, plus the velocity that velocity() reports.
+               1/eps, the pressure at the surface of the zone, plus the
+               velocity that velocity() reports.
 
 Prints the largest difference for each; all are round-off (1e-16 .. 1e-15).
 """
@@ -81,10 +82,10 @@ def guo(u, F, c, w, inv_eps):
     return w * (3 * cF + inv_eps[..., None] * (9 * cu * cF - 3 * uF))
 
 
-def scalar_feq(C, j, c, w, cs2):
-    """h_eq = w C (1 + c.j / cs2), j = rho u   (guide eq. S3)."""
+def scalar_feq(C, j, c, w, cs2, C0):
+    """h_eq = w [C + (C - C0) c.j / cs2], j = rho u, C0: the reference value   (guide eq. S3)."""
     cj = np.einsum("id,d...->...i", c, j)
-    return w * C[..., None] * (1 + cj / cs2)
+    return w * (C[..., None] + (C[..., None] - C0) * cj / cs2)
 
 
 def porous_velocity(rho, j, Fb, eps, nuk, fe):
@@ -99,23 +100,47 @@ def porous_velocity(rho, j, Fb, eps, nuk, fe):
     return u, F
 
 
-def reference_step(f, hs, ids, c, w, cs, ws, cs2, tau, taus, Fb, bc, porous):
-    """One full step of the guide's algorithm. bc: id -> (rho_w, u_w, [(type, value) per scalar]).
-    porous: id -> (eps, K, F_eps). Fb: force per cell (buoyancy + body), shape (dim, *shape)."""
+def zone_surface(f, fs, ids, c, w, nu, Fb, porous):
+    """What the links through the surface of a porous zone add to the streamed populations fs (guide eqs. P10, P11)."""
+    dim, opp = c.shape[1], opposite(c)
+    eps, nuk, fk = np.ones(ids.shape), np.zeros(ids.shape), np.zeros(ids.shape)
+    for pid, (e, K, fe) in porous.items():
+        eps[ids == pid], nuk[ids == pid], fk[ids == pid] = e, nu / K, fe / np.sqrt(K)
+    # j = rho u and F of every cell from f*: eq. P8 with a + b |w|, at most 1/2, for a + b |u|
+    rho, js = f.sum(axis=-1), np.einsum("...i,id->d...", f, c)
+    jw = js - 0.5 * eps * Fb
+    j = jw / (1 - np.minimum(0.5 * eps * (nuk + fk * np.sqrt((jw * jw).sum(axis=0)) / rho), 0.5))
+    cj, cF = np.einsum("id,d...->...i", c, j), np.einsum("id,d...->...i", c, 2 * (js - j))
+    Q = (4.5 * cj**2 - 1.5 * (j * j).sum(axis=0)[..., None]) / (rho * eps)[..., None]
+    wall, add = (ids > 0) & (ids < 128), np.zeros_like(f)
+    for i in range(1, len(w)):
+        up = lambda a: np.roll(a, shift=tuple(c[i]), axis=tuple(range(dim)))  # the value at x - c_i
+        h = c[i] @ c[i] - 1 - (dim - 1) / 3
+        E = (fs[..., i] + f[..., opp[i]] - 2 * w[i] - w[i] * (Q[..., i] + up(Q[..., i]))
+             + 18 * w[i] * nu * (cj[..., i] - up(cj[..., i])) + 27 / 8 * w[i] * h * (cF[..., i] - up(cF[..., i])))
+        add[..., i] = np.where(wall | up(wall), 0, E * (eps - up(eps)) / (eps + up(eps)))
+    return add
+
+
+def reference_step(f, hs, ids, c, w, cs, ws, cs2, tau, taus, Fb, bc, porous, C0s):
+    """One full step of the guide's algorithm. bc: id -> (u_w, [(type, value) per scalar]).
+    porous: id -> (eps, K, F_eps). Fb: force per cell (buoyancy + body), shape (dim, *shape).
+    C0s: reference value of each scalar."""
     dim = c.shape[1]
     opp, opps = opposite(c), opposite(cs)
-    # flow: streaming + half-way bounce-back from boundary cells
+    nu = (tau - 0.5) / 3
+    # flow: streaming + half-way bounce-back from boundary cells, with the density of the cell
     fs = stream(f, c)
-    for b, (rw, uw, _) in bc.items():
+    for b, (uw, _) in bc.items():
         for i in range(len(w)):
             m = upstream_is(ids, c, i, lambda a: a == b)
-            fs[m, i] = f[m, opp[i]] + 6 * w[i] * rw * (c[i] @ np.asarray(uw[:dim]))
+            fs[m, i] = f[m, opp[i]] + 6 * w[i] * f[m].sum(axis=-1) * (c[i] @ np.asarray(uw[:dim]))
+    fs = fs + zone_surface(f, fs, ids, c, w, nu, Fb, porous)
     rho = fs.sum(axis=-1)
     j = np.einsum("...i,id->d...", fs, c)
     u = (j + 0.5 * Fb) / rho
     F = Fb.copy()
     inv_eps = np.ones(ids.shape)
-    nu = (tau - 0.5) / 3
     for pid, (eps, K, fe) in porous.items():
         m = ids == pid
         up, Fp = porous_velocity(rho[m], j[:, m], Fb[:, m], eps, nu / K, fe / np.sqrt(K))
@@ -126,7 +151,7 @@ def reference_step(f, hs, ids, c, w, cs, ws, cs2, tau, taus, Fb, bc, porous):
     h_new = []
     for s, (h, ts) in enumerate(zip(hs, taus)):
         hst = stream(h, cs)
-        for b, (_, _, sbc) in bc.items():
+        for b, (_, sbc) in bc.items():
             kind, val = sbc[s]
             for i in range(len(ws)):
                 m = upstream_is(ids, cs, i, lambda a: a == b)
@@ -137,7 +162,7 @@ def reference_step(f, hs, ids, c, w, cs, ws, cs2, tau, taus, Fb, bc, porous):
                 else:  # outflow
                     hst[m, i] = h[m, i]
         C = hst.sum(axis=-1)
-        h_new.append(hst - (hst - scalar_feq(C, rho * u, cs, ws, cs2)) / ts)
+        h_new.append(hst - (hst - scalar_feq(C, rho * u, cs, ws, cs2, C0s[s])) / ts)
     return f_new, h_new, u, F
 
 
@@ -166,9 +191,9 @@ def check(title, shape, lattice, cs_set, tau, diffs, setup=None, gravity=None, b
         b3 = sim.add_boundary("wall", scalar_bc=["outflow", "zero_flux"])
         ids[:, 0], ids[:, -1] = b1, b2
         ids[shape[0] // 2, shape[1] // 2] = b3
-        bc = {b1: (1.0, (0.02, 0, 0), [("value", 1.0), ("value", 0.3)]),
-              b2: (1.0, (0, 0, 0), [("zero_flux", 0), ("outflow", 0)]),
-              b3: (1.0, (0, 0, 0), [("outflow", 0), ("zero_flux", 0)])}
+        bc = {b1: ((0.02, 0, 0), [("value", 1.0), ("value", 0.3)]),
+              b2: ((0, 0, 0), [("zero_flux", 0), ("outflow", 0)]),
+              b3: ((0, 0, 0), [("outflow", 0), ("zero_flux", 0)])}
     pz = {}
     if porous is not None:
         pid = sim.add_porous(*porous)
@@ -201,7 +226,8 @@ def check(title, shape, lattice, cs_set, tau, diffs, setup=None, gravity=None, b
     for s, h in enumerate(hs):
         sim.set_populations(h, s)
     sim.run(1)
-    f_ref, h_ref, _, _ = reference_step(f, hs, ids, c, w, cs, ws, cs2, tau, taus, Fb, bc, pz)
+    C0s = (0 if gravity is None else C0, 0)
+    f_ref, h_ref, _, _ = reference_step(f, hs, ids, c, w, cs, ws, cs2, tau, taus, Fb, bc, pz, C0s)
     fluid = (ids == 0) | (ids >= 128)
     df = np.abs(sim.populations(-1)[fluid] - f_ref[fluid]).max()
     dh = max(np.abs(sim.populations(s)[fluid] - h_ref[s][fluid]).max() for s in range(len(D)))
@@ -253,3 +279,4 @@ if __name__ == "__main__":
           porous=(0.6, 0.5, 0.3), body=(1e-4, 2e-4, 0))
     worst = max(diffs)
     print(f"largest difference: {worst:.1e}  ->  {'OK' if worst < 1e-13 else 'MISMATCH'}")
+    raise SystemExit(bool(worst >= 1e-13))

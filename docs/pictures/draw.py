@@ -857,8 +857,8 @@ def output_files():
     say(xc + size(t)[0] + 0.10, 4.76, "run.add_output(writer, schedule)", SLATE, 10.5, **MONO)
     say(xc, 1.92, "checkpoints", fs=11)
     rows = (
-        (4.25, BLUE, 'lf.VtkSeries("out/run")', ("run.pvd", "run_<step>.vti"),
-         (("ParaView: open run.pvd", INK, None),), "the whole grid, in lattice units"),
+        (4.25, BLUE, 'sim.vtk_series("out/run")', ("run.pvd", "run_<step>.vti"),
+         (("ParaView: open run.pvd", INK, None),), "the whole grid, in m, s and SI units"),
         (3.36, GREEN, 'runner.H5Series("out/flow", fields)', ("flow.h5", "flow.xdmf"),
          (("ParaView: open flow.xdmf", INK, None), ('runner.load_h5("out/flow")', GREEN, MONO)),
          "in the units of the simulation; needs h5py"),
@@ -887,7 +887,7 @@ def output_files():
     t3 = say(x, 0.66, "runner.EverySteps(500)", SLATE, 10.5, **MONO)
     t4 = say(x + size(t3)[0] + 0.10, 0.66, "or", GREY, 11)
     say(x + size(t3)[0] + 0.10 + size(t4)[0] + 0.10, 0.66, "runner.EveryTime(0.1)", SLATE, 10.5, **MONO)
-    say(xc, 0.40, "A single file without a runner, from a Solver: write_vtk(\"state.vti\"), save_checkpoint(\"state.chk\").",
+    say(xc, 0.40, "A single file without a runner: sim.write_vtk(\"state\"), sim.save_checkpoint(\"state.chk\").",
         GREY, 11)
 
 
@@ -1068,6 +1068,33 @@ def user_guide_map():
             say(xp + size(t)[0] + 0.08, ym - 0.13, more, fs=10.5)
         y -= h + 0.12
     say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
+
+
+@picture(3.85)
+def contact_angle():
+    """A drop on three walls, each with its contact angle (two-phase guide)."""
+    band(0.15, 3.70, "The contact angle: how the heavy fluid meets a wall, measured in the heavy fluid")
+    wide, high, R, y0 = 3.55, 1.62, 0.92, 1.42          # size of a panel, radius of the half disc, the wall
+    for k, (angle, what) in enumerate(((60, "the heavy fluid spreads"), (90, "the default"),
+                                       (120, "it draws together"))):
+        x0 = 0.42 + 3.80 * k
+        xm, t = x0 + wide / 2, np.radians(angle)
+        r = R * np.sqrt(np.pi / 2 / (t - np.sin(t) * np.cos(t)))     # the part of a circle with the area of the half disc
+        ax.add_patch(Rectangle((x0, y0), wide, high, fc=tint(BLUE, 0.10), ec="none", zorder=1))
+        a = np.linspace(-t, t, 181)
+        ax.fill(xm + r * np.sin(a), y0 + r * (np.cos(a) - np.cos(t)), color=BLUE, zorder=3, lw=0)
+        ax.plot([x0, x0 + wide], [y0, y0], color=INK, lw=5, zorder=4, solid_capstyle="butt")
+        xc = xm + r * np.sin(t)                          # where the interface meets the wall
+        ax.plot([xc, xc - 1.02 * np.cos(t)], [y0, y0 + 1.02 * np.sin(t)], color=RED, lw=2.0, zorder=6)
+        b = np.pi - np.linspace(0, t, 61)
+        ax.plot(xc + 0.40 * np.cos(b), y0 + 0.40 * np.sin(b), color="white", lw=2.0, zorder=6)
+        say(xc + 0.62 * np.cos(np.pi - t / 2), y0 + 0.62 * np.sin(np.pi - t / 2), f"{angle}°", "white", 13,
+            ha="center", weight="bold", zorder=7)
+        say(xm, y0 - 0.33, f"{angle}°: {what}", fs=12.5, ha="center", weight="bold")
+        say(xm, y0 - 0.63, f"contact_angle={angle}", SLATE, 12, ha="center", **MONO)
+    say(0.54, y0 + high - 0.20, "light fluid", fs=11.5, zorder=6)
+    say(0.42 + wide / 2, y0 + 0.17, "heavy fluid", "white", 11.5, ha="center", zorder=6)
+    code_after(2.75, 0.42, "In the call of the wall:", 'sim.set_boundary("y-", "wall", contact_angle=60)', SLATE)
 
 
 @picture(5.80)
@@ -1654,9 +1681,9 @@ def post_map():
     t = np.linspace(0, 1, 400)
     for x, title, lines, calls, code in (
             (0.40, "A mean over time", ("the mean in every cell, the", "fluctuations, the stresses"),
-             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging(["velocity"], every=10); run(1000)'),
-            (6.10, "A signal in time", ("one number every few steps,", "then its main frequency"),
-             ("post.dominant_frequency()", "post.time_spectrum()"), "monitor(energy=sim.kinetic_energy).run(1000, every=50)")):
+             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging("velocity", every=0.1); run(time=10)'),
+            (6.10, "A signal in time", ("the flow at one point, many", "times; its main frequency"),
+             ("post.dominant_frequency()", "post.time_spectrum()"), "run_probes(10, [(0.2, 0.1)], every=0.01)")):
         card(x, 1.02, 5.50, 1.95, RED, title)
         at = plot(x + 0.20, 1.45, 2.55, 1.06)
         if x < 1:                                        # the velocity in one cell, its samples, their mean and rms
@@ -1680,9 +1707,9 @@ def post_map():
         for k, call in enumerate(calls):
             say(x + 2.95, 1.90 - 0.20 * k, call, RED, 10.5, zorder=6, **MONO)
         say(x + 0.20, 1.22, code, INK, 10, zorder=6, **MONO)
-    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", "scalar:1") or an array of your own. Wall and obstacle cells are left out.',
+    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", the name of a scalar) or an array of your own. Wall and obstacle cells are left out.',
         fs=10.8)
-    say(0.40, 0.44, "With lf.Simulation the calls are on sim.solver, for example sim.solver.vorticity(), in lattice units.", GREY, 10.8)
+    say(0.40, 0.44, "With lf.Simulation: positions in m, times in s, results in SI units. An lf.Solver has the same names, in lattice units.", GREY, 10.8)
 
 
 def nine_numbers():
@@ -2330,7 +2357,7 @@ def ready_formulas():
     tiles = ((blood, "Blood", "bio", "viscosity boundary"), (mud, "Paint, mud, polymers", "rheology", "viscosity"),
              (fluids, "Water, air, oil", "materials", "properties"), (chemicals, "Chemistry", "chemistry", "reaction"),
              (populations, "Populations, plankton", "ecology", "reaction"), (spots, "Patterns and fronts", "patterns", "reaction"),
-             (sea, "The sea surface", "ocean", "boundary drift"), (mantle, "The Earth's mantle", "geo", "viscosity buoyancy"),
+             (sea, "The sea surface", "ocean", "boundary drift buoyancy"), (mantle, "The Earth's mantle", "geo", "viscosity buoyancy"),
              (smoke, "Wind and smoke", "atmosphere", "boundary source"), (heat, "Heating and cooling", "energy", "boundary source"),
              (grains, "Filters, packed beds", "porous", "resistance reaction"), (mixer, "Small channels", "microfluidics", "boundary"))
     for k, (sketch, title, module, gives) in enumerate(tiles):
@@ -2342,7 +2369,7 @@ def ready_formulas():
         sketch()
         x = x0 + 0.17
         for g in gives.split():
-            x += size(ax.text(x, y0 + 0.24, g, fontsize=10, color=terms[g], va="center", weight="bold"))[0] + 0.12
+            x += size(ax.text(x, y0 + 0.24, g, fontsize=9.4, color=terms[g], va="center", weight="bold"))[0] + 0.08
 
 
 @picture(7.3)
@@ -2461,6 +2488,55 @@ def adaptive_refinement():
         say(x + 0.26, yb + e - 0.40 - 0.27 * k, text)
     say(x, 0.60, "Density and momentum are the same")
     say(x, 0.36, "before and after a change")
+
+
+@picture(5.30)
+def vessel_steps():
+    """The set-up of examples/branching_vessel.py: surface, openings, blocks (vessel_blocks.txt; the one solid block
+    that is stored for all blocks without fluid is left out)."""
+    band(0.15, 5.15, "A vessel in three steps: its surface, its ends, its grid")
+    rows = np.loadtxt(HERE / "vessel_blocks.txt")
+    blocks, line, cuts = (rows[rows[:, 0] == k, 1:] for k in range(3))
+    blocks = blocks[1:]
+    s, y0, solid = 0.0735, 1.12, tint(SLATE, 0.30)                 # inches per mm; lower edge; colour of the solid
+
+    def vessel(k, colour, **more):
+        x0 = 0.42 + 3.84 * k + s * 3.75
+        ax.fill(x0 + s * line[:, 0], y0 + s * (line[:, 1] + 20.05), fc=colour, ec=INK, lw=1.2, **more)
+        return lambda x, y: (x0 + s * x, y0 + s * (y + 20.05))
+
+    for k, title, code, below in (
+            (0, "1  The surface", 'add_geometry(vessel, fluid="inside")', ("a closed surface of triangles, for", "example an STL file from a scan")),
+            (1, "2  The ends", "add_opening(centre, normal, radius, ...)", ("a flat cut in any direction; the normal", "points into the vessel")),
+            (2, "3  The grid", "lf.Simulation(..., refine=[])", ("only the blocks at the vessel are stored:", "112 of 624, each with 16 × 16 × 16 cells"))):
+        x = 0.42 + 3.84 * k
+        say(x, 4.52, title, fs=13, weight="bold")
+        say(x, 4.22, code, BLUE, 10.5, **MONO)
+        ax.add_patch(Rectangle((x, y0), 48 * s, 39 * s, fc="white" if k == 2 else solid, ec=tint(SLATE, 0.6), lw=0.8, zorder=1))
+        say(x, 0.80, below[0])
+        say(x, 0.54, below[1])
+
+    at = vessel(0, tint(BLUE, 0.30), zorder=3)
+    say(*at(1.0, 0), "fluid", fs=11, zorder=5)
+    say(*at(1.0, 12.5), "solid", fs=11, zorder=5)
+
+    at = vessel(1, tint(BLUE, 0.30), zorder=3)
+    for x, y, r, p, q in cuts:
+        behind = np.array([(0, 1.5 * r), (0, -1.5 * r), (-3.5, -1.5 * r), (-3.5, 1.5 * r)]) @ np.array([(p, q), (-q, p)])
+        ax.fill(*at(x + behind[:, 0], y + behind[:, 1]), fc=solid, ec="none", zorder=4)
+        ax.plot(*at(x + np.array([-1.5, 1.5]) * r * -q, y + np.array([-1.5, 1.5]) * r * p), color=RED, lw=2.4, zorder=6)
+        arrow(at(x, y), at(x + 5 * p, y + 5 * q), RED, lw=1.6)
+    say(*at(-2.6, -4.4), "velocity=", BLUE, 10.5, zorder=8, **MONO)
+    say(*at(43.6, -1.3), "pressure=", BLUE, 10.5, ha="right", zorder=8, **MONO)
+    say(*at(1.0, 3.6), "normal", RED, 11, zorder=8)
+
+    at = vessel(2, tint(BLUE, 0.45), zorder=4)
+    for i in range(16):
+        for j in range(13):
+            ax.add_patch(Rectangle(at(3 * i - 3.75, 3 * j - 20.05), 3 * s, 3 * s, fc="none", ec=tint(SLATE, 0.28), lw=0.6, zorder=2))
+    for x, y, e, *_ in blocks:
+        ax.add_patch(Rectangle(at(x, y), e * s, e * s, fc=tint(GREEN, 0.20), ec=GREEN, lw=1.0, zorder=3))
+    say(*at(-2.6, 12.5), "not stored", GREY, 11, zorder=5)
 
 
 if __name__ == "__main__":

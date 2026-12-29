@@ -612,7 +612,7 @@ launches in 10 steps) / 10, so the set-up drops out). `results/kernels_per_step.
 | body, IBM static or moving | **11** | `ibm_moments`, 4 × `ibm_interpolate`, 4 × `ibm_spread`, `stream_collide`, `ibm_move` | **24** | **6** |
 | refined, 1 level | 1 | `block_stream_collide` | 0 | 0 |
 | refined, + level-1 box | 9 | 3 × (`halo_fill`, `block_stream_collide`, `store_moments`) | 0 | 0 |
-| phase field | 2 | `phase_sum`, `phase_stream_collide` | 0 | 0 |
+| phase field (`scheme="lattice"`) | 2 | `phase_sum`, `phase_stream_collide` | 0 | 0 |
 
 The fences counted here are the ones the code asks for (named fences inside
 `deep_copy`, allocation and `fence()` calls), not the fences the tool itself
@@ -624,8 +624,9 @@ A nonzero body force, any boundary cell or a porous zone switch the kernel
 to `General = true` (§2.3): it then reads the cell's own id, the ids of the
 upstream neighbours, the boundary table entry and the force; still one kernel
 per step. Boundary cells return at once and do no work. A porous zone also needs
-`Sources = true`: only these kernels hold the rule for its surface
-([time step](algorithms/time_step.md)).
+`Sources = true` and two small kernels before the step, for the cells at its surface only: `lattiflow::porous_sides`
+stores density, momentum and drag of each of them, and `lattiflow::porous_jump` computes from these what the
+surface changes ([time step](algorithms/time_step.md)). What this costs is in §7.4.
 
 ### 6.2 Scalars and buoyancy
 
@@ -708,7 +709,8 @@ then two steps of the next finer level. With one level only the block kernel
 runs (one launch per step, like the regular solver); each extra level adds
 `halo_fill` and `store_moments` and twice the steps of the level above. The
 block layout also reads the neighbours across block faces from other blocks,
-and the halo cells are extra memory.
+and the halo cells are extra memory. On a GPU the rows of a block also have a few unused places, which
+makes the step faster ([blocks](algorithms/refined_blocks.md)).
 
 ### 6.6 Phase field
 
@@ -719,6 +721,15 @@ interface force from $\nabla\phi$ and $\nabla^2\phi$, the collisions). It
 moves twice the populations of a plain flow plus $\phi$, $p$ and $\mathbf u$
 per cell (`phase_bytes()`), and reads $\phi$ of the neighbours for the
 gradients.
+
+With `scheme="weno5"` the kernel `phase_move` takes the place of `phase_sum`, and there are no $h$: 26 values per
+cell instead of 41 in 2D, and 47 instead of 81 in 3D (D3Q19). On an RTX 2000 Ada (1024² and 128³ cells, TRT) a
+step takes 0.77 ms instead of 1.01 ms in 2D and 2.96 ms instead of 3.80 ms in 3D in single precision. In double
+precision, where this GPU is short of arithmetic and not of memory speed, it takes 14.4 ms instead of 8.4 ms, and 41.4 ms
+instead of 29.8 ms.
+
+If there are walls, the small kernel `wall_phase` runs between the two. With it a step took 2 % longer in 2D and
+6 % longer in 3D (2048 × 1024 and 192³ cells between two walls, double precision, A30).
 
 ---
 
@@ -923,6 +934,10 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
   extra time is 0.56 and 0.37.
+- **A porous zone** makes the kernel longer for every cell (§2.3) and adds two kernels for its surface (§6.1).
+  In double precision a step takes 2.0 to 2.6 times as long as in a periodic box without a zone (RTX 2000 Ada, 160³
+  cells; the zone is a quarter of the box, a ball or the whole box). With a quarter of the box, 2.5 % of the cells lie
+  at the surface, and its two kernels take 11 % of the step in double and 38 % in single precision.
 - **IBM costs 1.4 steps extra in 2D** (0.58 ms per step for one disc): 10
   small kernels, 6 deep copies and 24 fences per step (§6.4); with a fence
   the GPU idles while the host launches the next kernel.

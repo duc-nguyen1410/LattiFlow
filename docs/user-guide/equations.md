@@ -107,6 +107,7 @@ says so.
 |---|---|
 | no slip | `sim.set_boundary("y-", "wall")` |
 | moving wall | `sim.set_boundary("y+", "wall", velocity=(U, 0))` |
+| contact angle of [two fluids](two-phase.md#the-contact-angle-at-a-wall) at a wall, in degrees | `sim.set_boundary("y-", "wall", contact_angle=60)` |
 | stress-free wall (free slip, symmetry plane), no flow through | `sim.set_boundary("y-", "free_slip")`; `"stress_free"` and `"symmetry"` are other names for it |
 | wall moving or heated in time | `sim.set_boundary("y-", "wall", velocity=lambda t: (U * np.cos(w * t), 0), scalar={"T": lambda t: np.sin(w * t)})`; the same for inlets ([units guide](../units-guide.md#walls-inlets-and-bodies-that-depend-on-time)) |
 | slip length | `sim.set_boundary("y-", "partial_slip", slip_length=b)` |
@@ -189,7 +190,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | Flow, scalars and every term on this page, bodies at rest | yes | yes |
 | [Moving and spring-mounted bodies](bodies.md) | yes | yes |
 | [Porous media](porous-media.md) | yes | yes |
-| [Two-phase flow](two-phase.md) | yes | in 2D, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
+| [Two-phase flow](two-phase.md) | yes | yes, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |
 | [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
 

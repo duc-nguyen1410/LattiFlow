@@ -72,7 +72,9 @@ precision and needs a build with single precision (`-DLATTIFLOW_SINGLE_PRECISION
 Each figure script writes a CSV (or .npz) file and a PNG next to itself;
 `--plot` redraws the figure without running.
 
-**Units.** Everything is in lattice units, $\Delta x = \Delta t = 1$, unless
+**Units.** With `lf.Simulation` the same calls take metres and seconds and return SI units
+([Post-processing in brief](user-guide/post-processing.md)). This guide uses `lf.Solver`, where
+everything is in lattice units, $\Delta x = \Delta t = 1$, unless
 you pass a grid spacing `dx`. Derivatives then scale with $1/\Delta x$ and
 integrals with $\Delta x^d$.
 
@@ -277,6 +279,12 @@ It is exact for a quadratic profile, first order $(u_1 - u_0)/\Delta x$
 with only two fluid cells, and summed over the faces at a corner. Pressure
 outlets are not walls.
 
+On a curved wall this sees the steps of the cells. For a shape of `add_geometry`
+use `Simulation.surface_shear_stress(id)`: the stress on each triangle of the
+surface (2D: each side), from the velocity at points above it. The part of a vessel
+behind an opening holds fluid at rest and has the stress 0: leave it out of a mean by
+the `position` of the triangles.
+
 **Stream function** (2D, `stream_function`). With $u = \partial\psi/\partial y$,
 $v = -\partial\psi/\partial x$, the code integrates with the trapezoidal
 rule along two paths, first $x$ then $y$, and first $y$ then $x$, and
@@ -468,7 +476,9 @@ Rules that hold for all of them:
 3. **Double accumulation**, also for a single-precision solver.
 4. `surface_integral` sums over a plane of **cell centres**, not over the
    half-way wall faces. `flux_through(axis, index)` is the surface integral
-   of $u_{axis}$ (Python).
+   of $u_{axis}$ (Python). For the flow through an inlet, an outlet or an
+   opening in any direction use `flow_rate(id)`: the exact exchange with the
+   cells beside it.
 
 **Check** ([`reductions.py`](post/reductions.py), part a): every operation
 against NumPy over the fluid cells, with walls, a porous zone, a box, a
@@ -863,7 +873,8 @@ for vorticity, Q, strain rate, `avg:velocity`, `rms:velocity`,
 strain rate in 3D. Use the parser to load LattiFlow output without VTK.
 
 For a time series use `lattiflow.VtkSeries` (a `.pvd` file that lists the
-snapshots). On a refined grid the `extra` fields are written for every level.
+snapshots). `Simulation.write_vtk` and `Simulation.vtk_series` write the same files in
+m, s and SI units. On a refined grid the `extra` fields are written for every level.
 
 ### 8.1 Checkpoint and restart
 
