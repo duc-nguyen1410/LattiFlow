@@ -89,6 +89,9 @@ All notable changes to LattiFlow are listed here. The format follows
   side by side.
 - Ready formulas for the sea: the real density of seawater and fresh water as buoyancy, and the numbers of double diffusion. Page
   of `cold_water.py`, water under ice, against published numbers.
+- Algorithm pages, GPU guide and Performance: the kernel for the surfaces of porous zones, the rows of a block on a GPU, the short
+  form of sharp scalars with `bounds` and eddy diffusivity.
+- LBM guide: formula (2.1) is there again. Browsers showed an error message in its place.
 - Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
   scalar in its window of flow steps.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,

@@ -249,17 +249,17 @@ cells that no rule for boundaries concerns, and `ScalarStage` on a list of the o
 | no boundary cell within 3 cells along an axis, and none among its $3^d - 1$ neighbours | `InnerStage` |
 | the others | `ScalarStage`, from the list of `fv_rule_cells()` |
 
-Both forms hold for all face values, with sources, a sponge layer and a window in parts, and do the same
+Both forms hold for all face values, with sources, a sponge layer, a window in parts,
+[`bounds=`](#bounds-for-the-other-schemes) and an [eddy diffusivity](#eddy-diffusivity), and do the same
 sums in the same order: the results are the same to round-off (`tests/test_weno_inner.cpp`).
 `fv_short_form()` decides. It gives the full form for all cells on a CPU, in a box with fewer than 3
-cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes) or with an
-[eddy diffusivity](#eddy-diffusivity), and for a stage
+cells along an axis, and for a stage
 with an option that `InnerStage` does not know: it counts the members of `ScalarStage`, so a new one
 makes a run slower until `InnerStage` has it, never wrong.
 
 On a refined grid one kernel holds both forms: `FvStage` (`refined_weno_advance.hpp`) takes the short one
-in the blocks without a boundary cell, and the full one in the other blocks, on a CPU, with `bounds=` and with an eddy
-diffusivity. A list of blocks for each form was not faster.
+in the blocks without a boundary cell, and the full one in the other blocks and on a CPU. A list of blocks for
+each form was not faster.
 
 **Two or three stages.** Without diffusion a wave must not grow. The table gives the largest
 growth of a wave per window at the Courant number $m \sum_a |u_a| = 1/2$ of the window rule, and the
@@ -667,8 +667,9 @@ same cases, on the regular grid and on refined ones. Largest values measured, do
   `bounds`, on the CPU bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
   without `bounds` and the largest 14 to 27 %; the orders are 2.0 and 1.9. The interpolation between the levels takes the
   free scalar out of $[0, 1]$ there, by about its error, and the limiter takes that back;
-- where no share is below 1, `bounds` change no bit. One exception: on a GPU `"weno5"` without `bounds`
-  runs in the [short form](#time-one-runge-kutta-step-per-window-of-flow-steps), and the two differ by up to 4.5 eps in 40 steps;
+- where no share is below 1, `bounds` change no bit. One exception: on a GPU `"weno5"` with and without them differed
+  by up to 4.5 eps in 40 steps, measured when only the scalar without `bounds` ran in the
+  [short form](#time-one-runge-kutta-step-per-window-of-flow-steps);
 - walls with exchange keep $[0, 1]$; with a given flux into the fluid nothing falls below 0, with one out of it nothing
   rises above 1, but for at most 7 eps in runs with random walls, inlets, outlets and blocks in 2D and 3D;
 - single precision: outside by up to 30 eps (of $1.2\cdot10^{-7}$) in 480 steps on a refined grid. That is round-off:
@@ -742,10 +743,10 @@ that is for three time steps:
   | 3D, two levels | 2.00 | 4.66 | 5.26 |
   | 3D, three levels | 6.3 | 14.4 | 15.5 |
 
-- Slower with `bounds`: two more passes over the cells per window (on every level of a refined grid), and on a GPU no
-  short form of the stages ([above](#time-one-runge-kutta-step-per-window-of-flow-steps)). Time in ms per step in
-  the same stream, with sharp fronts (NVIDIA A30, double precision; regular grids of 1024 × 512 and 128 × 128 × 96 cells,
-  the two levels as in the table above):
+- Slower with `bounds`: two more passes over the cells per window (on every level of a refined grid). Time in ms per step
+  in the same stream, with sharp fronts (NVIDIA A30, double precision; regular grids of 1024 × 512 and 128 × 128 × 96 cells,
+  the two levels as in the table above), measured before the
+  [short form of the stages](#time-one-runge-kutta-step-per-window-of-flow-steps) held `bounds`:
 
   | Grid | `"weno5"` | `"weno5"` with `bounds` | `"fv"` |
   | --- | --- | --- | --- |
@@ -753,3 +754,6 @@ that is for three time steps:
   | 3D, regular | 1.08 | 1.71 | 0.97 |
   | 2D, two levels | 0.73 | 1.45 | 0.63 |
   | 3D, two levels | 5.2 | 8.0 | 4.6 |
+
+  With the short form these regular grids run faster on an NVIDIA RTX 2000 Ada. In single precision: with `bounds` 1.9 times
+  as fast in 2D and 1.3 times in 3D, with an eddy diffusivity 1.8 and 1.5 times. In double precision at most 1.1 times.

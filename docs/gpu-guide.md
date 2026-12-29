@@ -624,8 +624,8 @@ A nonzero body force, any boundary cell or a porous zone switch the kernel
 to `General = true` (§2.3): it then reads the cell's own id, the ids of the
 upstream neighbours, the boundary table entry and the force; still one kernel
 per step. Boundary cells return at once and do no work. A porous zone also needs
-`Sources = true`: only these kernels hold the rule for its surface
-([time step](algorithms/time_step.md)).
+`Sources = true` and a second, small kernel before the step: `lattiflow::porous_jump` computes, for
+the cells there, what the surface of the zone changes ([time step](algorithms/time_step.md)).
 
 ### 6.2 Scalars and buoyancy
 
@@ -708,7 +708,8 @@ then two steps of the next finer level. With one level only the block kernel
 runs (one launch per step, like the regular solver); each extra level adds
 `halo_fill` and `store_moments` and twice the steps of the level above. The
 block layout also reads the neighbours across block faces from other blocks,
-and the halo cells are extra memory.
+and the halo cells are extra memory. On a GPU the rows of a block also have a few unused places, which
+makes the step faster ([blocks](algorithms/refined_blocks.md)).
 
 ### 6.6 Phase field
 

@@ -79,7 +79,7 @@ All values are in lattice units.
 | `scalar` | for each scalar, the relaxation time $\tau_s = \tfrac12 + D / c_s^2$ of its lattice diffusivity D = `sim.scalar_diffusivity(i)` | $\tau_s$ below 0.51; above 1.75 | $\tau_s$ below 0.55; above 1.2 |
 | `scalar` | for each scalar, the distance of its mean from its `reference`, and the spread of its values | distance above 20 times the spread: [give the constant part](scalars.md#give-a-large-constant-part-as-the-reference) as `reference=` | – |
 | `force` | with buoyancy or a force per cell, `forcing="guo"` and tau above 1: the false stress over the friction, $3\nu U k$ | | above 0.001 |
-| `drag` | the part of the velocity that a [force formula](own-terms.md#a-force-a-flow-that-swings-back-and-forth) takes away per time step, at rest and at the largest speed expected | above 0.33; above 0.2 with tau above 1.5; with plain BGK above 2 (tau − ½) | – |
+| `drag` | the part of the velocity that a [force formula](own-terms.md#a-force-a-flow-that-swings-back-and-forth) takes away per time step, at rest and at the largest speed expected | above 0.33; above 0.2 with tau above 1.5; with BGK above 2 (tau − ½); with TRT and MRT above 0.2 + 40 (tau − ½) | – |
 | `reaction` | the largest rate of the [reactions](own-terms.md) times the time step | above 1 | – |
 | `contact_angle` | the [contact angle](two-phase.md#the-contact-angle-at-a-wall) of each wall | outside 30 to 150 degrees, the tested range; any but 90 degrees without two fluids, where it has no effect | – |
 | `memory` | `sim.memory_bytes` | | always |

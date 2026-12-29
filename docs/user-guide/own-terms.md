@@ -176,7 +176,7 @@ A force can also read the velocity, for example the turning of the wind on a rot
 Earth, `lambda y, u, v: (f(y) * v, -f(y) * u)`.
 
 A **drag** as a formula has a limit: in one time step it can take away 33 % of the velocity.
-Above it small errors grow until the run fails. Plain BGK holds less, the part
+Above it small errors grow until the run fails. BGK holds less, the part
 $2\,(\tau - \tfrac12)$ with $\tau$ = `sim.tau()`: 2 % at $\tau = 0.51$, 20 % at $\tau = 0.6$. With
 `collision="trt"` it is 33 % at every $\tau$ from 0.505 to 1. The run warns once when a drag is
 too strong ([where the limit comes from](../source-sponge-guide.md#the-limit-of-a-drag-that-is-a-formula)).

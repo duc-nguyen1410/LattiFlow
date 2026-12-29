@@ -13,9 +13,12 @@ host.
 
 - A block has $B^d$ interior cells ($B$ = 16, 32 or 64) plus a one-cell
   halo: $(B+2)^d$ padded cells. Populations are stored as `f(cell, i, block)`
-  (`LayoutLeft`: one block's cells contiguous, x fastest). Each row has a few
-  unused places, so that its interior cells fill whole 32-byte pieces of GPU
-  memory. This makes the time step on a GPU faster.
+  (`LayoutLeft`: one block's cells contiguous, x fastest). On a GPU a row has
+  $B + 4$ places in double and $B + 8$ in single precision, a few of them unused, so that its
+  interior cells start at a 32-byte place of the memory. With $B$ = 16 the populations take 11 % or 33 %
+  more memory, and a 3D grid of blocks runs 1.36 or 1.60 times as fast
+  ([performance](../resources/performance.md)). On a CPU a row has $B + 2$ places: longer
+  rows took 7 % (double) and 16 % (single) more time there in 3D.
 - `index(x, y, z)`: padded index of block-local cell (x, y, z), each in
   −1 … B (−1 and B are halo cells). `up(cx, cy, cz)`: index offset of the
   upstream neighbour $\mathbf{x} - \mathbf{c}_i$. `coords(r, …)`: interior

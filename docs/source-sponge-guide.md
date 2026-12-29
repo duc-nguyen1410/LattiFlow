@@ -333,16 +333,22 @@ D2Q9:
 | $\tau$ | 0.501 | 0.505 | 0.51 | 0.55 | 0.6 | 0.7 to 1 | 1.5 | 2 |
 |---|---|---|---|---|---|---|---|---|
 | BGK | 0.002 | 0.010 | 0.020 | 0.10 | 0.20 | 0.34 | 0.33 | 0.22 |
-| TRT, $\Lambda = 3/16$ | 0.26 | 0.34 | 0.34 | 0.34 | 0.34 | 0.34 | 0.31 | 0.20 |
+| TRT, $\Lambda = 3/16$ (less near $\tau = \tfrac12$, [as in every run](collision-guide.md#32-the-magic-parameter-λ)) | 0.25 | 0.34 | 0.34 | 0.34 | 0.34 | 0.34 | 0.31 | 0.20 |
 
 BGK close to $\tau = \tfrac12$ holds only $2\,(\tau - \tfrac12)$. Runs of 3000 steps with small noise agree, in 2D and 3D:
 0.33 holds and 0.36 grows, with BGK at $\tau = 0.8$ and with TRT (in 3D also MRT) at $\tau = 0.51$. BGK at $\tau = 0.51$ holds 0.018 and fails
 at 0.024, and at $\tau = 2$ (2D) it holds 0.21 and fails at 0.24. The test `test_drag_limit.py` checks that the warning comes where a run
 fails.
 
-So a run and [`lattiflow.check`](user-guide/preflight.md) warn above 0.33, above 0.2 if $\tau > 1.5$, and with plain BGK above
-$2\,(\tau - \tfrac12)$. A smaller time step (a lower `lattice_velocity`) makes $k$ smaller. Below $\tau = 0.505$ TRT holds a little less
-than the warning says.
+So a run and [`lattiflow.check`](user-guide/preflight.md) warn above 0.33, or above a lower value:
+
+- 0.2 if $\tau > 1.5$;
+- $2\,(\tau - \tfrac12)$ with BGK, also with an eddy viscosity (`smagorinsky=`), because a weak flow has none;
+- $0.2 + 40\,(\tau - \tfrac12)$ with TRT and MRT, which counts below $\tau = 0.5033$. At $\tau = 0.501$ runs hold 0.24 and
+  fail at 0.26 (3D).
+
+A smaller time step (a lower `lattice_velocity`) makes $k$ smaller. With BGK close to $\tau = \tfrac12$ that does not help,
+because the limit becomes smaller too. Use `collision="trt"` there.
 
 ### 2.6 A rotating frame: `set_rotation`
 

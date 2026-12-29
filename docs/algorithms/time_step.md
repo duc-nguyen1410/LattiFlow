@@ -46,13 +46,14 @@ flowchart TD
 
 Steps 1 and 2: the pre-collision populations `f[Q]` of one fluid cell.
 `stream()` pulls from the neighbours; with `General` it then calls
-`apply_boundaries()` for links that come from boundary cells. At the surface of a porous zone
-`porous_surface()` then corrects the populations for the pressure on the solid part
-([methods §9](../methods.md#9-porous-media-brinkmanforchheimer)). Only the kernels with `Sources`
-([below](#streamcollide--the-kernel)) hold this rule, and they call it as a function on a copy of
-`f`. Compiled into all kernels with `General` it slowed down every cell, also without a porous zone:
-a 3D flow between two walls (160³ cells, double precision) ran at 755 instead of 4,380 million cells
-per second on an A100.
+`apply_boundaries()` for links that come from boundary cells.
+
+At the surface of a porous zone the populations also feel the pressure on the solid part
+([methods §9](../methods.md#9-porous-media-brinkmanforchheimer)). Few cells need this rule, `porous_surface()`,
+but inside the step it slows down all of them: a 3D flow between two walls (160³ cells, double precision),
+without any porous zone, ran at 755 instead of 4,380 million cells per second on an A100. So a kernel of its
+own, `porous_jump()`, computes it before the step for the cells of a list (`CellValues` in `cell_values.hpp`), and
+`pull_cell()` adds the stored values. Only the kernels with `Sources` ([below](#streamcollide--the-kernel)) do so.
 
 ## `flow_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, store, omega, fx, fy, fz, own_id, lev, rho, ux, uy, uz, links, model, ghost, extra, sponge)`
 
@@ -116,8 +117,8 @@ A third switch, `Sources`, is `true` when a force per cell, a sponge layer, a
 scalar source term, a stress on a free-slip face or a porous zone is set
 (`set_body_force_field`, `set_sponge`, `set_scalar_source`, `stress=` of a
 boundary, `add_porous`). It selects a separate instantiation of the kernel that
-reads the force, the sponge rate and target, holds the rules for the stress and
-for the surface of a porous zone, and calls
+reads the force, the sponge rate and target, holds the rule for the stress, adds
+the values of `porous_jump()`, and calls
 `ScalarSet::update_source()` instead of `update()`. Without them the kernel
 gets `ForcingBase`, `ScalarSetBase` and `NoSponge`: the same code and the
 same data as before these features existed, and the same speed.

@@ -65,16 +65,23 @@ measured in the heavy fluid.
 import numpy as np
 import lattiflow as lf
 
-R = 1e-4                                                 # m: half a disc of water in oil
-sim = lf.Simulation(x=(-3 * R, 3 * R), y=(0, 2 * R), ref_length=R, cells=16, ref_velocity=0.55,
-                    viscosity=1e-5, lattice_velocity=0.04, periodic=(True, False))
-sim.set_boundary("y-", "wall", contact_angle=60)         # degrees, measured in the heavy fluid
-sim.set_boundary("y+", "wall")                           # 90 degrees, the default
-sim.add_phase_field(density=(900, 1000), viscosity=(1e-5, 1e-6), surface_tension=0.03)
-sim.set_phase(distance=lambda x, y: R - np.hypot(x, y))  # > 0 in the heavy fluid
+# half a disc of water in oil, with a radius of 0.1 mm
+R = 1e-4
+sim = lf.Simulation(x=(-3 * R, 3 * R), y=(0, 2 * R), ref_length=R, cells=16,
+                    ref_velocity=0.55, viscosity=1e-5, lattice_velocity=0.04,
+                    periodic=(True, False))
+# degrees, measured in the heavy fluid; the default is 90
+sim.set_boundary("y-", "wall", contact_angle=60)
+sim.set_boundary("y+", "wall")
+sim.add_phase_field(density=(900, 1000), viscosity=(1e-5, 1e-6),
+                    surface_tension=0.03)
+# distance= is above 0 in the heavy fluid
+sim.set_phase(distance=lambda x, y: R - np.hypot(x, y))
 sim.run(time=0.004)
+
 water = sim.phase() > 0.5
-print(f"{water.any(axis=1).sum() / 16:.2f} R wide and {water.any(axis=0).sum() / 16:.2f} R high")
+wide, high = water.any(axis=1).sum() / 16, water.any(axis=0).sum() / 16
+print(f"{wide:.2f} R wide and {high:.2f} R high")
 ```
 
 It prints `2.75 R wide and 0.81 R high`. A part of a circle with the same area and an angle of 60° is

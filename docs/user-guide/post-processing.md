@@ -52,7 +52,8 @@ vorticity = sim.vorticity()                    # in 1/s
 q = sim.q_criterion()                          # in 1/s2, above 0 in a vortex
 print(f"a vortex in {100 * (q > 0).mean():.0f} % of the cells")
 
-sim.write_vtk("rod", extra=("vorticity", "avg:velocity"))   # rod.vti for ParaView
+# rod.vti for ParaView
+sim.write_vtk("rod", extra=("vorticity", "avg:velocity"))
 ```
 
 It prints

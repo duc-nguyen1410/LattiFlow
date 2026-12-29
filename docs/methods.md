@@ -837,7 +837,7 @@ cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision is available for this (`collision="trt"`;
 see [collision-guide.md](collision-guide.md)).
 
-**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()` and `porous_surface()` in `flow_cell.hpp`.
+**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()` and `porous_surface()` in `flow_cell.hpp`, which `porous_jump()` of the solvers calls.
 
 Derivation of the model, exact solutions and validation: [scalar-porous-guide.md §5](scalar-porous-guide.md#5-porous-media).
 
@@ -1384,10 +1384,10 @@ $\sigma_{f\to c}$.
   centre, so on the finest level it equals `density()` etc.
 - MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
 
-Measured cost: on a GPU a refined run reaches 62–71 % of the regular solver's
+Measured cost: on a GPU a refined run of version 0.4.0 reaches 62–71 % of the regular solver's
 speed per cell update in 2D and 41–62 % in 3D (NVIDIA A30,
 [performance](resources/performance.md)): more kernel launches and the interface
-work.
+work. Later versions store the blocks in another way and are faster.
 
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
 `make_tables`), `refined_step.hpp` (`BlockStreamCollide`),
