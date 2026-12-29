@@ -126,8 +126,8 @@ The flow is always solved by lattice Boltzmann. The interface can move in two wa
 `add_phase_field` chooses one:
 
 ```python
-sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5), surface_tension=0.03,
-                    scheme="weno5")
+sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5),
+                    surface_tension=0.03, scheme="weno5")
 ```
 
 | | `scheme="lattice"`, the default | `scheme="weno5"` |
