@@ -34,7 +34,7 @@ knows the grid: the uniform solver calls it from
 | relaxation rates | $\omega = 1/(3\nu + ½)$ (flow), $\omega_\phi = 1/(3M + ½)$ (interface) |
 | gradient | $\nabla\phi = 3\sum_i w_i \mathbf{c}_i\,\phi(\mathbf{x} + \mathbf{c}_i)$ |
 | Laplacian | $\nabla^2\phi = 6\sum_i w_i\,[\phi(\mathbf{x} + \mathbf{c}_i) - \phi(\mathbf{x})]$ |
-| behind a wall with the contact angle $\theta_c$ | $2\phi_w - \phi$, $\phi_w = 4\phi/(q + \sqrt{q^2 + 8k\phi})$, $k = 4\cos\theta_c/W$, $q = 2 - k$ |
+| behind a wall with the contact angle $\theta_c$ | $\phi - \bar\phi + \bar\phi/(\bar\phi + (1 - \bar\phi)\,e^{-k})$, $k = 4\cos\theta_c/W$ |
 | chemical potential | $\mu_\phi = 4\beta\phi(\phi - 1)(\phi - ½) - \kappa\nabla^2\phi$, $\beta = 12\sigma'/W$, $\kappa = 3\sigma' W/2$, $\sigma' = \sigma/(1 - 4/(3W^2) + 3/W^4)$ |
 | force | $\mathbf{F} = \mu_\phi\nabla\phi + \rho_m\mathbf{g} + \mathbf{F}_b - p^* c_s^2\nabla\rho + \mathbf{F}_\mu$ |
 | viscous force | $\mathbf{F}_\mu = -3\nu\omega\,\Pi\cdot\nabla\rho$, $\Pi = \sum_i \mathbf{c}_i\mathbf{c}_i (g_i - g_i^{eq})$ |

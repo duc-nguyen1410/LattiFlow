@@ -87,8 +87,9 @@ print(f"{wide:.2f} R wide and {high:.2f} R high")
 It prints `2.75 R wide and 0.81 R high`. A part of a circle with the same area and an angle of 60° is
 2.77 R wide and 0.80 R high.
 
-- **Which angles.** Between 60° and 120° a drop at rest has the angle within 1°. Small and large angles are less exact:
-  30° becomes 26°, and 150° becomes 153°. Outside 30° to 150° nothing was tested, and `lattiflow.check` warns.
+- **Which angles.** From 45° to 150° a drop at rest in 2D has the angle within 1°, and 30° becomes 28.6°. Outside 30° to
+  150° a drop does not keep its angle, and `lattiflow.check` warns. In 3D a drop of 150° needs more cells, because it
+  stands on a small circle: with a radius of 14 cells it has 155°, with 20 cells 152°.
 - **Which walls.** Every wall has its own angle, and 90° if you give none. `add_boundary` takes it too, and so does
   `add_geometry(..., method="staircase")` for a solid body.
 - **During a run.** `sim.update_boundary(plate, contact_angle=120)` changes it. `plate` is the number that
@@ -212,9 +213,9 @@ The scripts are in `docs/multiphase/`, the tests in
   1.4 % too high at R = 12 and 0.3 % at R = 32;
   spurious currents 2·10⁻⁶ (ratio 1) to 10⁻⁸ (ratio 1000) for σ = 10⁻³;
   ∫φ conserved to 10⁻¹².
-- Contact angle of drops at rest, made from half a disc of 24 cells in radius: within 1° from 60° to 120° at density
-  ratios of 1 and 1000. Smaller angles come out too small (43.1° for 45°, 25.7° for 30°), larger ones too large (152.8° for
-  150°). Liquid that the walls draw into a gap 20 cells wide is pulled with the force of theory within 2 %.
+- Contact angle of drops at rest in 2D, as large as half a disc of 24 cells in radius: within 1° from 45° to 150° at a
+  density ratio of 1, and from 60° to 150° at 1000. 30° comes out as 28.6°. Liquid that the walls draw into a gap 20 cells
+  wide is pulled with the force of theory within 1 %.
 - Oscillating drop, R = 32, against the exact linear theory with viscosity: period 2.5 to 4 %
   too long at density ratio 1, 1.4 % at 10 and 0.4 % at 100.
 - Layered Poiseuille, viscosity ratio 10: 0.1 % from the diffuse-interface

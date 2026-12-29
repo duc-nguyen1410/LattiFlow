@@ -545,7 +545,7 @@ A bubble rises in a heavier fluid with surface tension: the two cases of the ben
 
 The same drop of water on three plates with contact angles of 60, 90 and 120 degrees: at rest within 1.2 degrees.
 :::{card-footer}
-`drop_on_a_wall.py` · 27 s
+`drop_on_a_wall.py` · 14 s
 :::
 ::::
 

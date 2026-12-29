@@ -1715,11 +1715,10 @@ fused stream–collide kernel ([algorithms/phase_step.md](algorithms/phase_step.
 $h_i = h^*_{\bar i}$ (no flux of $\phi$).
 
 **Contact angle** $\theta_c$ of a wall, measured in the heavy fluid. With the normal $\mathbf e$ into the
-fluid, $\mathbf e\cdot\nabla\phi = -(4/W)\cos\theta_c\,\phi_w(1-\phi_w)$ at the wall
-(Fakhari & Bolster 2017; Liang et al. 2019). The wall lies half way between the fluid cell and the wall cell,
-so the phase there is $\phi_w = 4\phi/(q + \sqrt{q^2 + 8k\phi})$ with $k = 4\cos\theta_c/W$ and $q = 2 - k$,
-and the value behind the wall is $2\phi_w - \phi$: $\phi$ itself at 90°, the default. A diagonal link starts from the
-fluid cell in front of the wall cell that it meets
+fluid, $\mathbf e\cdot\nabla\phi = -(4/W)\cos\theta_c\,\phi(1-\phi)$ at the wall
+(Fakhari & Bolster 2017; Liang et al. 2019). So $\ln(\phi/(1-\phi))$ rises by $k = 4\cos\theta_c/W$ from the fluid
+cell to the wall cell, and the value behind the wall is $\phi/(\phi + (1-\phi)\,e^{-k})$: $\phi$ itself at 90°, the
+default. A diagonal link starts from the fluid cell in front of the wall cell that it meets
 ([derivation](multiphase-guide.md#26-walls-the-contact-angle)).
 
 **The interface by finite volumes** (`scheme="weno5"`). The same equation without $h_i$: with
@@ -1782,7 +1781,7 @@ level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 |---|---|---|
 | Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: +1.1 … 0.0 %; ratios 10, 100 and 1000: +1.4 … +0.2 %, about $0.1\,(W/R)^2$ ([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)) |
 | same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.8–2.1·10⁻⁶ (ratio 1), 5–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
-| Drop at rest on a wall, half a disc of $R$ = 24 at the start (`test_contact_angle.py`) | the angle that was given | within 1° from 60° to 120°, ratios 1 and 1000; 30° gives 25.7°, 45° 43.1°, 150° 152.8° |
+| Drop at rest on a wall, as large as half a disc of $R$ = 24, $W = 4$ (`test_contact_angle.py`) | the angle that was given | within 1° from 45° to 150° at ratio 1 and from 60° to 150° at 1000; 30° gives 28.6° at both |
 | Drop that oscillates, $R$ = 32 / 48 / 64, $W = 4$, ratio 1, $\nu = 0.01$; ratios 10 and 100, $R = 32$, $\nu = 0.02$ (`oscillation.py`) | exact linear theory of two viscous fluids ([multiphase guide §6.3](multiphase-guide.md#63-an-oscillating-drop-the-capillary-frequency)) | period +3.5 / +1.7 / +1.1 %; +1.4 % and +0.4 % |
 | Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
 | Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | sharp: 51 % / 29 %; diffuse: 2.1 % / 1.1 % (0.5 % at $W = 8$, $h = 64$); the heavy layer runs at 0.998 of the diffuse solution (0.73–0.76 in versions up to 0.3.2, which lost shear stress in the interface) |

@@ -336,31 +336,37 @@ $$
 Below 90° $\phi$ falls with the distance from the wall: the heavy fluid lies on the wall. This is the condition of
 Fakhari & Bolster (2017) and Liang et al. (2019).
 
-The wall lies half way between a fluid cell with the phase $\phi$ and the wall cell. With the value
-$\phi_w$ at the wall, the slope is $\mathbf e\cdot\nabla\phi = 2(\phi - \phi_w)$, and (2.6) becomes a
-quadratic equation for $\phi_w$. Its root between 0 and 1 is
+Divide (2.6) by $\phi(1-\phi)$. The left side is then the slope of $\ln\bigl(\phi/(1-\phi)\bigr)$, and the right side is
+a constant. So this logarithm rises by $4\cos\theta_c/W$ from a fluid cell to the wall cell behind it. With the phase
+$\phi$ in the fluid cell, the value behind the wall is
 
 $$
-\phi_w = \frac{4\phi}{q + \sqrt{q^2 + 8k\phi}},\qquad k = \frac{4\cos\theta_c}{W},\quad q = 2 - k . \tag{2.7}
+\phi_b = \frac{\phi}{\phi + (1 - \phi)\,e^{-4\cos\theta_c/W}} \tag{2.7}
 $$
 
-The value behind the wall is then $2\phi_w - \phi$ (`phase_behind_wall()` in
-[`phase_field.hpp`](../include/lattiflow/detail/cell/phase_field.hpp)). At 90° it is $\phi$ itself, a zero
-normal derivative. The root needs $W > 2|\cos\theta_c|$, so $W > 2$ is always enough.
+(`phase_behind_wall()` in [`phase_field.hpp`](../include/lattiflow/detail/cell/phase_field.hpp)). At 90° it is $\phi$
+itself, a zero normal derivative. For a flat interface that meets the wall at $\theta_c$ the step is exact, for any
+position of the interface. With the slope taken half way between the two cells instead, drops with $W = 4$ ended at
+25.7° for 30° and at 152.8° for 150°.
 
 **The diagonals.** A diagonal link into a flat wall ends in a wall cell that has another fluid cell in front of
 it. The rule starts from the phase of that cell (`phase_in_wall()`). Then all fluid cells beside the wall see
 the same value in a wall cell. With their own phase instead, drops at rest miss the angle by up to 10°.
 
-**Measured** with drops at rest in 2D, made from half a disc of 24 cells in radius, with $W = 4$. The angle is that
+**Measured** with drops at rest in 2D, as large as half a disc of 24 cells in radius, with $W = 4$. The angle is that
 of a circle through $\phi = 1/2$, without the three cells beside the wall:
 
 | Contact angle given | 30° | 45° | 60° | 90° | 120° | 150° |
 |---|---|---|---|---|---|---|
-| Density ratio 1 | 25.7° | 43.1° | 59.2° | 89.4° | 120.5° | 152.8° |
-| Density ratio 1000 | 25.5° | | 59.1° | | 120.7° | 153.7° |
+| Density ratio 1 | 28.6° | 44.1° | 59.5° | 89.4° | 120.2° | 150.0° |
+| Density ratio 1000 | 28.6° | | 59.4° | | 120.5° | 150.8° |
 
-A thin drop comes to rest slowly. For 30° and 45° two runs, one from each side, ended at the same angle. The tests are in
+A thin drop comes to rest slowly. For 30° and 45° two runs, one from each side, ended at the same angle. Outside this
+range drops do not keep their angle: one of 15° had spread to 10° at the end of its run, and one of 165° left the
+wall.
+
+In 3D, with drops as large as half a ball of 14 cells in radius, 30° gives 28.5° and 60° gives 59.5°. A drop of 150°
+stands on a small circle there. It has 155°, and 152° when the ball has 20 cells in radius. The tests are in
 [`test_contact_angle.py`](../python/tests/test_contact_angle.py), and the example
 [a drop on a wall](examples/drop_on_a_wall.md) shows three drops.
 

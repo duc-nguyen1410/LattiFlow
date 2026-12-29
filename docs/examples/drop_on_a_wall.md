@@ -57,7 +57,7 @@ The drop is then $r\,(1 - \cos\theta)$ high and $2 r \sin\theta$ wide on the wal
 |---|---|---|---|
 | 60° | 1.599 $R$ | 0.800 $R$ | 2.770 $R$ |
 | 90° | $R$ | $R$ | 2 $R$ |
-| 120° | 0.788 $R$ | 1.182 $R$ | 1.366 $R$ |
+| 120° | 0.788 $R$ | 1.183 $R$ | 1.365 $R$ |
 
 ## Result
 
@@ -69,16 +69,16 @@ The script takes the height and the area of the water and computes the angle of 
 
 | Contact angle | 12 cells across $R$ | 24 cells (default) | 48 cells | Exact |
 |---|---|---|---|---|
-| 60° | 57.8°, 0.792 $R$ high | 58.8°, 0.793 $R$ | 59.0°, 0.793 $R$ | 60°, 0.800 $R$ |
+| 60° | 58.1°, 0.795 $R$ high | 59.0°, 0.795 $R$ | 59.3°, 0.795 $R$ | 60°, 0.800 $R$ |
 | 90° | 86.9°, 0.991 $R$ | 88.8°, 0.995 $R$ | 89.4°, 0.997 $R$ | 90°, 1.000 $R$ |
-| 120° | 116.9°, 1.177 $R$ | 119.6°, 1.183 $R$ | 120.4°, 1.186 $R$ | 120°, 1.182 $R$ |
+| 120° | 116.6°, 1.176 $R$ | 119.3°, 1.182 $R$ | 120.2°, 1.184 $R$ | 120°, 1.183 $R$ |
 
-With 12 cells the angle is up to 3.1° too small, with 24 cells and more at most 1.2°. The interface is 4 cells wide on every
+With 12 cells the angle is up to 3.4° too small, with 24 cells and more at most 1.2°. The interface is 4 cells wide on every
 grid, so with 12 cells it is a third of the radius.
 
-Very small angles are less exact. With `--angles 30` the drop is still spreading after 6 ms. After 12 ms
-(`--time 0.012`) it has 25.9°, so it is 4° too flat. With `--angles 150` the drop at rest has 150.6°. More angles are in the
-[multiphase guide](../multiphase-guide.md#26-walls-the-contact-angle).
+A thin drop needs more time. With `--angles 30` it is still spreading after 6 ms. At rest, after 24 ms
+(`--time 0.024`), it has 28.1°. With `--angles 150` the drop at rest has 148.0°, and 150.1° with 48 cells. More angles
+are in the [multiphase guide](../multiphase-guide.md#26-walls-the-contact-angle).
 
 One angle for each wall is a simple model. On many real surfaces the edge of a drop moves only when its angle has
 left a range of angles; the drop here always goes to the one angle that was given.
@@ -106,13 +106,13 @@ python examples/drop_on_a_wall.py --gif drop_on_a_wall.gif
 The default command prints, besides its progress lines:
 
 ```text
-contact angle 60 degrees: the drop at rest has 58.8 degrees and is 0.793 R high
+contact angle 60 degrees: the drop at rest has 59.0 degrees and is 0.795 R high
 contact angle 90 degrees: the drop at rest has 88.8 degrees and is 0.995 R high
-contact angle 120 degrees: the drop at rest has 119.6 degrees and is 1.183 R high
+contact angle 120 degrees: the drop at rest has 119.3 degrees and is 1.182 R high
 saved drop_on_a_wall.png
 ```
 
-It takes about 27 s on 8 threads of a CPU and 6 s on a GPU (NVIDIA RTX 2000 Ada).
+It takes about 14 s on 8 threads of a CPU and 6 s on a GPU (NVIDIA RTX 2000 Ada).
 
 ## References
 
