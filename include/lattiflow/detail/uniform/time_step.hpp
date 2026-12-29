@@ -130,7 +130,7 @@ struct StreamCollide {
       Real rates[kReact ? kMaxScalars : 1];  // of reactions that read several scalars
       if constexpr (kReact) {
         if (scalars.react.mixed)
-          scalars.reaction_rates(x, y, z, nx, ny, nz, flags, table, jux, juy, juz, rates);
+          scalars.mixed_rates(x, y, z, nx, ny, nz, flags, table, jux, juy, juz, rates);
       }
       for (int s = 0; s < scalars.n; ++s) {
         const Real om = scalar_rate(model, s, scalars.omega[s], nu_t);
@@ -288,7 +288,7 @@ struct HrrStreamCollide {
       Real rates[kReact ? kMaxScalars : 1];  // of reactions that read several scalars
       if constexpr (kReact) {
         if (scalars.react.mixed)
-          scalars.reaction_rates(x, y, z, nx, ny, nz, flags, table, jux, juy, juz, rates);
+          scalars.mixed_rates(x, y, z, nx, ny, nz, flags, table, jux, juy, juz, rates);
       }
       for (int s = 0; s < scalars.n; ++s) {
         if constexpr (Sources)

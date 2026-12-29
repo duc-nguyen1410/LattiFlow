@@ -359,7 +359,7 @@ struct StepRow<Force,
       c[x] = sum;
       LATTIFLOW_UNROLL
       for (int i = 0; i < SS::Q; ++i)
-        h[i][x] = h[i][x] + om * (scalar_feq<SS>(i, sum, j[0][x], j[1][x], j[2][x], ref) - h[i][x]);
+        h[i][x] = relax_scalar<SS>(i, h[i][x], om, sum, j[0][x], j[1][x], j[2][x], ref);
     }
   }
 };

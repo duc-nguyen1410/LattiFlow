@@ -1,7 +1,6 @@
 // Force and torque on a bounce-back wall of the refined solver by momentum
-// exchange (docs/algorithms/momentum_exchange.md, docs/methods.md §12): the
-// regular solver's MomentumExchange (momentum_exchange.hpp) on the blocks of
-// one level.
+// exchange (docs/algorithms/momentum_exchange.md, docs/methods.md §12):
+// wall_force() (cell/body_force.hpp) summed over the blocks of one level.
 //
 // Every link from a fluid cell x of this level along c_k into a cell of the
 // wall carries c_k (f*_k(x) + f_i(x)) per step of this level, with f_i
@@ -23,8 +22,7 @@
 
 #include <Kokkos_Core.hpp>
 
-#include "lattiflow/detail/cell/boundary.hpp"
-#include "lattiflow/detail/cell/boundary_table.hpp"
+#include "lattiflow/detail/cell/body_force.hpp"
 #include "lattiflow/detail/cell/grid.hpp"
 #include "lattiflow/detail/refined/refined_blocks.hpp"
 #include "lattiflow/detail/refined/refined_links.hpp"
@@ -63,48 +61,19 @@ struct BlockMomentumExchange {
     const int p = Shape::index(x, y, z);
     if (is_boundary(flags(p, b))) return;
     const int row = links.at(p, b);
-    const auto link_fns = make_link_fns(
-        [&](int k) { return links.frac(row, k); },
-        [&](int k) { return double(read_up<S, B, Real>(f, nbr, x, y, z, b, k)); },
-        [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
-    for (int k = 1; k < S::Q; ++k) {
-      // downstream cell x + c_k: is it part of the wall?
-      const int pw = p - Shape::up(S::cx(k), S::cy(k), S::cz(k));
-      if (flags(pw, b) != id) continue;
-      const int i = S::opp(k);
-      BcEntry<double> e{kBcBounceBack, double(table(id).ux), double(table(id).uy),
-                        double(table(id).uz), double(table(id).rho)};
-      if (table(id).profile && bc_u.data() != nullptr) {
-        e.ux = double(table(id).amp) * double(bc_u(pw, 0, b));
-        e.uy = double(table(id).amp) * double(bc_u(pw, 1, b));
-        e.uz = double(table(id).amp) * double(bc_u(pw, 2, b));
-      }
-      double rho_w = e.rho;  // a moving wall: the local density as in boundary.hpp
-      if (table(id).local_rho && moving_links_balanced<S>(table, [&](int j) {
-            return flags(p + Shape::up(S::cx(j), S::cy(j), S::cz(j)), b);
-          })) {
-        rho_w = 0.0;
-        for (int j = 0; j < S::Q; ++j) rho_w += double(f(p, j, b));
-      }
-      const double fk = f(p, k, b), fi = f(p, i, b);
-      const double plain = bounce_back<S>(i, fk, e, rho_w);
-      const double back =
-          table(id).type == kBcPressure
-              ? pressure_link<S>(i, fk, e.rho, [&](int j) { return double(f(p, j, b)); })
-              : interpolated_bb<double>(link_fns, k, i, fk, fi, plain);
-      const double m = fk + back;  // f*_k + f_i
-      const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
-      const double q = links.frac(row, k) >= 0 ? links.frac(row, k) : 0.5;
-      const double r[3] = {
-          (coords(b, 0) * B + x + 0.5 + q * c[0]) * h - centre[0],
-          (coords(b, 1) * B + y + 0.5 + q * c[1]) * h - centre[1],
-          (S::dim == 3 ? (coords(b, 2) * B + z + 0.5 + q * c[2]) * h : 0.0) - centre[2]};
-      for (int a = 0; a < 3; ++a) acc[a] += m * c[a];
-      acc[3] += m * (r[1] * c[2] - r[2] * c[1]);
-      acc[4] += m * (r[2] * c[0] - r[0] * c[2]);
-      acc[5] += m * (r[0] * c[1] - r[1] * c[0]);
-      acc[6] += back - fk;
-    }
+    const auto id_at = [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); };
+    const int X[3] = {coords(b, 0) * B + x, coords(b, 1) * B + y, S::dim == 3 ? coords(b, 2) * B + z : 0};
+    wall_force<S>(
+        table, id, X, h, centre, id_at, [&](int j) { return double(f(p, j, b)); },
+        make_link_fns([&](int k) { return links.frac(row, k); },
+                      [&](int k) { return double(read_up<S, B, Real>(f, nbr, x, y, z, b, k)); },
+                      [&](int k) { return !is_boundary(id_at(k)); }),
+        [&](int i, double* u) {
+          if (bc_u.data() == nullptr) return false;
+          for (int a = 0; a < 3; ++a) u[a] = double(bc_u(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), a, b));
+          return true;
+        },
+        acc);
   }
 };
 

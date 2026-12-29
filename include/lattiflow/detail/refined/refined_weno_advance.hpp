@@ -374,11 +374,9 @@ struct FvStage {
   // The new value of cell p from the sum of its fluxes; r: its index with the one-cell halo.
   KOKKOS_FORCEINLINE_FUNCTION void advance(int p, int r, int blk, Real cc, double rho0, double rho1,
                                            Real div, const Real (&flux)[3]) const {
-    Real Q = dt * rate;
-    for (int ax = 0; ax < Dim; ++ax) Q += g[ax] * flux[ax];
-    if (q.data() != nullptr) Q += dt * q(r, blk);
-    if (sig.data() != nullptr)
-      Q += dt * sig(r, blk) * ((tf.data() != nullptr ? tf(r, blk) : target) - cc);
+    const Real Q = fv_source(Dim, dt, rate, q.data() != nullptr ? Real(q(r, blk)) : Real(0),
+                             sig.data() != nullptr ? Real(sig(r, blk)) : Real(0),
+                             tf.data() != nullptr ? Real(tf(r, blk)) : target, cc, g, flux);
     out(p, 0, blk) = rk.advance(Real(rho0), Real(rho1), c0(p, 0, blk), cc, Q - div);
   }
   KOKKOS_FORCEINLINE_FUNCTION void add(int p, int k, int blk, Real v) const {  // to the sums `anti`
@@ -458,17 +456,13 @@ struct FvStage {
   KOKKOS_FUNCTION void add_anti(int x, int y, int z, int blk, const FvAxis<Real, R> (&axis)[3],
                                 const Diffusivity& d) const {
     using Block = BlockShape<Dim, B, Real>;
-    const bool first = rk.a == Real(0);
-    const auto add = [&](int p, int k, Real v) { anti(p, k, blk) = first ? v : anti(p, k, blk) + v; };
-    const int r = Block::index(x, y, z);
-    for (int ax = 0; ax < Dim; ++ax) {
-      add(r, ax, fv_beyond_upwind(axis[ax], 0, fv_face_d(fv_axis_d(d, ax), 0), weight, first));
-      if (axis[ax].hi == 1 || (ax == 0 ? x : (ax == 1 ? y : z)) == B - 1)
-        add(Block::index(x + (ax == 0), y + (ax == 1), z + (ax == 2)), ax,
-            fv_beyond_upwind(axis[ax], 1, fv_face_d(fv_axis_d(d, ax), 1), weight, first));
-    }
-    const Real own = axis[0].rest + (sig.data() != nullptr ? dt * sig(r, blk) : Real(0));
-    add(r, Dim, ((first ? Real(1) : Real(0)) - weight) * own * axis[0].v[R]);
+    fv_anti(
+        Dim, axis, d, weight, rk.a == Real(0),
+        sig.data() != nullptr ? dt * Real(sig(Block::index(x, y, z), blk)) : Real(0),
+        [&](int ax) { return axis[ax].hi == 1 || (ax == 0 ? x : (ax == 1 ? y : z)) == B - 1; },
+        [&](int ax, int side, Real v) {
+          add(Block::index(x + (side == 1 && ax == 0), y + (side == 1 && ax == 1), z + (side == 1 && ax == 2)), ax, blk, v);
+        });
   }
 };
 

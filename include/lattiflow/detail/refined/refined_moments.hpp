@@ -291,7 +291,7 @@ struct StoreMoments {
       Real c = cm[s], Q;
       if (src.scalar.on[s] && sc.h_in[s].data() != nullptr) {
         if constexpr (Src::kReact)
-          src.react.solve(src.scalar, s, p, b, ru[0], ru[1], ru[2], cm[s], rates[s], c, Q);
+          src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], rates[s], c, Q);
         else
           src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], c, Q);
       }

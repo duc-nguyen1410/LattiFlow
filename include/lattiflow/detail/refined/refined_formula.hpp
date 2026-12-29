@@ -28,8 +28,8 @@ struct BlockPlaces {
   }
 };
 
-// The reactions of the scalars (set_reaction) in the cells of one level, as in ScalarSet: C = m + Q/2 with
-// Q = a - sig C + R(C) and m = sum_i h_i, solved with two evaluations of R.
+// The reactions of the scalars (set_reaction) in the cells of one level (ScalarSources, reaction_rates() in
+// scalar.hpp).
 template <class Real, class CView, class Places>
 struct BlockReactions {
   static constexpr bool kOn = true;
@@ -44,30 +44,17 @@ struct BlockReactions {
     places.at(p, b, x);
     return law.rate(s, x[0], x[1], x[2], value) * Real(places.h);
   }
-  // C and Q of scalar s with its rate r.
-  template <class Sources>
-  KOKKOS_FORCEINLINE_FUNCTION static void solve(const Sources& src, int s, int p, int b, Real jx, Real jy,
-                                                Real jz, Real m, Real r, Real& c, Real& Q) {
-    Real a, sg;
-    src.terms(s, p, b, 0, jx, jy, jz, a, sg);
-    c = (m + Real(0.5) * (a + r)) / (Real(1) + Real(0.5) * sg);
-    Q = a + r - sg * c;
-  }
   // The rates r[s] of all n scalars from their sums m[s].
   template <class Sources>
   KOKKOS_FORCEINLINE_FUNCTION void rates(int n, const Sources& src, int p, int b, Real jx, Real jy, Real jz,
                                          const Real* m, Real* r) const {
-    Real a[kMaxScalars], d[kMaxScalars], c[kMaxScalars];
+    Real a[kMaxScalars], sg[kMaxScalars];
     for (int s = 0; s < n; ++s) {
-      r[s] = a[s] = d[s] = 0;
-      if (src.on[s]) src.terms(s, p, b, 0, jx, jy, jz, a[s], d[s]);
+      a[s] = sg[s] = 0;
+      if (src.on[s]) src.terms(s, p, b, 0, jx, jy, jz, a[s], sg[s]);
       a[s] = m[s] + Real(0.5) * a[s];
-      d[s] = Real(1) + Real(0.5) * d[s];
     }
-    for (int k = 0; k < 2; ++k) {
-      for (int s = 0; s < n; ++s) c[s] = (a[s] + Real(0.5) * r[s]) / d[s];
-      for (int s = 0; s < n; ++s) r[s] = rate(s, p, b, [&](int q) { return c[q]; });
-    }
+    reaction_rates(n, a, sg, [&](int s, const auto& value) { return rate(s, p, b, value); }, r);
   }
 };
 
@@ -112,15 +99,14 @@ struct BlockSourceFill {
   }
 };
 
-// The force per cell: ForceFill of the uniform grid. sc, src, ib: force of the stored populations g.
+// The force per cell (force_in_cell()). sc, src, ib: force of the stored populations g.
 template <class S, class T, class FView, class CView, class FlagView, class TableView, class Places,
           class ScalarsT, class SrcT, class Ib>
 struct BlockForceFill {
-  using Real = typename CView::non_const_value_type;
   using SS = ScalarLattice<S>;
   ForceValue<T> value;
   Places places;
-  bool flow, velocity, extrapolate;  // as ForceFill
+  bool flow, velocity, extrapolate;  // as in force_in_cell()
   FView g;
   FlagView flags;
   TableView table;
@@ -128,7 +114,7 @@ struct BlockForceFill {
   SrcT src;
   Ib ib;
   double nu;  // of the last step on this level, for porous cells
-  CView base[3], c[kMaxScalars], b[kMaxScalars][3], force[3], prev[3], prev2[3];
+  ForceArrays<CView> a;
 
   KOKKOS_FORCEINLINE_FUNCTION void operator()(int p, int k) const {  // k: the block
     if (is_boundary(flags(p, k))) return;
@@ -138,20 +124,8 @@ struct BlockForceFill {
     if (velocity)
       block_cell_values<S, SS>(g, FView(), flags, table, sc, sc.buoy.f0[0], sc.buoy.f0[1], sc.buoy.f0[2],
                                nu, places.h, 1, p, k, u, ib, src);
-    const T h = T(places.h);
-    T before[3], before2[3], now[3], v[3];
-    if (extrapolate)
-      for (int a = 0; a < S::dim; ++a) before[a] = T(prev[a](p, k)), before2[a] = T(prev2[a](p, k));
-    for (int a = 0; a < S::dim; ++a) {
-      v[a] = h * value.at(a, x, u, [&](int s) { return c[s](p, k); }, [&](int s) { return b[s][a](p, k); });
-      if (!extrapolate) before[a] = before2[a] = v[a];
-      now[a] = v[a] + (before[a] - before2[a]);
-      if (base[a].data() != nullptr) now[a] += T(base[a](p, k));
-    }
-    for (int a = 0; a < S::dim; ++a) {
-      force[a](p, k) = Real(now[a]);
-      if (flow) prev[a](p, k) = Real(v[a]), prev2[a](p, k) = Real(before[a]);
-    }
+    force_in_cell<S::dim>(value, a, flow, extrapolate, x, u, T(places.h),
+                          [&](const CView& v) -> decltype(auto) { return v(p, k); });
   }
 };
 

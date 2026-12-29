@@ -1,5 +1,5 @@
 // Force and torque of the fluid on the medium of a porous zone on the refined
-// solver: PorousDrag (porous_force.hpp) on the blocks of one level.
+// solver: porous_force() (cell/body_force.hpp) summed over the blocks of one level.
 //
 // The kernel sums over the interior cells of every block of the level that
 // carry the id of the zone
@@ -17,8 +17,7 @@
 
 #include <Kokkos_Core.hpp>
 
-#include "lattiflow/detail/cell/boundary_table.hpp"
-#include "lattiflow/detail/cell/flow_cell.hpp"
+#include "lattiflow/detail/cell/body_force.hpp"
 #include "lattiflow/detail/refined/refined_blocks.hpp"
 #include "lattiflow/detail/refined/refined_output.hpp"
 
@@ -59,31 +58,15 @@ struct BlockPorousDrag {
     double rho[3], u[3];
     block_cell_values<S, SS>(g, none, flags, table, sc, fx, fy, fz, nu, lv, 0, p, b, rho);
     block_cell_values<S, SS>(g, none, flags, table, sc, fx, fy, fz, nu, lv, 1, p, b, u, ib, src);
-    const auto e = table(id);
-    const double speed = Kokkos::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-    const double k = rho[0] * double(e.porosity) *
-                     (nu * double(e.inv_k) * lv * lv + double(e.fe) * lv * speed);
-    const double d[3] = {k * u[0], k * u[1], k * u[2]};
     const double r[3] = {(coords(b, 0) * B + x + 0.5) * lv - centre[0],
                          (coords(b, 1) * B + y + 0.5) * lv - centre[1],
                          (S::dim == 3 ? (coords(b, 2) * B + z + 0.5) * lv : 0.0) - centre[2]};
-    const auto sum = [&](const double(&at)[3], const double(&w)[3]) {
-      for (int a = 0; a < 3; ++a) acc[a] += w[a];
-      acc[3] += at[1] * w[2] - at[2] * w[1];
-      acc[4] += at[2] * w[0] - at[0] * w[2];
-      acc[5] += at[0] * w[1] - at[1] * w[0];
-    };
-    sum(r, d);
-    porous_surface_force<S>(
-        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-        [&](int j) { return double(g(p, j, b)); }, id,
+    porous_force<S>(
+        table, id, nu, lv, rho[0], u, r,
+        [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
+        [&](int j) { return double(g(p, j, b)); },
         [&](int i, int j) { return double(read_at<S, B, Real>(g, nbr, x, y, z, b, i, j)); },
-        [&](int i, double* F) { block_given_force<S, SS, B, Real>(sc, src, nbr, x, y, z, b, i, F); }, 3 * nu, lv,
-        [&](int i, double k) {
-          const double c[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
-          sum({r[0] - 0.5 * lv * c[0], r[1] - 0.5 * lv * c[1], r[2] - 0.5 * lv * c[2]},
-              {k * c[0], k * c[1], k * c[2]});
-        });
+        [&](int i, double* F) { block_given_force<S, SS, B, Real>(sc, src, nbr, x, y, z, b, i, F); }, acc);
   }
 };
 

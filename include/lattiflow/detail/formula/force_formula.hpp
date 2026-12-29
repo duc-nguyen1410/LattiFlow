@@ -50,4 +50,40 @@ struct ForceValue {
   }
 };
 
+// The arrays per cell of a force from a formula.
+template <class CView>
+struct ForceArrays {
+  CView base[3];            // set_body_force_field, or empty
+  CView c[kMaxScalars];
+  CView b[kMaxScalars][3];  // set_buoyancy_field, or empty
+  CView force[3], prev[3], prev2[3];
+};
+
+// The force in one cell for the next step, at the position x with the velocity u, times h (2^-L on level L).
+// at(view): the value of a view in this cell. flow: the force reads the velocity or a scalar. It is then
+// g(n) + g(n-1) - g(n-2), from its values of the last three steps: exact for a value that is constant, that
+// changes linearly and that changes its sign every step. The last one matters: the lattice has such a
+// momentum, which viscosity does not damp, and with 2 g(n) - g(n-1) a drag would feed it with three times its
+// rate. extrapolate: prev and prev2 hold the values of the two steps before.
+template <int Dim, class T, class CView, class At>
+KOKKOS_FORCEINLINE_FUNCTION void force_in_cell(const ForceValue<T>& value, const ForceArrays<CView>& a, bool flow,
+                                               bool extrapolate, const T* x, const double* u, T h, const At& at) {
+  using Real = typename CView::non_const_value_type;
+  // First all reads, then all writes: on a GPU a loop that reads and overwrites prev one component
+  // after the other took three times as long.
+  T before[3], before2[3], now[3], g[3];
+  if (extrapolate)
+    for (int k = 0; k < Dim; ++k) before[k] = T(at(a.prev[k])), before2[k] = T(at(a.prev2[k]));
+  for (int k = 0; k < Dim; ++k) {
+    g[k] = h * value.at(k, x, u, [&](int s) { return at(a.c[s]); }, [&](int s) { return at(a.b[s][k]); });
+    if (!extrapolate) before[k] = before2[k] = g[k];
+    now[k] = g[k] + (before[k] - before2[k]);
+    if (a.base[k].data() != nullptr) now[k] += T(at(a.base[k]));
+  }
+  for (int k = 0; k < Dim; ++k) {
+    at(a.force[k]) = Real(now[k]);
+    if (flow) at(a.prev[k]) = Real(g[k]), at(a.prev2[k]) = Real(before[k]);
+  }
+}
+
 }  // namespace lattiflow::detail

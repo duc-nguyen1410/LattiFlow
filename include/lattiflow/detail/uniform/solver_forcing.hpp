@@ -473,15 +473,15 @@ void KokkosSolver<S, Exec, Real>::fill_force(const Force& last, double time) {
   k.nu = state_viscosity_;
   k.value.n = int(scalars_.size());
   for (int s = 0; s < k.value.n; ++s) {
-    k.c[s] = scalars_[s].fv ? scalars_[s].c_force : scalars_[s].c;
+    k.a.c[s] = scalars_[s].fv ? scalars_[s].c_force : scalars_[s].c;
     k.value.buoyant[s] = scalars_[s].buoyancy[0].data() != nullptr;
     k.value.reference[s] = scalars_[s].buoyancy_reference;
-    for (int c = 0; c < S::dim; ++c) k.b[s][c] = scalars_[s].buoyancy[c];
+    for (int c = 0; c < S::dim; ++c) k.a.b[s][c] = scalars_[s].buoyancy[c];
   }
   for (int c = 0; c < S::dim; ++c) {
-    k.base[c] = force_base_[c];
-    k.force[c] = force_field_[c];
-    k.prev[c] = force_prev_[c], k.prev2[c] = force_prev2_[c];
+    k.a.base[c] = force_base_[c];
+    k.a.force[c] = force_field_[c];
+    k.a.prev[c] = force_prev_[c], k.a.prev2[c] = force_prev2_[c];
   }
   k.nx = cfg_.nx, k.ny = cfg_.ny, k.nz = cfg_.nz;
   Kokkos::parallel_for("lattiflow::force_formula",

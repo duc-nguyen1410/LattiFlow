@@ -66,6 +66,17 @@ KOKKOS_FORCEINLINE_FUNCTION Real scalar_boundary(int i, int s, const BcEntry<Rea
   return h_own(SS::opp(i));  // zero flux
 }
 
+// The collision of population i: h_i relaxed to the value c with the rate om; with a source Q (half = 1 - om / 2).
+template <class SS, class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real relax_scalar(int i, Real h, Real om, Real c, Real jx, Real jy, Real jz, Real ref) {
+  return h - om * (h - scalar_feq<SS>(i, c, jx, jy, jz, ref));
+}
+template <class SS, class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real relax_scalar(int i, Real h, Real om, Real half, Real c, Real Q, Real jx, Real jy,
+                                              Real jz, Real ref) {
+  return relax_scalar<SS>(i, h, om, c, jx, jy, jz, ref) + half * scalar_feq<SS>(i, Q, jx, jy, jz);
+}
+
 // Source terms of the scalars (set_scalar_source, set_sponge):
 //   Q_s = rate_s + g_s . j + q_s(x) - sig(x) (C_s - Ct_s) = a - sig C_s,
 // with the mass flux j = rho u of the flow step (the flux that advects the
@@ -76,7 +87,9 @@ KOKKOS_FORCEINLINE_FUNCTION Real scalar_boundary(int i, int s, const BcEntry<Rea
 // m = sum_i h_i after streaming, solved exactly for the part linear in C,
 //   C = (m + a/2) / (1 + sig/2),   Q = a - sig C.
 // The reactions R_s (set_reaction) are kept apart: terms(), source() and value_post() are without
-// them, update_source() adds them.
+// them. A reaction makes the value implicit, C = m + Q/2 with Q = a - sig C + R(C). It is solved with two
+// evaluations of R (reaction_rates()): at the value without R, then at the value with this first rate. The
+// error of a step is of third order, so the run is of second order in time.
 template <class Real, class CView>
 struct ScalarSources {
   bool on[kMaxScalars] = {};  // scalar s has a source (else the terms below are unused)
@@ -104,6 +117,16 @@ struct ScalarSources {
                                          Real m, Real& c, Real& Q) const {
     Real a, sg;
     terms(s, x, y, z, jx, jy, jz, a, sg);
+    close(m, a, sg, c, Q);
+  }
+  // The same with the rate r of a reaction.
+  KOKKOS_FORCEINLINE_FUNCTION void solve(int s, int x, int y, int z, Real jx, Real jy, Real jz,
+                                         Real m, Real r, Real& c, Real& Q) const {
+    Real a, sg;
+    terms(s, x, y, z, jx, jy, jz, a, sg);
+    close(m, a + r, sg, c, Q);
+  }
+  KOKKOS_FORCEINLINE_FUNCTION static void close(Real m, Real a, Real sg, Real& c, Real& Q) {
     c = (m + Real(0.5) * a) / (Real(1) + Real(0.5) * sg);
     Q = a - sg * c;
   }
@@ -122,6 +145,18 @@ struct ScalarSources {
     return (m - Real(0.5) * a) / (Real(1) - Real(0.5) * sg);
   }
 };
+
+// The rates r[s] of the reactions of n scalars in one cell. m[s] = sum_i h_i + a / 2, sg[s]: ScalarSources::terms();
+// rate(s, value): R_s, 0 without a reaction, where value(q) is the value of scalar q.
+template <class Real, class Rate>
+KOKKOS_FORCEINLINE_FUNCTION void reaction_rates(int n, const Real* m, const Real* sg, const Rate& rate, Real* r) {
+  Real c[kMaxScalars];
+  for (int s = 0; s < n; ++s) r[s] = 0;
+  for (int k = 0; k < 2; ++k) {
+    for (int s = 0; s < n; ++s) c[s] = (m[s] + Real(0.5) * r[s]) / (Real(1) + Real(0.5) * sg[s]);
+    for (int s = 0; s < n; ++s) r[s] = rate(s, [&](int q) { return c[q]; });
+  }
+}
 
 template <class SS, class Real, class FView, class CView>
 struct ScalarSetBase {
@@ -153,10 +188,19 @@ struct ScalarSetBase {
   KOKKOS_FORCEINLINE_FUNCTION void update(int s, int x, int y, int z, int nx, int ny, int nz,
                                           const FlagView& flags, const TableView& table, Real jx,
                                           Real jy, Real jz, Real om) const {
+    Real h[SS::Q];
+    const Real c = pull(s, x, y, z, nx, ny, nz, flags, table, h);
+    if (c_out[s].data() != nullptr) c_out[s](x, y, z) = c;
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < SS::Q; ++i)
+      h_out[s](x, y, z, i) = relax_scalar<SS>(i, h[i], om, c, jx, jy, jz, ref[s]);
+  }
+  // Streaming and boundaries: h_i of scalar s at fluid cell (x, y, z). Returns their sum.
+  template <class FlagView, class TableView>
+  KOKKOS_FORCEINLINE_FUNCTION Real pull(int s, int x, int y, int z, int nx, int ny, int nz,
+                                        const FlagView& flags, const TableView& table, Real* h) const {
     const FViewIn& hi = h_in[s];
     const auto h_own = [&](int k) { return Real(hi(x, y, z, k)); };
-    // streaming + boundaries
-    Real h[SS::Q];
     Real c = 0;
     LATTIFLOW_UNROLL
     for (int i = 0; i < SS::Q; ++i) {
@@ -168,11 +212,7 @@ struct ScalarSetBase {
       h[i] = is_boundary(id) ? scalar_boundary<SS>(i, s, table(id), h_own) : hi(xs, ys, zs, i);
       c += h[i];
     }
-    if (c_out[s].data() != nullptr) c_out[s](x, y, z) = c;
-    // collision
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < SS::Q; ++i)
-      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz, ref[s]));
+    return c;
   }
 };
 
@@ -187,6 +227,7 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
   using Base::h_in;
   using Base::h_out;
   using Base::omega;
+  using Base::pull;
   using Base::update;
   ScalarSources<Real, CView> src;  // scalars with a source store C in c_out
   static constexpr bool kReact = React;
@@ -206,81 +247,45 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
       update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om);
       return;
     }
-    const FViewIn& hi = h_in[s];
-    const auto h_own = [&](int k) { return Real(hi(x, y, z, k)); };
-    // streaming + boundaries
-    Real h[SS::Q];
-    Real m = 0;
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < SS::Q; ++i) {
-      const int xs = wrap(x - SS::cx(i), nx);
-      const int ys = wrap(y - SS::cy(i), ny);
-      int zs = 0;
-      if constexpr (SS::dim == 3) zs = wrap(z - SS::cz(i), nz);
-      const CellId id = flags(xs, ys, zs);
-      h[i] = is_boundary(id) ? scalar_boundary<SS>(i, s, table(id), h_own) : hi(xs, ys, zs, i);
-      m += h[i];
-    }
-    Real c, Q;
-    // A reaction R (set_reaction) makes the value implicit, C = m + Q/2 with Q = a - sig C + R(C). It is
-    // solved with two evaluations of R: at the value without R, then at the value with this first rate.
-    // The error of a step is of third order, so the run is of second order in time.
+    Real h[SS::Q], c, Q;
+    const Real m = pull(s, x, y, z, nx, ny, nz, flags, table, h);
     if constexpr (React) {
-      Real a, sg, r = 0;
-      src.terms(s, x, y, z, jx, jy, jz, a, sg);
-      const Real d = Real(1) / (Real(1) + Real(0.5) * sg);
+      Real r = 0;
       if (react.mixed) {
         r = rates[s];
       } else if (react.on(s)) {
-        for (int k = 0; k < 2; ++k) {
-          c = (m + Real(0.5) * (a + r)) * d;
-          r = react.rate(s, x, y, z, [&](int) { return c; });
-        }
+        Real a, sg;
+        src.terms(s, x, y, z, jx, jy, jz, a, sg);
+        a = m + Real(0.5) * a;
+        reaction_rates(
+            1, &a, &sg, [&](int, const auto& value) { return react.rate(s, x, y, z, [&](int) { return value(0); }); },
+            &r);
       }
-      c = (m + Real(0.5) * (a + r)) * d;
-      Q = a + r - sg * c;
+      src.solve(s, x, y, z, jx, jy, jz, m, r, c, Q);
     } else {
       src.solve(s, x, y, z, jx, jy, jz, m, c, Q);
     }
     c_out[s](x, y, z) = c;
-    // collision
     const Real half = Real(1) - Real(0.5) * om;
     LATTIFLOW_UNROLL
     for (int i = 0; i < SS::Q; ++i)
-      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz, this->ref[s])) +
-                             half * scalar_feq<SS>(i, Q, jx, jy, jz);
+      h_out[s](x, y, z, i) = relax_scalar<SS>(i, h[i], om, half, c, Q, jx, jy, jz, this->ref[s]);
   }
 
-  // The rates r[s] of the reactions of a cell when one of them reads another scalar (react.mixed):
-  // the two evaluations of update_source() for all scalars together.
+  // The rates r[s] of the reactions of a cell when one of them reads another scalar (react.mixed).
   template <class FlagView, class TableView>
-  KOKKOS_FORCEINLINE_FUNCTION void reaction_rates(int x, int y, int z, int nx, int ny, int nz,
-                                                  const FlagView& flags, const TableView& table,
-                                                  Real jx, Real jy, Real jz, Real* r) const {
-    Real m[kMaxScalars], sg[kMaxScalars], c[kMaxScalars];
+  KOKKOS_FORCEINLINE_FUNCTION void mixed_rates(int x, int y, int z, int nx, int ny, int nz,
+                                               const FlagView& flags, const TableView& table,
+                                               Real jx, Real jy, Real jz, Real* r) const {
+    Real m[kMaxScalars], sg[kMaxScalars], h[SS::Q];
     for (int s = 0; s < this->n; ++s) {
-      const FViewIn& hi = h_in[s];
-      const auto h_own = [&](int k) { return Real(hi(x, y, z, k)); };
       Real a;
       src.terms(s, x, y, z, jx, jy, jz, a, sg[s]);
-      m[s] = Real(0.5) * a;
-      LATTIFLOW_UNROLL
-      for (int i = 0; i < SS::Q; ++i) {
-        const int xs = wrap(x - SS::cx(i), nx);
-        const int ys = wrap(y - SS::cy(i), ny);
-        int zs = 0;
-        if constexpr (SS::dim == 3) zs = wrap(z - SS::cz(i), nz);
-        const CellId id = flags(xs, ys, zs);
-        m[s] += is_boundary(id) ? scalar_boundary<SS>(i, s, table(id), h_own) : hi(xs, ys, zs, i);
-      }
-      r[s] = 0;
+      m[s] = pull(s, x, y, z, nx, ny, nz, flags, table, h) + Real(0.5) * a;
     }
-    for (int k = 0; k < 2; ++k) {
-      for (int s = 0; s < this->n; ++s)
-        c[s] = (m[s] + Real(0.5) * r[s]) / (Real(1) + Real(0.5) * sg[s]);
-      for (int s = 0; s < this->n; ++s)
-        if (react.on(s)) r[s] = react.rate(s, x, y, z, [&](int q) { return c[q]; });
-    }
+    reaction_rates(
+        this->n, m, sg,
+        [&](int s, const auto& value) { return react.on(s) ? react.rate(s, x, y, z, value) : Real(0); }, r);
   }
 };
 

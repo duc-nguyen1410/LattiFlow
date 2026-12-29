@@ -413,6 +413,29 @@ struct FvPart {
   }
 };
 
+// The source of a stage: dt (rate + q + sig (target - c)) + g . j, flux: the mean mass flux j of the cell.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_source(int dim, Real dt, Real rate, Real q, Real sig, Real target, Real c,
+                                           const Real* g, const Real* flux) {
+  Real Q = (rate + q + sig * (target - c)) * dt;
+  for (int ax = 0; ax < dim; ++ax) Q += g[ax] * flux[ax];
+  return Q;
+}
+
+// What a stage of one cell adds to the sums `anti` of a scalar with bounds (scalar_bounds.hpp): add(ax, side, v)
+// for the lower (0) and the upper face (1) of axis ax, the upper one only where upper(ax), since the cell above
+// adds it otherwise; add(dim, 0, v) for what the cell loses in proportion to its value. relax: dt times the
+// sponge rate. d: fv_axis_d().
+template <int R, class Real, class Diffusivity, class Upper, class Add>
+KOKKOS_FORCEINLINE_FUNCTION void fv_anti(int dim, const FvAxis<Real, R> (&axis)[3], const Diffusivity& d, Real weight,
+                                         bool first, Real relax, const Upper& upper, const Add& add) {
+  for (int ax = 0; ax < dim; ++ax) {
+    add(ax, 0, fv_beyond_upwind(axis[ax], 0, fv_face_d(fv_axis_d(d, ax), 0), weight, first));
+    if (upper(ax)) add(ax, 1, fv_beyond_upwind(axis[ax], 1, fv_face_d(fv_axis_d(d, ax), 1), weight, first));
+  }
+  add(dim, 0, ((first ? Real(1) : Real(0)) - weight) * (axis[0].rest + relax) * axis[0].v[R]);
+}
+
 // One stage of finite-volume scalar s on every fluid cell, over a window of dt flow
 // steps. Q = rate + g . j + q(x) (set_scalar_source; j: mean flux of the cell).
 // Boundary cells copy c. Eddy: FvNoEddy or FvEddy.
@@ -500,12 +523,9 @@ struct ScalarStage {
     Real flux[3] = {0, 0, 0};
     const auto d = diffusivity(x, y, z, axis);
     const Real div = fv_divergence(faces, axis, dim, E, d, flux);
-    Real Q = rate;
-    if (q.data() != nullptr) Q += q(x, y, z);
-    if (sig.data() != nullptr)
-      Q += sig(x, y, z) * ((tf.data() != nullptr ? tf(x, y, z) : target) - cc);
-    Q *= dt;
-    for (int ax = 0; ax < dim; ++ax) Q += g[ax] * flux[ax];
+    const Real Q = fv_source(dim, dt, rate, q.data() != nullptr ? Real(q(x, y, z)) : Real(0),
+                             sig.data() != nullptr ? Real(sig(x, y, z)) : Real(0),
+                             tf.data() != nullptr ? Real(tf(x, y, z)) : target, cc, g, flux);
     out(x, y, z) = rk.advance(Real(rho0), Real(rho1), c0(x, y, z), cc, Q - div);
     if (anti.data() != nullptr) add_anti(x, y, z, axis, d);
   }
@@ -513,20 +533,15 @@ struct ScalarStage {
   KOKKOS_FUNCTION void add_anti(int x, int y, int z, const FvAxis<Real, R> (&axis)[3],
                                 const Diffusivity& d) const {
     const bool first = rk.a == Real(0);
-    const auto add = [&](int px, int py, int pz, int k, Real v) {
-      anti(px, py, pz, k) = first ? v : anti(px, py, pz, k) + v;
-    };
-    for (int ax = 0; ax < dim; ++ax) {
-      add(x, y, z, ax, fv_beyond_upwind(axis[ax], 0, fv_face_d(fv_axis_d(d, ax), 0), weight, first));
-      if (axis[ax].hi > 1) continue;  // the cell above adds that face
-      int up[3] = {x, y, z};
-      up[ax] = fv_wrap(up[ax] + 1, n[ax]);
-      add(up[0], up[1], up[2], ax,
-          fv_beyond_upwind(axis[ax], 1, fv_face_d(fv_axis_d(d, ax), 1), weight, first));
-    }
-    // what the cell loses in proportion to its value
-    const Real own = axis[0].rest + (sig.data() != nullptr ? dt * sig(x, y, z) : Real(0));
-    add(x, y, z, dim, ((first ? Real(1) : Real(0)) - weight) * own * axis[0].v[R]);
+    fv_anti(
+        dim, axis, d, weight, first, sig.data() != nullptr ? dt * Real(sig(x, y, z)) : Real(0),
+        [&](int ax) { return axis[ax].hi == 1; },
+        [&](int ax, int side, Real v) {
+          int p[3] = {x, y, z};
+          if (side == 1) p[ax] = fv_wrap(p[ax] + 1, n[ax]);
+          auto& sum = anti(p[0], p[1], p[2], ax);
+          sum = first ? v : sum + v;
+        });
   }
 };
 

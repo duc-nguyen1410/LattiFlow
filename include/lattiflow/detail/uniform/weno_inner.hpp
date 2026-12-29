@@ -119,14 +119,9 @@ struct InnerStage {
     double rho0 = s.r0(x, y, z), rho1 = s.r1(x, y, z);
     Real E = 0;
     if constexpr (Stage::kParts) s.part.density(rho0, rho1, E);
-    Real Q = s.rate;
-    if (s.q.data() != nullptr) Q += s.q(x, y, z);
-    if (s.sig.data() != nullptr)
-      Q += s.sig(x, y, z) * ((s.tf.data() != nullptr ? s.tf(x, y, z) : s.target) - cc);
-    Q *= s.dt;
-    Q += s.g[0] * flux[0];
-    Q += s.g[1] * flux[1];
-    if constexpr (Dim == 3) Q += s.g[2] * flux[2];
+    const Real Q = fv_source(Dim, s.dt, s.rate, s.q.data() != nullptr ? Real(s.q(x, y, z)) : Real(0),
+                             s.sig.data() != nullptr ? Real(s.sig(x, y, z)) : Real(0),
+                             s.tf.data() != nullptr ? Real(s.tf(x, y, z)) : s.target, cc, s.g, flux);
     s.out(x, y, z) = s.rk.advance(Real(rho0), Real(rho1), s.c0(x, y, z), cc, Q - div);
     if (s.anti.data() != nullptr)
       add(x, y, z, Dim, ((s.rk.a == Real(0) ? Real(1) : Real(0)) - s.weight) *

@@ -153,13 +153,12 @@ struct BlockStreamCollide {
     src.react.rates(sc.n, src.scalar, p, b, jx, jy, jz, m, rates);
     for (int s = 0; s < sc.n; ++s) {
       Real c = m[s], Q = 0;
-      if (src.scalar.on[s]) src.react.solve(src.scalar, s, p, b, jx, jy, jz, m[s], rates[s], c, Q);
+      if (src.scalar.on[s]) src.scalar.solve(s, p, b, 0, jx, jy, jz, m[s], rates[s], c, Q);
       sc.c[s](p, b) = c;
       const Real om = scalar_rate(model, s, sc.omega[s], nu_t), half = Real(1) - Real(0.5) * om;
       LATTIFLOW_UNROLL
       for (int i = 0; i < SS::Q; ++i)
-        sc.h_out[s](p, i, b) = k[s][i] - om * (k[s][i] - scalar_feq<SS>(i, c, jx, jy, jz, sc.ref[s])) +
-                               half * scalar_feq<SS>(i, Q, jx, jy, jz);
+        sc.h_out[s](p, i, b) = relax_scalar<SS>(i, k[s][i], om, half, c, Q, jx, jy, jz, sc.ref[s]);
     }
   }
 
@@ -238,8 +237,7 @@ struct BlockStreamCollide {
             const Real oms = scalar_rate(model, s, sc.omega[s], nu_t), half = Real(1) - Real(0.5) * oms;
             LATTIFLOW_UNROLL
             for (int i = 0; i < SS::Q; ++i)
-              sc.h_out[s](p, i, b) = k[i] - oms * (k[i] - scalar_feq<SS>(i, cv, jx, jy, jz, sc.ref[s])) +
-                                     half * scalar_feq<SS>(i, Q, jx, jy, jz);
+              sc.h_out[s](p, i, b) = relax_scalar<SS>(i, k[i], oms, half, cv, Q, jx, jy, jz, sc.ref[s]);
             continue;
           }
         }
@@ -247,7 +245,7 @@ struct BlockStreamCollide {
         const Real om = scalar_rate(model, s, sc.omega[s], nu_t);
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i)
-          sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz, sc.ref[s]) - k[i]);
+          sc.h_out[s](p, i, b) = relax_scalar<SS>(i, k[i], om, c, jx, jy, jz, sc.ref[s]);
       }
     }
   }

@@ -656,8 +656,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_force(int L, double time, bool 
   k.velocity = formula_has(force_formula_, Formula::VelocityX, Formula::VelocityZ);
   k.extrapolate = k.flow && force_known_;
   for (int s = 0; s < k.value.n; ++s) {
-    k.c[s] = l.sc[s].c;
-    for (int a = 0; a < D; ++a) k.b[s][a] = l.sc[s].b[a];
+    k.a.c[s] = l.sc[s].c;
+    for (int a = 0; a < D; ++a) k.a.b[s][a] = l.sc[s].b[a];
   }
   k.places = places(L);
   k.g = l.cur;
@@ -668,7 +668,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_force(int L, double time, bool 
   k.ib = ib;
   k.nu = state_viscosity(L);
   const auto& out = given_force(l);
-  for (int a = 0; a < D; ++a) k.base[a] = l.base.f[a], k.force[a] = out.f[a], k.prev[a] = l.prev.f[a], k.prev2[a] = l.prev2.f[a];
+  for (int a = 0; a < D; ++a) {
+    k.a.base[a] = l.base.f[a], k.a.force[a] = out.f[a];
+    k.a.prev[a] = l.prev.f[a], k.a.prev2[a] = l.prev2.f[a];
+  }
   visit_cells("lattiflow::refined_force_formula", l, every, k);
 }
 
