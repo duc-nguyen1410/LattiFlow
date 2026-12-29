@@ -8,6 +8,13 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Added
 
+- Heat on shapes: `Simulation.add_geometry(shape, scalar={"T": 1.0})` holds a scalar at a value on the surface of a shape at rest, and
+  `scalar_bc="flux"` with it gives a flux per area of the shape, in the units and with the sign of `set_boundary`. Lattice and
+  finite-volume scalars, 2D and 3D, regular and refined grids. Moving and porous shapes raise an error, and so does a flux with
+  `method="staircase"`.
+- `Simulation.scalar_flux(body, "T")`: the heat, or amount of a scalar, that a shape or wall at rest gives to the fluid per unit time,
+  positive into the fluid (`Solver.scalar_flux`, `RefinedSolver.scalar_flux` in lattice units; C++ `Solver::scalar_flux`). It is what the
+  time step itself exchanges with the wall. A run that does not ask for it has no extra cost.
 - Reactions of scalars: `Simulation.set_reaction(name, f)` and `Solver.set_reaction(i, f)` (C++ `Solver::set_reaction` with a
   `Formula`). `f` is a Python function of the scalars and the position, e.g.
   `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,

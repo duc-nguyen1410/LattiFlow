@@ -40,7 +40,7 @@ import warnings as _warnings
 import numpy as _np
 
 from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, VtkSeries, _copied, _drop_timed, _LevelGrid, _reset_timed,
-               _rotation_vector, _set_timed, _vtk_args, load_stl)
+               _rotation_vector, _set_boundary, _set_timed, _vtk_args, load_stl)
 from . import combinations as _combinations
 from . import post as _post
 from .reactions import _Formula, record
@@ -2127,7 +2127,8 @@ class Simulation:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside", scalar=None,
+                     scalar_bc="auto") -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
         moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
         spring and moves under the force of the fluid (``spring``). With
@@ -2257,11 +2258,42 @@ class Simulation:
             and is not porous. On a refined grid (``refine=[]`` is enough)
             the blocks without fluid are not made: a thin vessel in a large
             box then costs about as much as the vessel, not the box.
+        scalar : float, dict or sequence, optional
+            Value of the scalars on the surface of a shape at rest, by name as
+            in :meth:`set_boundary`; add the scalars first::
+
+                body = sim.add_geometry(cylinder, scalar={"T": 1.0})
+                chip = sim.add_geometry(square, scalar={"T": 500.0}, scalar_bc="flux")
+                q = sim.scalar_flux(body, "T")       # the heat that leaves it
+
+            A scalar that is not named does not pass the surface. Constant in
+            time. Not for a shape that moves, a porous one or ``method="ibm"``.
+            For the scalars the surface follows the cell faces, with every
+            ``method``: between two circles the largest error was up to 2.4
+            and 1.5 per cent of the temperature difference with an inner
+            radius of 7 and 15 cells.
+        scalar_bc : str, dict or sequence of str
+            "auto" (default, the same as "value" for a scalar that is given),
+            "value", "zero_flux" or "flux". With "flux" ``scalar`` is the flux
+            through the surface into the fluid, in the scalar's unit times
+            m/s, positive into the fluid, as in :meth:`set_boundary`. It is
+            per area of the shape itself, although the cell faces of a slanted
+            surface have more: the heat of a circle was right to 1 per cent
+            from a radius of 7 cells on. "flux" needs ``method="auto"``.
         """
         if max_level is not None and not self._refined:
             raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
                              'adaptive refinement: give refine="adaptive" to Simulation (or refine=[] '
                              "and call set_adaptive_refinement())")
+        given = scalar is not None or scalar_bc != "auto"
+        if given:
+            if porosity is not None or permeability is not None or forchheimer is not None:
+                raise NotImplementedError("add_geometry: scalar= is for a solid shape; fluid flows through a "
+                                          "porous one (porosity=), which has no surface that holds a value")
+            if (velocity is not None or angular_velocity is not None or spring is not None
+                    or method.lower() == "ibm"):
+                raise NotImplementedError("add_geometry: scalar= is for a shape at rest, not yet for one that "
+                                          'moves (velocity=, angular_velocity=, spring=) or has method="ibm"')
         dx = self.units.dx
         if self._drift is not None:
             raise NotImplementedError("bodies (add_geometry) cannot be used together with a "
@@ -2298,6 +2330,7 @@ class Simulation:
             if timed:
                 self.set_body_motion(id, velocity, angular_velocity)
             return id
+        surface = self._shape_scalar(scalar, scalar_bc, method, contact_angle) if given else None
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
         if timed and spring is not None:
             raise ValueError("a body on a spring takes the velocity at the start, not a function")
@@ -2308,6 +2341,8 @@ class Simulation:
         if spring is not None:
             motion["spring"] = self._spring(spring)
         id = self.solver.add_geometry(shape, **place, **motion)
+        if surface is not None:
+            _set_boundary(self.solver, id, **surface)
         self._bodies = True
         if place["method"].lower() == "ibm" or spring is not None:
             self._moving.add(id)
@@ -2408,6 +2443,24 @@ class Simulation:
             self._set_timed(("opening", id), every, lambda step, k: self.solver.update_boundary(
                 id, **arguments((step + k / 2) * u.dt)))
         return id
+
+    def _shape_scalar(self, scalar, scalar_bc, method, contact_angle):
+        """``scalar`` and ``scalar_bc`` of :meth:`add_geometry` as arguments of ``solver._set_boundary``."""
+        def entries(a):
+            return list(a.values()) if isinstance(a, dict) else a if isinstance(a, (list, tuple, _np.ndarray)) else [a]
+        for bc in entries(scalar_bc):
+            if bc not in ("auto", "value", "flux", "zero_flux"):
+                raise ValueError(f"add_geometry: scalar_bc must be 'value', 'flux' or 'zero_flux', got {bc!r}")
+        if any(callable(v) for v in entries(scalar)):
+            raise TypeError("add_geometry: the scalar of a shape is constant in time, not a function yet")
+        flux = "flux" in entries(scalar_bc)
+        if flux and method.lower() == "staircase":
+            raise NotImplementedError("add_geometry: scalar_bc='flux' takes the slope of the surface from its exact "
+                                      "place between the cells, which method=\"staircase\" does not keep: leave "
+                                      "method out")
+        args = self._inner_boundary("wall", None, 0.0, 0.0, scalar, scalar_bc, None, contact_angle)
+        return dict(args, amplitude=1.0, stress=(0.0, 0.0, 0.0), flux_by_area=flux,
+                    scalar_transfer=args.get("scalar_transfer", 0.0))
 
     def _shape_levels(self, max_level):
         """A shape with ``max_level`` was added: the levels that the fields are given on."""
@@ -3372,6 +3425,38 @@ class Simulation:
         exact place lose a little fluid on the way, about 1 per cent in such a
         vessel; ``add_geometry(..., method="staircase")`` loses nothing."""
         return self.solver.flow_rate(id) * self.units.dx**self.dim / self.units.dt
+
+    def scalar_flux(self, id: int, i: int | str = 0) -> float:
+        """Heat, or amount of scalar ``i`` (its name or number), that leaves
+        shape ``id`` of :meth:`add_geometry` into the fluid per unit time:
+        positive if the shape gives scalar to the fluid, negative if it takes
+        it. In the scalar's unit times m³/s, in 2D times m²/s (per metre of
+        depth); a temperature in K times density and heat capacity gives W::
+
+            body = sim.add_geometry(cylinder, scalar={"T": 1.0})
+            ...
+            q = sim.scalar_flux(body, "T")
+            nusselt = q / (np.pi * diffusivity * (T_body - T_stream))   # cylinder, 2D
+
+        It is what the time step itself gives to the cells beside the shape,
+        not a slope from the output: in a closed box the sum over the steps is
+        the change of the scalar, to rounding. The first call takes it from
+        the present values. It also makes every later :meth:`run` keep the
+        exact amount of its last time step (of its last window of steps, for a
+        finite-volume scalar), and later calls return this. A run without this
+        call has no extra cost.
+
+        Also for the id of a wall at rest of :meth:`set_boundary` or
+        :meth:`add_boundary`. Not for a shape that moves, a porous one or
+        ``method="ibm"``. For a finite-volume scalar the little fluid that a
+        curved wall at its exact place loses (:meth:`flow_rate`) takes its
+        scalar with it, and this is not counted; ``method="staircase"`` loses
+        none."""
+        s = self._scalar_index(i)
+        if id in self._moving:
+            raise NotImplementedError(f"scalar_flux: shape {id} moves or has method \"ibm\"; the flux is known "
+                                      "for a shape at rest only")
+        return self.solver.scalar_flux(id, s) * self.units.dx**self.dim / self.units.dt
 
     # ---- running and results -----------------------------------------------------
     def run(self, time: float | None = None, steps: int | None = None) -> "Simulation":

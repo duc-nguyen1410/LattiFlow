@@ -219,6 +219,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   r.expect("immersed bodies", static_cast<long long>(ibm_.size()));
   r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
   time_step_ = flow_step_ = r.value<std::int64_t>();
+  fluxes_.forget();
   load_buffers(r, f_, f_next_, bc, "flow populations");
   mark_state();
   r.array(state_forcing_.f, 3, "force of the last step");

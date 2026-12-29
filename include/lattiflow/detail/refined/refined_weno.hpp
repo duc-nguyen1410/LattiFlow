@@ -47,6 +47,7 @@
 
 #include "lattiflow/detail/refined/refined_blocks.hpp"
 #include "lattiflow/detail/cell/scalar_bounds.hpp"
+#include "lattiflow/detail/cell/wall_flux.hpp"
 #include "lattiflow/detail/cell/weno_scalar.hpp"
 
 namespace lattiflow::detail {
@@ -155,6 +156,7 @@ class RefinedWeno {
     }
   };
   std::vector<Level> levels;
+  FluxRecord* record = nullptr;  // of the solver, for record_walls()
 
   FView values(const char* label, int nc, int nblocks) const {
     return FView(std::string(label), Shape::cells, nc, nblocks);
@@ -366,6 +368,68 @@ class RefinedWeno {
 
   // The functions with kernels are defined in refined_weno_advance.hpp and compiled
   // in a unit of their own.
+
+  // What the wall `id` gives to scalar s with the values v in dt steps of level L (cell/wall_flux.hpp), in its
+  // cell volumes. D: diffusivity of the level; eddy: share of nut in it.
+  double wall_flux(int L, CellId id, int s, const FView& v, double dt, double D, double eddy,
+                   const TableView& table) const {
+    const Level& l = levels[L];
+    const FlagView flags = l.flags;
+    const FView nut = eddy > 0 ? l.nut : FView();
+    const Real step = Real(dt), d0 = Real(dt) * Real(D), share = Real(eddy);
+    double sum = 0;
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_wall_flux", Range(0, index_t(Block::interior) * l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx, double& acc) {
+          const int b = idx / Block::interior;
+          int x, y, z;
+          Block::coords(idx - b * Block::interior, x, y, z);
+          const int p = Shape::index(x, y, z);
+          if (is_boundary(flags(p, b))) return;
+          int faces = 0;
+          for (int a = 0; a < Dim; ++a)
+            faces += (flags(p - Shape::stride(a), b) == id) + (flags(p + Shape::stride(a), b) == id);
+          if (faces == 0) return;
+          const Real d = d0 + (nut.data() != nullptr ? share * nut(p, 0, b) : Real(0));
+          acc += faces * fv_wall_flux<Real>(table(id), s, v(p, 0, b), d, step);
+        },
+        sum);
+    return sum;
+  }
+  // What the bounds of scalar s held back of it, after limit().
+  double wall_held(int L, CellId id, int s) const {
+    const Level& l = levels[L];
+    const FlagView flags = l.flags;
+    const FView anti = l.sc.at(s).anti, down = l.c1, up = l.c2;
+    double sum = 0;
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_wall_held", Range(0, index_t(Block::interior) * l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx, double& acc) {
+          const int b = idx / Block::interior;
+          int x, y, z;
+          Block::coords(idx - b * Block::interior, x, y, z);
+          const int p = Shape::index(x, y, z);
+          if (is_boundary(flags(p, b))) return;
+          const Real d = down(p, 0, b), u = up(p, 0, b), one = 1;
+          for (int a = 0; a < Dim; ++a) {
+            if (flags(p - Shape::stride(a), b) == id)
+              acc -= fv_held(Real(anti(Block::index(x, y, z), a, b)), one, one, d, u);
+            if (flags(p + Shape::stride(a), b) == id)
+              acc += fv_held(Real(anti(Block::index(x + (a == 0), y + (a == 1), z + (a == 2)), a, b)), d, u, one, one);
+          }
+        },
+        sum);
+    return sum;
+  }
+  // The stage st of level L with this weight, for the fluxes that are kept.
+  template <class Stage>
+  void record_walls(const Stage& st, int L, double weight, const TableView& table) {
+    double eddy = 0;
+    if constexpr (Stage::kEddy) eddy = double(st.eddy.share);
+    record->add(true, st.s, [&](const FluxRecord::Entry& e) {
+      return std::ldexp(weight * wall_flux(L, e.id, st.s, st.c, double(st.dt), double(st.D), eddy, table), -Dim * L);
+    });
+  }
 
   // Halo cells of v on level L. Linear in time: the coarser level is taken as
   // (1 - w) old + w now, the finer one as mean + theta (mean - last). s: the scalar.

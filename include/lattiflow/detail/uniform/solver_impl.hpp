@@ -77,6 +77,7 @@
 #include "lattiflow/detail/uniform/time_step.hpp"
 #include "lattiflow/detail/cell/link_flux.hpp"
 #include "lattiflow/detail/uniform/weno_inner.hpp"
+#include "lattiflow/detail/cell/wall_flux.hpp"
 #include "lattiflow/detail/cell/weno_scalar.hpp"
 #include "lattiflow/lattiflow.hpp"
 
@@ -263,6 +264,8 @@ class KokkosSolver final
 
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
   double boundary_flow(CellId id) const override;
+
+  double scalar_flux(CellId id, int s) override;
 
   void set_geometry(const std::vector<CellId>& ids) override;
 
@@ -634,6 +637,7 @@ class KokkosSolver final
     Formula q_formula;        // set_scalar_source_formula: fills q before every step, or empty
     Formula reaction;         // set_reaction, or empty
     CView q_react;            // finite-volume scalar with a reaction: its rate in the window, with q
+    CView q_wall;             // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react
     CView buoyancy[3];        // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
   };
@@ -862,6 +866,9 @@ class KokkosSolver final
       if (pm_.active())  // moving porous shapes: their drag into the same force field
         pm_.forcing(f_, flags_, F, ib_field_, !ibm_.empty(), viscosity(), cfg_.nx, cfg_.ny, cfg_.nz);
       if (next_porous_ > kFirstPorousId) porous_jump(F);
+      if constexpr (Scalars)
+        for (int s = 0; area_flux_.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
+          if (!scalars_[s].fv) add_area_flux(s, scalars_[s].h, CView());
       if constexpr (Sources && S::dim == 3) {
         if (rot_.data() != nullptr)  // a rotation per plane: its own kernels
           stream_collide<General, Scalars, Sources>(ForcingRotT(F, rot_), model);
@@ -897,10 +904,19 @@ class KokkosSolver final
 
   // run() without the fences and the bookkeeping of finish_run().
   void advance(int steps) {
+    if (steps > 0) find_area_flux();
+    if (area_flux_.cells.extent(0) > 0 && (shape_.active() || adj_.active() || sadj_.active()))
+      throw std::logic_error("lattiflow::run: a scalar flux per area of a body (flux_by_area) cannot be combined "
+                             "with the adjoint");
     if (any_fv())
       advance_fv(steps);
     else
       advance_flow(steps);
+    if (steps == 0) return;
+    fluxes_.start(false, 1, flow_step_);  // h_next: the populations that the last step started from
+    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) { 
+      return lattice_wall_flux(e.id, e.s, scalars_[e.s].h_next) + area_flux_sum(e.id, e.s);
+    });
   }
 
   bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
@@ -1122,6 +1138,24 @@ class KokkosSolver final
 
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;
+
+  // ---- what the walls give to the scalars (cell/wall_flux.hpp) ---------------------
+  // Sum of through(x, y, z, i) over the faces between a fluid cell and the wall `id` at x - c_i (i of SS).
+  template <class Through>
+  double sum_wall_faces(CellId id, const Through& through) const;
+  // Of a lattice scalar in the step that starts from the populations h, and of a finite-volume one with the
+  // values c in dt steps (eddy: share of fv_nut_ in the diffusivity), both without flux_by_area.
+  double lattice_wall_flux(CellId id, int s, const FView& h) const;
+  double fv_wall_flux(CellId id, int s, const CView& c, double dt, double eddy) const;
+  // What the bounds of a scalar held back of it, after FvBounds.
+  double fv_wall_held(CellId id) const;
+  double fv_eddy_share(int s) const {
+    return scalars_[s].prandtl > 0.0 && scalars_[s].have_prev ? 1.0 / (fv_m_prev_ * scalars_[s].prandtl) : 0.0;
+  }
+  // The walls with flux_by_area: their cells and what these get, added to h or to the source q; its sum.
+  void find_area_flux();
+  void add_area_flux(int s, const FView& h, const CView& q) const;
+  double area_flux_sum(CellId id, int s) const;
 
  private:
   Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fv_cells() const {
@@ -1345,6 +1379,8 @@ class KokkosSolver final
   LinkIdx link_row_;
   std::array<BoundaryType, kMaxBoundaryIds> types_{};  // as given to add / update_boundary()
   std::set<CellId> interpolated_;  // bodies whose walls are interpolated
+  FluxRecord fluxes_;              // scalar_flux()
+  AreaFlux<Real, DeviceT> area_flux_;
   CellId vessel_ = kFluid;         // the wall of the shape with the fluid inside
   bool openings_ = false;          // mark_opening() was called
   FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
@@ -1421,3 +1457,4 @@ class KokkosSolver final
 #include "lattiflow/detail/uniform/solver_scalars.hpp"
 #include "lattiflow/detail/uniform/solver_setup.hpp"
 #include "lattiflow/detail/uniform/solver_state.hpp"
+#include "lattiflow/detail/uniform/solver_wall_flux.hpp"

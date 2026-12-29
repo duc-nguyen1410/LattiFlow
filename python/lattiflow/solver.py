@@ -375,8 +375,10 @@ def _scalar_args(kind, scalar, scalar_bc):
 
 
 def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_length, amplitude,
-                  scalar_transfer, stress, contact_angle):
+                  scalar_transfer, stress, contact_angle, flux_by_area=False):
     """add_boundary (id None) and update_boundary of both solvers; returns the id.
+    flux_by_area: a "flux" at a body with an interpolated wall is per area of the
+    body, not of the cell faces (only with an id).
 
     A velocity field (Solver: shape (dim, *shape)) or a callable of the cell
     centres becomes the inlet's cell profile; a callable amplitude(t) is
@@ -400,7 +402,7 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
     if id is None:
         id = sim._c.add_boundary(*args)
     else:
-        sim._c.update_boundary(int(id), *args)
+        sim._c.update_boundary(int(id), *args, flux_by_area)
     id = int(id)
     sim._contact_angles[id] = args[-1]
     sim._amplitudes.pop(id, None)
@@ -1209,6 +1211,16 @@ class Solver:
         of it: mass per step in lattice units, the exact exchange with the
         cells beside the boundary. For another boundary: :meth:`flux_through`."""
         return self._c.boundary_flow(int(id))
+
+    def scalar_flux(self, id: int, i: int = 0) -> float:
+        """What the wall at rest ``id`` (a boundary, or a body of
+        :meth:`add_geometry` that is not "ibm") gives to scalar ``i`` per time
+        step, value times cells, positive into the fluid: the exact exchange
+        with the cells beside the wall, summed over it. The first call takes it
+        from the present values; from then on every :meth:`run` keeps that of
+        its last step (for a finite-volume scalar the mean over its last window
+        of steps), and later calls return this."""
+        return self._c.scalar_flux(int(id), int(i))
 
     def add_porous(self, porosity: float, permeability: float,
                    forchheimer: float | None = None) -> int:

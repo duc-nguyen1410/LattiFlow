@@ -65,6 +65,7 @@ void KokkosSolver<S, Exec, Real>::update_boundary(CellId id, const Boundary& b) 
     throw std::invalid_argument("lattiflow::update_boundary: id " + std::to_string(int(id)) +
                                 " was not returned by add_boundary()");
   if (interpolated_.count(id)) require_at_rest(b);
+  require_interpolated(b, interpolated_.count(id) > 0);
   const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
   table_host_(id) = make_bc_entry<Real>(b, S::dim);
   types_[id] = b.type;

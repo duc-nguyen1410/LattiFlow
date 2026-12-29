@@ -42,6 +42,7 @@ struct BcEntry {
   Real sx = 0, sy = 0, sz = 0;
   // two fluids: cosine of the contact angle (phase_behind_wall)
   Real wet = 0;
+  bool by_area = false;  // Boundary::flux_by_area
 };
 constexpr int kMaxBoundaryIds = 256;
 
@@ -56,6 +57,13 @@ inline void require_at_rest(const Boundary& b) {
       throw std::invalid_argument("lattiflow::update_boundary: a body with an interpolated wall is "
                                   "at rest; for a moving one use method 'ibm' or 'staircase' in "
                                   "add_geometry()");
+}
+
+// Boundary::flux_by_area takes the slope of the wall from its link fractions.
+inline void require_interpolated(const Boundary& b, bool interpolated) {
+  if (b.flux_by_area && !interpolated)
+    throw std::invalid_argument("lattiflow::update_boundary: flux_by_area is for a body of add_geometry() "
+                                "with an interpolated wall");
 }
 
 // boundary_force(), boundary_flow(): the boundaries whose links the momentum exchange follows as the
@@ -123,6 +131,7 @@ BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
     e.scalar_value[s] = Real(b.scalar_value[s]);
     e.scalar_transfer[s] = Real(b.scalar_transfer[s]);
   }
+  e.by_area = b.flux_by_area;
   return e;
 }
 
