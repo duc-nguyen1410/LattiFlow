@@ -28,6 +28,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::update_boundary(CellId id, const Bou
   table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
   Kokkos::deep_copy(table_, table_host_);
   two_.new_table = true;
+  tracer_blocks_known_ = false;
 }
 
 template <class S, class Exec, class Real, int B>

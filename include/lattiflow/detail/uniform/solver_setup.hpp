@@ -71,6 +71,7 @@ void KokkosSolver<S, Exec, Real>::update_boundary(CellId id, const Boundary& b) 
   table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
   Kokkos::deep_copy(table_, table_host_);
   shape_.boundary_changed();
+  tracer_walls_known_ = false;
 }
 
 template <class S, class Exec, class Real>
@@ -149,7 +150,7 @@ void KokkosSolver<S, Exec, Real>::upload_ids() {
   HostCells h(ids_host_.data(), cfg_.nx, cfg_.ny, cfg_.nz);
   auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);  // C order on the device
   copy_cells<Exec>(flags_, d);                             // -> device layout
-  near_known_ = fv_rules_known_ = jump_known_ = ph_wall_known_ = false;
+  near_known_ = fv_rules_known_ = jump_known_ = ph_wall_known_ = tracer_walls_known_ = false;
   Kokkos::fence();
 }
 

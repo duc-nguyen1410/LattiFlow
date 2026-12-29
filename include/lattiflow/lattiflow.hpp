@@ -706,6 +706,22 @@ class Solver {
   // Every time step of a spring-mounted body since it was added (or since
   // the last clear = true).
   virtual std::vector<BodyRecord> body_history(CellId id, bool clear = false) = 0;
+  // Points that follow the velocity (tracers) from `start` on: (x, y, z) of each, in cells (cell i spans
+  // [i, i + 1]; z = 0 in 2D). Returns their number for particle_positions(). They move after every step,
+  // second order in time, with the velocity interpolated linearly between the cell centres and, beside a
+  // wall, to that of the wall. They do not enter walls and bodies with cells of their own; one that gets
+  // into an outlet, or through a Velocity boundary, stays there. Not with porous zones, a Brinkman field
+  // or the adjoint. std::invalid_argument if a point is not in the fluid.
+  virtual int add_particles(const std::vector<double>& start) {
+    (void)start;
+    throw std::logic_error("lattiflow::add_particles: not available on this solver");
+  }
+  // Their positions now, as given to add_particles(). Crossings of periodic sides count: a tracer that
+  // leaves through the upper side of a grid of nx cells is at x > nx.
+  virtual std::vector<double> particle_positions(int id) const {
+    (void)id;
+    throw std::logic_error("lattiflow::particle_positions: not available on this solver");
+  }
   // ids: nx*ny*nz values, kFluid or an id from add_boundary() / add_porous().
   virtual void set_geometry(const std::vector<CellId>& ids) = 0;
   virtual std::vector<CellId> geometry() const = 0;

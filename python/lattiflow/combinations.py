@@ -62,6 +62,7 @@ FEATURES = {
     "slip": ("a free-slip or partial-slip boundary", _kind("slip")),
     "profile": ("an inlet with a velocity profile", _used("profile")),
     "averages": ("time averages (start_averaging)", _used("averages")),
+    "particles": ("particles (add_particles)", _used("particles")),
     "moving": ("a body or a porous shape that moves (velocity=, angular_velocity= or spring= of add_geometry)",
                lambda s: bool(s._moving_bodies)),
     "timed": ("a force, a source or an inlet that depends on time",
@@ -154,6 +155,10 @@ NOT_TOGETHER = [
     ("pressure_extrapolated", "brinkman", "regular", _ADJOINT, 'use a "pressure" outlet'),
     ("slip", "brinkman", "regular", _ADJOINT, "use a wall or a periodic face"),
     ("profile", "brinkman", "regular", _ADJOINT, "use a uniform inlet"),
+    # particles
+    ("particles", "porous", "", "their velocity between the grains of a medium is not known", ""),
+    ("particles", "moving_porous", "", "their velocity between the grains of a medium is not known", ""),
+    ("particles", "brinkman", "", "its solid cells are not walls for them", "add a shape with add_geometry"),
     # lattiflow.ecs
     ("timed", "ecs", "", "it needs equations that do not change in time", ""),
     ("moving", "ecs", "", "its state does not hold the place of the body", ""),
@@ -164,6 +169,7 @@ NOT_TOGETHER = [
     ("viscosity", "ecs", "", _ECS, ""),
     ("sponge_scalar", "ecs", "", _ECS, "relax only the velocity"),
     ("two_fluids", "ecs", "", "the phase is not part of its state", ""),
+    ("particles", "ecs", "", "the positions are not part of its state", ""),
     # refined grids
     ("averages", "adaptive", "refined", "the blocks of the average would change", "use fixed boxes (refine=[...])"),
 ]

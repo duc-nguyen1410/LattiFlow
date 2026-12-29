@@ -42,6 +42,7 @@ import numpy as _np
 from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, VtkSeries, _copied, _drop_timed, _LevelGrid, _reset_timed,
                _rotation_vector, _set_timed, _vtk_args, load_stl)
 from . import combinations as _combinations
+from .particles import Particles
 from . import post as _post
 from .reactions import _Formula, record
 
@@ -2456,6 +2457,56 @@ class Simulation:
             self._steady(("body", id), None)
         self.solver.set_body_motion(id, **self._motion(velocity, angular_velocity))
         self._moving.add(id)
+
+    def add_particles(self, start) -> Particles:
+        """Particles that follow the flow (tracers) from the points ``start``
+        (m), an array of shape ``(n, dim)``::
+
+            dye = sim.add_particles(start)
+            sim.run(time=10.0)
+            x = dye.positions()                    # (n, dim), m
+
+        They have no weight and no size and do not act on the flow. They move
+        after every time step with the velocity between the cell centres
+        (linear), second order in time. On a refined grid they move in the
+        steps of the level they are on; the blocks may be fixed or follow the
+        flow. Call it once or several times, at any time of the run, after the
+        walls and shapes: a point in a wall or a body, or outside the domain,
+        is an error.
+
+        - Periodic side: they go through, and :meth:`positions
+          <lattiflow.particles.Particles.positions>` counts the crossings.
+        - Wall and body at rest: they do not enter it. Near a wall that does
+          not slip the velocity goes to that of the wall; at a free-slip wall
+          they slide along it. A curved wall is known to them to some hundredths
+          of a cell, and a sharp edge of a shape with an interpolated wall is
+          rounded over about one cell.
+        - Outlet: one that gets there has left the flow and stays where it is,
+          just outside the domain. The same at a velocity boundary with a
+          velocity through its face.
+        - Immersed body (``method="ibm"``, every body that moves): it has no
+          cells of its own, so they follow the velocity there, and a few may
+          get into the body.
+
+        In the files of a :class:`~lattiflow.runner.Runner`:
+        ``NpzSeries("out/dye", {"dye": lambda s: dye.positions()})``; for ParaView
+        :meth:`write_vtk <lattiflow.particles.Particles.write_vtk>`. A
+        checkpoint holds the positions: add the same particles before
+        :meth:`load_checkpoint`.
+
+        Not with porous zones or porous shapes, ``set_brinkman``, the adjoint
+        and ``lattiflow.ecs``, which raise an error."""
+        x = _np.asarray(start, dtype=_np.float64)
+        if x.ndim == 2 and x.shape[1] == self.dim:  # the solver checks the shape
+            slack = 1e-9 * self.units.dx
+            for a in range(self.dim):
+                out = (x[:, a] < self.lower[a] - slack) | (x[:, a] > self.lower[a] + self.size[a] + slack)
+                if not self.periodic[a] and out.any():
+                    k = int(_np.argmax(out))
+                    raise ValueError(f"add_particles: point {k}, {tuple(x[k].tolist())}, is outside the domain, "
+                                     f"{tuple(self.lower)} to {tuple(lo + s for lo, s in zip(self.lower, self.size))} m")
+            x = (x - _np.asarray(self.lower)) / self.units.dx + _np.asarray(self.origin)
+        return Particles(self, self.solver.add_particles(x))
 
     def body_position(self, id: int) -> _np.ndarray:
         """Centre (m) of the body ``id`` (from :meth:`add_geometry`; method "ibm",

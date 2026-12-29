@@ -65,6 +65,7 @@ SWITCH = {
     "slip": boundary("free_slip"),
     "profile": boundary("velocity", velocity=lambda x, *y: (0.001 + 0.0 * x,) + (0.0 * x,) * len(y)),
     "averages": lambda s: s.start_averaging("velocity", every=1),
+    "particles": lambda s: s.add_particles(np.full((1, s.dim), 4.5)),
     "timed": timed_force,
     "force_formula": lambda s: s.set_body_force_field(
         lf.formula(lambda x: (1e-7 + 0.0 * x, 0.0 * x, 0.0 * x)[:s.dim])),

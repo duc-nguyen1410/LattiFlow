@@ -181,6 +181,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
   if (any_fv()) w.header("scalar schemes", fv_schemes());
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
+  if (tracers_.any()) w.header("particles", tracers_.summary());
   w.header("immersed bodies", ibm_.summary());
   w.value(std::int64_t(time_step_));
   w.value(state_force_);  // the force of the last step
@@ -223,6 +224,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
       for (int a = 0; a < D && fv_force_b_.any; ++a) write_blocks<Shape>(w, l.force.f[a]);
   }
   ibm_.save(w);
+  tracers_.save(w);
   checkpoint_viscosity(w, (tau(0) - 0.5) / 3.0);
   w.close();
 }
@@ -247,6 +249,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
   if (any_fv()) r.expect("scalar schemes", fv_schemes());
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
+  if (tracers_.any()) r.expect("particles", tracers_.summary());
   r.expect("immersed bodies", ibm_.summary());
   time_step_ = r.value<std::int64_t>();
   mark_state();
@@ -318,6 +321,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
     }
   }
   ibm_.load(r);
+  tracers_.load(r);
   if (!any_fv()) sync_sponge_state();  // not in the file: the sponge set now (as Solver)
   for (int L = 0; L < num_levels(); ++L) fill_sources(L, double(time_step_));
   reset_averaging();    // not in the file: sums of another history

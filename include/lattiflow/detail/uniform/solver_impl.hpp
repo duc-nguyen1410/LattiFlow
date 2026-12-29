@@ -26,6 +26,7 @@
 //   ibm.hpp ............... immersed boundary method (moving bodies): kernels
 //   ibm_markers.hpp ....... IBM markers and body motion (host)
 //   spring.hpp ............ dynamics of spring-mounted bodies (host)
+//   particles.hpp ......... tracers: points that follow the velocity
 // This file: the Solver class that owns the memory and runs the time loop
 // (KokkosSolver::run_steps).
 //
@@ -82,6 +83,7 @@
 
 #include "lattiflow/detail/bodies/ibm.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/particles.hpp"
 
 namespace lattiflow::detail {
 
@@ -263,6 +265,9 @@ class KokkosSolver final
 
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
   double boundary_flow(CellId id) const override;
+
+  int add_particles(const std::vector<double>& start) override;
+  std::vector<double> particle_positions(int id) const override { return tracers_.positions(id); }
 
   void set_geometry(const std::vector<CellId>& ids) override;
 
@@ -772,6 +777,9 @@ class KokkosSolver final
   // of the outputs keeps the old ones); left empty when the target ut is zero everywhere.
   void update_rotation_target();
 
+  // Tracers: the wall number of every cell (tracer_wall_).
+  void find_tracer_walls();
+
  private:
 
   // No force of the immersed bodies yet: a new initial state of the flow.
@@ -878,6 +886,7 @@ class KokkosSolver final
         pm_.advect(f_, 1.0 / (3.0 * viscosity() + 0.5));
         pm_.move();
       }
+      if (tracers_.any()) step_tracers();
     }
   }
 
@@ -890,6 +899,13 @@ class KokkosSolver final
   template <bool General, bool Scalars, bool Sources, bool React, class Model, class Force>
   void stream_collide_set(const Force& F, const Model& model);
 
+  // ---- tracers (solver_particles.hpp) -------------------------------------------
+  void check_tracers() const;  // throws if a feature in use does not know them
+  template <class Fn>
+  void with_tracer_sampler(const Fn& fn);
+  void start_tracers();  // before the first step of a run: the velocity at the tracers
+  void step_tracers();   // after a step of the flow
+
   void swap_buffers() {
     std::swap(f_, f_next_);
     for (auto& sc : scalars_) std::swap(sc.h, sc.h_next);
@@ -897,6 +913,7 @@ class KokkosSolver final
 
   // run() without the fences and the bookkeeping of finish_run().
   void advance(int steps) {
+    if (steps > 0 && tracers_.any()) start_tracers();
     if (any_fv())
       advance_fv(steps);
     else
@@ -991,6 +1008,11 @@ class KokkosSolver final
     if (phase_on_) {
       if constexpr (kIsHrr<Model>)
         throw std::logic_error("lattiflow::run: the HRR collision cannot be combined with a phase field");
+      else if (tracers_.any())
+        for (int step = 0; step < steps; ++step) {
+          run_phase_steps(1, model);
+          step_tracers();
+        }
       else
         run_phase_steps(steps, model);
       return;
@@ -1400,6 +1422,11 @@ class KokkosSolver final
   CView ph_phi_next_, ph_s_[3];    // phase_volumes(), without ph_h_: PhaseCellOut::sharp of the last step
   CellValues<Real, DeviceT> ph_wall_;  // wall_phase(); the list of its cells:
   bool ph_wall_known_ = false;         // false after a change of the cell ids
+  // Tracers (particles.hpp): what each cell is for them (empty: no boundaries), the velocity of all cells.
+  Tracers<S::dim, Exec> tracers_;
+  ScalarView tracer_wall_;
+  bool tracer_walls_known_ = false;  // false after a change of the cell ids or the boundaries
+  VectorView tracer_u_;
   // Output buffers of device_density() / device_velocity() / device_scalar().
   ScalarView out_rho_;
   VectorView out_u_;
@@ -1415,6 +1442,7 @@ class KokkosSolver final
 #include "lattiflow/detail/uniform/solver_adjoint.hpp"
 #include "lattiflow/detail/uniform/solver_bodies.hpp"
 #include "lattiflow/detail/uniform/solver_forcing.hpp"
+#include "lattiflow/detail/uniform/solver_particles.hpp"
 #include "lattiflow/detail/uniform/solver_fv_scalars.hpp"
 #include "lattiflow/detail/uniform/solver_phase.hpp"
 #include "lattiflow/detail/uniform/solver_results.hpp"
