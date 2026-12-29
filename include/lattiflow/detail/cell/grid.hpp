@@ -113,6 +113,13 @@ KOKKOS_FORCEINLINE_FUNCTION void cell_coords(index_t idx, int nx, int ny, int nz
   }
 }
 
+// The flat index of a cell: the inverse of cell_coords().
+template <class Layout>
+KOKKOS_FORCEINLINE_FUNCTION index_t cell_index(int x, int y, int z, int nx, int ny, int nz) {
+  if constexpr (std::is_same_v<Layout, Kokkos::LayoutLeft>) return x + nx * (y + index_t(ny) * z);
+  else return z + nz * (y + index_t(ny) * x);
+}
+
 // Copy cell ids between a C-ordered view and the device-layout flag view.
 template <class Exec, class Dst, class Src>
 void copy_cells(const Dst& dst, const Src& src) {

@@ -595,8 +595,16 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
                   for (int a = 0; a < 3; ++a) u[a] = a < D ? Real(bc_u(xs, ys, zs, a)) : Real(0);
                 },
                 [&](Real* g) {
-                  if (at_porous_surface<S>(id, own))
-                    porous_surface<S, Real>(table, id, own_f, own, pop, given, Real(tau) - Real(0.5), Real(1), g);
+                  if (!at_porous_surface<S>(id, own)) return;
+                  const Real nu3 = Real(tau) - Real(0.5);
+                  porous_surface<S, Real>(
+                      id, own,
+                      [&](int i) {
+                        Real G[3];
+                        given(i, G);
+                        return porous_side<S, Real>(table, id(i), nu3, Real(1), G, [&](int j) { return pop(i, j); });
+                      },
+                      [&](int i) { return pop(i, i) + own_f(S::opp(i)); }, nu3, g);
                 },
                 Real(tau) - Real(0.5), Real(1)));
         Real rho, jx, jy, jz, ux, uy, uz, fx, fy, fz;

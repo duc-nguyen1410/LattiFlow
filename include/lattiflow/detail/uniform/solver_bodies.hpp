@@ -86,13 +86,31 @@ void KokkosSolver<S, Exec, Real>::porous_jump(const ForcingT& F) {
       };
       return at_porous_surface<S>(id, flags(x, y, z));
     });
+    porous_sides_ = decltype(porous_sides_)("lattiflow::porous_sides", jump_.cells.extent(0));
     jump_known_ = true;
   }
   const auto cells = jump_.cells;
+  const auto row = jump_.row;
   const auto add = jump_.value;
+  const auto sides = porous_sides_;
   const Real nu3 = Real(1) / omega_ - Real(0.5);
   Kokkos::Array<FView, kMaxScalars> h;
   for (int s = 0; s < F.n; ++s) h[s] = scalars_[s].h;
+  // First what every link needs from the cells at its two ends, once per cell. Both are in the list.
+  Kokkos::parallel_for(
+      "lattiflow::porous_sides", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+        int x, y, z;
+        cell_coords<Layout>(cells(k), nx, ny, nz, x, y, z);
+        Real G[3];
+        // C comes from the input populations, as in the step: F.c can hold the value before a set_scalar()
+        F.given(x, y, z, G, [&](int s) {
+          Real c = 0;
+          for (int j = 0; j < SS::Q; ++j) c += Real(h[s](x, y, z, j));
+          return c;
+        });
+        sides(k) = porous_side<S, Real>(table, flags(x, y, z), nu3, Real(1), G,
+                                        [&](int j) { return Real(f(x, y, z, j)); });
+      });
   Kokkos::parallel_for(
       "lattiflow::porous_jump", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
         int x, y, z;
@@ -103,24 +121,18 @@ void KokkosSolver<S, Exec, Real>::porous_jump(const ForcingT& F) {
           up(i, xs, ys, zs);
           return flags(xs, ys, zs);
         };
-        const auto pop = [&](int i, int j) {
+        const auto side = [&](int i) {
           int xs, ys, zs;
           up(i, xs, ys, zs);
-          return Real(f(xs, ys, zs, j));
+          return sides(row(cell_index<Layout>(xs, ys, zs, nx, ny, nz)));
         };
-        // C comes from the input populations, as in the step: F.c can hold the value before a set_scalar()
-        const auto given = [&](int i, Real* G) {
+        const auto pair = [&](int i) {
           int xs, ys, zs;
           up(i, xs, ys, zs);
-          F.given(xs, ys, zs, G, [&](int s) {
-            Real c = 0;
-            for (int j = 0; j < SS::Q; ++j) c += Real(h[s](xs, ys, zs, j));
-            return c;
-          });
+          return Real(f(xs, ys, zs, i)) + Real(f(x, y, z, S::opp(i)));
         };
         Real g[S::Q] = {};
-        porous_surface<S, Real>(table, id, [&](int j) { return Real(f(x, y, z, j)); }, flags(x, y, z), pop,
-                                given, nu3, Real(1), g);
+        porous_surface<S, Real>(id, flags(x, y, z), side, pair, nu3, g);
         for (int i = 1; i < S::Q; ++i) add(k, i) = g[i];
       });
 }

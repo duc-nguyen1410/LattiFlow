@@ -572,6 +572,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     IndexList near_cells;  // the list of these cells (step_cells() in step_cells.hpp)
     CellValues<Real, DeviceT> jump;  // porous_jump(); the list of its cells:
     bool jump_known = false;         // false for new cell ids
+    Kokkos::View<PorousSide<Real>*, DeviceT> porous_sides;  // of these cells
     mutable CellValues<Real, DeviceT> wall_phi;  // the same for wall_phase(), on the finest level
     mutable bool wall_phi_known = false;
     HaloView halo;  // halo cells fed by another level (same-level ones are read in place)

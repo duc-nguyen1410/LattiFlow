@@ -34,23 +34,39 @@ void RefinedKokkosSolver<S, Exec, Real, B>::porous_jump(int L, const FView& g, c
           return at_porous_surface<S>(
               [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, flags(p, b));
         });
+    l.porous_sides = decltype(l.porous_sides)("lattiflow::porous_sides", l.jump.cells.extent(0));
     l.jump_known = true;
   }
   const auto cells = l.jump.cells;
+  const auto row = l.jump.row;
   const auto add = l.jump.value;
+  const auto sides = l.porous_sides;
   const auto src = plane_sources(L, output);
   const Real nu3 = Real(1) / l.omega - Real(0.5), lev = Real(std::ldexp(1.0, -L));
+  // As in the regular solver. A zone does not touch a refinement interface: both ends of a link are in the list.
+  Kokkos::parallel_for(
+      "lattiflow::porous_sides", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+        const int b = cells(k) / Shape::cells, p = cells(k) - index_t(b) * Shape::cells;
+        int x, y, z;
+        Shape::place(p, x, y, z);
+        Real G[3];
+        block_given_force<S, SS, B, Real>(sc, src, nbr, x, y, z, b, 0, G);
+        sides(k) = porous_side<S, Real>(table, flags(p, b), nu3, lev, G, [&](int j) { return Real(g(p, j, b)); });
+      });
   Kokkos::parallel_for(
       "lattiflow::porous_jump", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
         const int b = cells(k) / Shape::cells, p = cells(k) - index_t(b) * Shape::cells;
         int x, y, z;
         Shape::place(p, x, y, z);
         Real f[S::Q] = {};
+        const auto place = [&](int q, int block) { return row(q + index_t(block) * Shape::cells); };
         porous_surface<S, Real>(
-            table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-            [&](int j) { return Real(g(p, j, b)); }, flags(p, b),
-            [&](int i, int j) { return Real(read_at<S, B, Real>(g, nbr, x, y, z, b, i, j)); },
-            [&](int i, Real* F) { block_given_force<S, SS, B, Real>(sc, src, nbr, x, y, z, b, i, F); }, nu3, lev, f);
+            [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, flags(p, b),
+            [&](int i) {
+              return sides(read_beside<S, B, Real>(place, nbr, x - S::cx(i), y - S::cy(i), z - S::cz(i), b));
+            },
+            [&](int i) { return Real(read_up<S, B, Real>(g, nbr, x, y, z, b, i)) + Real(g(p, S::opp(i), b)); }, nu3,
+            f);
         for (int i = 1; i < S::Q; ++i) add(k, i) = f[i];
       });
 }

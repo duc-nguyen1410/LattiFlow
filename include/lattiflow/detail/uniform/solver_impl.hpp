@@ -1334,6 +1334,7 @@ class KokkosSolver final
   bool near_known_ = false;  // false after a change of the cell ids
   CellValues<Real, DeviceT> jump_;  // porous_jump(); the list of its cells:
   bool jump_known_ = false;         // false after a change of the cell ids
+  Kokkos::View<PorousSide<Real>*, DeviceT> porous_sides_;  // of these cells
   FlagView fv_marks_;        // find_rule_cells(): 1 in the boundary cells and those of the list
   IndexList fv_rule_list_;   // the fluid cells where a scalar needs the rules for boundaries
   bool fv_rules_known_ = false;

@@ -94,20 +94,17 @@ KOKKOS_INLINE_FUNCTION Real porous_link(int i, Real f, const PorousSide<Real>& a
   return f - Real(2) * w - w * (flux(a) + flux(b)) + Real(6) * w * nu3 * (along(a.j) - along(b.j)) +
          Real(3.375) * w * h * (along(a.F) - along(b.F));
 }
-template <class S, class Real, class TableView, class NbrId, class OwnF, class FAt, class Given>
-KOKKOS_INLINE_FUNCTION void porous_surface(const TableView& table, const NbrId& nbr_id,
-                                           const OwnF& own_f, CellId own, const FAt& f_at,
-                                           const Given& given, Real nu3, Real lev, Real* f) {
-  Real G[3];
-  given(0, G);
-  const auto a = porous_side<S, Real>(table, own, nu3, lev, G, own_f);
+// The rule for a cell with the id `own`. side(i): the PorousSide of the cell x - c_i, side(0): its own;
+// pair(i) = f*_i(x - c_i) + f*_-i(x).
+template <class S, class Real, class NbrId, class Side, class Pair>
+KOKKOS_INLINE_FUNCTION void porous_surface(const NbrId& nbr_id, CellId own, const Side& side, const Pair& pair,
+                                           Real nu3, Real* f) {
+  const PorousSide<Real> a = side(0);
   for (int i = 1; i < S::Q; ++i) {
     const CellId id = nbr_id(i);
     if (id == own || is_boundary(id)) continue;
-    given(i, G);
-    const auto b = porous_side<S, Real>(table, id, nu3, lev, G, [&](int j) { return f_at(i, j); });
-    f[i] += porous_link<S>(i, Real(f_at(i, i)) + Real(own_f(S::opp(i))), a, b, nu3) * (a.eps - b.eps) /
-            (a.eps + b.eps);
+    const PorousSide<Real> b = side(i);
+    f[i] += porous_link<S>(i, Real(pair(i)), a, b, nu3) * (a.eps - b.eps) / (a.eps + b.eps);
   }
 }
 // Whether the cell with the id `own` is at the surface of a porous zone: fluid beside another porosity.
