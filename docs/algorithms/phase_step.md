@@ -55,8 +55,9 @@ For every fluid cell: pulls $g_i$ and $h_i$, applies `phase_boundaries()`,
 then `phase_cell()` with `phi_nb(i)` = $\phi(\mathbf{x} + \mathbf{c}_i)$ (at walls the
 value of `wall_phase()`), writes $g^*$, $h^*$ to the second buffers and $p$,
 $\mathbf{u}$ to `p_out`, `ux_out`, `uy_out`, `uz_out`. `Model` is `BgkOnly` or
-`CollisionModel` (Config::collision). `Walls` is set when there are boundary cells. The read of the stored value
-costs up to 4 % of the speed on a GPU, so runs without walls have a kernel without it. `OwnIds` is the id of the cell itself, as in
+`CollisionModel` (Config::collision). `Walls` is set when there are boundary cells. With `wall_phase()` and the
+read of its values a step takes 2 % longer in 2D and 6 % longer in 3D (A30), so runs without walls have a kernel
+without that read. `OwnIds` is the id of the cell itself, as in
 [`step_cells()`](time_step.md#step_cells-a-short-form-for-most-cells). With `Volumes` there is no $h$, and the
 vector $\mathbf s$ of each cell goes to `s_out` for the next `PhaseMove`.
 
