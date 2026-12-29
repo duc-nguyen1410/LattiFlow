@@ -52,7 +52,7 @@ __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl
            "check", "combinations", "formula", "reactions",
            "atmosphere", "bio", "chemistry", "ecology", "energy", "geo", "materials", "microfluidics",
            "ocean", "patterns", "porous", "rheology", "ExperimentalWarning", "__version__"]
-__version__ = "0.5.0.dev0"
+__version__ = "0.5.0"
 
 # The code is in schemes.py, solver.py and refined.py; every name is used as lattiflow.<name>.
 from .schemes import FiniteVolume, MUSCL, WENO, UpwindBiased, Centered  # noqa: E402
