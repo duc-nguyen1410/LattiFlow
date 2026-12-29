@@ -837,7 +837,7 @@ cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision is available for this (`collision="trt"`;
 see [collision-guide.md](collision-guide.md)).
 
-**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()` and `porous_surface()` in `flow_cell.hpp`, which `porous_jump()` of the solvers calls.
+**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()`, and `porous_side()` and `porous_surface()` in `flow_cell.hpp`, which `porous_jump()` of the solvers calls.
 
 Derivation of the model, exact solutions and validation: [scalar-porous-guide.md §5](scalar-porous-guide.md#5-porous-media).
 

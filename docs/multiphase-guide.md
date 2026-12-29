@@ -35,7 +35,7 @@ run from the repository root inside the conda environment:
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate LattiFlow
 export PYTHONPATH=$PWD/build/release/python    # the Python module of your build
 cd docs/multiphase
-python check_formulas.py     # every formula of §2-§4 against the code      (§2-§4)
+python check_formulas.py     # the formulas of §2-§4 against the code, except §2.7
 python flat_interface.py     # tanh profile, W and M, Figure 1                (§6.1)
 python laplace_law.py        # Laplace law 2D/3D, spurious currents, Figure 2 (§6.2)
 python oscillation.py        # oscillating drop vs linear theory, Figure 3    (§6.3)
@@ -358,7 +358,7 @@ of a circle through $\phi = 1/2$, without the three cells beside the wall:
 
 | Contact angle given | 30° | 45° | 60° | 90° | 120° | 150° |
 |---|---|---|---|---|---|---|
-| Density ratio 1 | 28.6° | 44.1° | 59.5° | 89.4° | 120.2° | 150.0° |
+| Density ratio 1 | 28.6° | 44.1° | 59.5° | 90.0° | 120.2° | 150.0° |
 | Density ratio 1000 | 28.6° | | 59.4° | | 120.5° | 150.8° |
 
 A thin drop comes to rest slowly. For 30° and 45° two runs, one from each side, ended at the same angle. Outside this
@@ -718,8 +718,8 @@ post-collision values.
    3. store $g^*$, $h^*$ and the outputs $p$, $\mathbf u$.
 3. Swap the buffers.
 
-Two choices change this list. If some wall has a contact angle other than 90°, a kernel for the cells beside
-walls, `wall_phase()`, computes the values behind the walls (2.7) between 1 and 2. With `scheme="weno5"` the kernel
+Two things change this list. If there are walls, a kernel for the cells beside them, `wall_phase()`, computes the
+values behind the walls (2.7) between 1 and 2. With `scheme="weno5"` the kernel
 `PhaseMove` does the step (2.8) in place of `PhaseSum`. `PhaseStreamCollide` then has no $h_i$ and
 stores $\mathbf s$ of each cell for the next step.
 
@@ -729,39 +729,40 @@ buffers.
 
 **Check against an independent implementation.** [`phase_numpy.py`](multiphase/phase_numpy.py)
 codes this step from the formulas of this guide in about 100 lines of NumPy
-(periodic, stationary walls, BGK). `check_formulas.py` (parts 5–7) runs the
-solver and the NumPy step from the same state, an irregular drop with
+(periodic, stationary walls with a contact angle, BGK). `check_formulas.py` (parts 5–7) runs the
+solver and the NumPy step from the same state, an irregular drop (on the grids with walls
+it touches the lower wall, which has a contact angle of 60°) with
 noise in $\phi$ (so that $\phi$ leaves $[0, 1]$ and the clip is exercised),
 random $p$, random non-equilibrium parts in $g$, gravity and a body force,
 and compares after 1 and 10 steps:
 
 ```
-D2Q9  grid (40, 34)  density ratio 1000  walls: y = 0, y = ny-1
-   5. set_phase(): populations() - w_i p*                       4.3e-19  ok
+D2Q9  grid (40, 34)  density ratio 1000  walls: 60 and 90 degrees
+   5. set_phase(): populations() - w_i p*                       2.2e-19  ok
    6. after  1 steps: populations() - g*                        8.7e-19  ok
    6. after  1 steps: phase() - phi                             2.2e-16  ok
    6. after  1 steps: density() - rho(phi) (rel.)               4.4e-16  ok
    6. after  1 steps: pressure() - p                            8.3e-17  ok
-   6. after  1 steps: velocity() - u                            8.7e-19  ok
-   6. after 10 steps: populations() - g*                        1.3e-15  ok
-   6. after 10 steps: phase() - phi                             6.7e-16  ok
-   6. after 10 steps: density() - rho(phi) (rel.)               1.2e-14  ok
-   6. after 10 steps: pressure() - p                            3.7e-15  ok
-   6. after 10 steps: velocity() - u                            9.1e-16  ok
-   6. phase mass: |sum phi(10) / sum phi(1) - 1|                8.9e-16  ok
-   7. 2 rho u - (mu grad phi + F_mu) (code's phi, rho, u)       1.1e-14  ok
-      |F_mu| / |mu grad phi| = 2.5e-03
+   6. after  1 steps: velocity() - u                            1.3e-18  ok
+   6. after 10 steps: populations() - g*                        5.6e-18  ok
+   6. after 10 steps: phase() - phi                             8.9e-16  ok
+   6. after 10 steps: density() - rho(phi) (rel.)               5.6e-15  ok
+   6. after 10 steps: pressure() - p                            1.9e-16  ok
+   6. after 10 steps: velocity() - u                            6.9e-18  ok
+   6. phase mass: |sum phi(10) / sum phi(1) - 1|                1.0e-15  ok
+   7. 2 rho_m u - (mu grad phi + F_mu) (code's phi, u)          3.2e-16  ok
+      |F_mu| / |mu grad phi| = 1.1e-01
    ...
 all checks passed
 ```
 
 The populations, $\phi$, $\rho$, $p$ and $\mathbf u$ agree to round-off on
-D2Q9 (with walls), D3Q19 and D3Q27, at density ratios 10 to 1000, and
+D2Q9 and D3Q27 with walls and on D2Q9 and D3Q19 without, at density ratios 10 to 1000, and
 $\sum\phi$ is constant to round-off. Since $\phi$ after the second step is
 the sum of the streamed $h^*$ of the first, this also checks the
 Allen–Cahn collision (2.3), its normal and source term. Part 7 starts from
 rest with $p = 0$: then the first step gives
-$\mathbf u = (\mu_\phi\nabla\phi + \mathbf F_\mu)/(2\rho)$, and the
+$\mathbf u = (\mu_\phi\nabla\phi + \mathbf F_\mu)/(2\rho_m)$, and the
 velocity the code returns equals the surface-tension force (3.4) computed by
 NumPy from the code's own $\phi$, to round-off.
 
@@ -1246,7 +1247,7 @@ $\sum\phi$:
 
 | run | steps | $\sum\phi$ change |
 |---|---|---|
-| `check_formulas.py`, 4 grids incl. walls | 10 | ≤ 8.9e-16 |
+| `check_formulas.py`, 4 grids incl. walls | 10 | ≤ 1.0e-15 |
 | flat interface, $4\times128$, ratio 1000 | 1 / 10 / 100 / 1000 / 10 000 | 0 / −8.9e-16 / −9.5e-15 / −9.9e-14 / −9.9e-13 |
 | flat interface, all cases | 20 000 | −2.0e-12 |
 | Laplace, 2D / 3D | 20 000 / 10 000 | −2e-12 / −1e-12 |

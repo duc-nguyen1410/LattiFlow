@@ -7,11 +7,11 @@ Tutorial: [multiphase-guide.md §4](../multiphase-guide.md#4-one-time-step-as-th
 The regular solver's time step after `add_phase_field()`. The flow buffers
 `f_` / `f_next_` hold the hydrodynamic populations $g_i$; the phase field has
 its own pair `ph_h_` / `ph_h_next_` on the same lattice. One step is two
-kernels, and a third one for walls with a contact angle other than 90°:
+kernels, and a third, small one if there are walls:
 
 ```mermaid
 flowchart LR
-    A["PhaseSum<br/>φ = Σ h_i after streaming<br/>(every fluid cell)"] --> W["wall_phase()<br/>φ behind the walls<br/>(only with contact angles)"]
+    A["PhaseSum<br/>φ = Σ h_i after streaming<br/>(every fluid cell)"] --> W["wall_phase()<br/>φ behind the walls<br/>(only with walls)"]
     W --> B["PhaseStreamCollide<br/>stream g, h · walls ·<br/>phase_cell()<br/>(phase_field.md)"]
     B --> C["swap g and h buffers"]
 ```
@@ -47,15 +47,16 @@ of the mobility along the links. The four functions return the values at a dista
 ### `wall_phase()` (`solver_phase.hpp`)
 For the fluid cells beside a wall: $\phi$ behind the wall on each link that ends in it, by `phase_in_wall()`
 ([phase_field.md](phase_field.md)). The list of these cells is made once for a geometry (`CellValues`,
-`detail/cell/cell_values.hpp`). It is a kernel of its own because one more read per link in `PhaseStreamCollide`
-costs up to 4 % of the speed on a GPU, for runs without contact angles too.
+`detail/cell/cell_values.hpp`). It is a kernel of its own because the same rule inside `PhaseStreamCollide` slowed
+down all cells: on an A100 the speed fell by 21 % in 2D and by 30 % in 3D.
 
-### `PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model, OwnIds, Angles, Volumes>`
+### `PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model, OwnIds, Walls, Volumes>`
 For every fluid cell: pulls $g_i$ and $h_i$, applies `phase_boundaries()`,
 then `phase_cell()` with `phi_nb(i)` = $\phi(\mathbf{x} + \mathbf{c}_i)$ (at walls the
-cell's own $\phi$, with `Angles` the value of `wall_phase()`), writes $g^*$, $h^*$ to the second buffers and $p$,
+value of `wall_phase()`), writes $g^*$, $h^*$ to the second buffers and $p$,
 $\mathbf{u}$ to `p_out`, `ux_out`, `uy_out`, `uz_out`. `Model` is `BgkOnly` or
-`CollisionModel` (Config::collision). `OwnIds` is the id of the cell itself, as in
+`CollisionModel` (Config::collision). `Walls` is set when there are boundary cells. The read of the stored value
+costs up to 4 % of the speed on a GPU, so runs without walls have a kernel without it. `OwnIds` is the id of the cell itself, as in
 [`step_cells()`](time_step.md#step_cells-a-short-form-for-most-cells). With `Volumes` there is no $h$, and the
 vector $\mathbf s$ of each cell goes to `s_out` for the next `PhaseMove`.
 

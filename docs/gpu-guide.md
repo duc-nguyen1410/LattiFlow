@@ -624,8 +624,9 @@ A nonzero body force, any boundary cell or a porous zone switch the kernel
 to `General = true` (§2.3): it then reads the cell's own id, the ids of the
 upstream neighbours, the boundary table entry and the force; still one kernel
 per step. Boundary cells return at once and do no work. A porous zone also needs
-`Sources = true` and a second, small kernel before the step: `lattiflow::porous_jump` computes, for
-the cells there, what the surface of the zone changes ([time step](algorithms/time_step.md)).
+`Sources = true` and two small kernels before the step, for the cells at its surface only: `lattiflow::porous_sides`
+stores density, momentum and drag of each of them, and `lattiflow::porous_jump` computes from these what the
+surface changes ([time step](algorithms/time_step.md)).
 
 ### 6.2 Scalars and buoyancy
 
@@ -725,7 +726,10 @@ With `scheme="weno5"` the kernel `phase_move` takes the place of `phase_sum`, an
 cell instead of 40 in 2D, and 47 instead of 81 in 3D (D3Q19). On an RTX 2000 Ada (1024² and 128³ cells, TRT) a
 step takes 0.77 ms instead of 1.01 ms in 2D and 2.96 ms instead of 3.80 ms in 3D in single precision. In double
 precision, where this GPU is short of arithmetic and not of memory speed, it takes 14.4 ms instead of 8.4 ms, and 41.4 ms
-instead of 29.8 ms. Walls with a contact angle other than 90° add the small kernel `wall_phase`.
+instead of 29.8 ms.
+
+If there are walls, the small kernel `wall_phase` runs between the two. With it a step took 2 % longer in 2D and
+6 % longer in 3D (2048 × 1024 and 192³ cells between two walls, double precision, A30).
 
 ---
 

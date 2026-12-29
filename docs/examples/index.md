@@ -543,7 +543,7 @@ A bubble rises in a heavier fluid with surface tension: the two cases of the ben
 :img-alt: A half disc of water on three plates. On the first it spreads, on the second it stays, on the third it draws together
 :class-card: lf-short
 
-The same drop of water on three plates with contact angles of 60, 90 and 120 degrees: at rest within 1.2 degrees.
+The same drop of water on three plates with contact angles of 60, 90 and 120 degrees: at rest within 1 degree.
 :::{card-footer}
 `drop_on_a_wall.py` · 14 s
 :::

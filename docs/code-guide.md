@@ -87,7 +87,7 @@ CUDA compiler.
    | `output/checkpoint.hpp` | checkpoint files: `CheckpointWriter`, `CheckpointReader`, header check; used by `save_checkpoint()` / `load_checkpoint()` of both solvers ([checkpoint.md](algorithms/checkpoint.md)) | |
    | `cell/phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, the contact angle at a wall, collisions of g and h | §18 |
    | `cell/phase_volumes.hpp` | two-phase flow, one cell: the step of φ by finite volumes (`scheme="weno5"`) | §18 |
-   | `cell/cell_values.hpp` | `CellValues`: a few numbers for some cells only, computed by a kernel of their own before the step (surfaces of porous zones, walls with a contact angle) | |
+   | `cell/cell_values.hpp` | `CellValues`: a few numbers for some cells only, computed by a kernel of their own before the step (surfaces of porous zones, walls beside two fluids) | |
    | `uniform/phase_step.hpp` | two-phase flow: `PhaseSum` or `PhaseMove`, `PhaseStreamCollide`, initial state, outputs | §18 |
    | `output/derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
    | `output/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |

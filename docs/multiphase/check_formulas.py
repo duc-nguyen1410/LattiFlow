@@ -19,7 +19,8 @@ the solver (CPU, double precision) and compare with phase_numpy.py.
 5. Initial state: set_phase() stores g_i = w_i p*, h_i = w_i phi.
 6. Time steps: 1 and 10 steps of LattiFlow vs step() of phase_numpy.py on
    D2Q9 (with walls), D3Q19 and D3Q27: populations g, phase, density,
-   pressure, velocity; the phase mass sum(phi) is conserved.
+   pressure, velocity; the phase mass sum(phi) is conserved. The drop touches
+   the lower wall, with a contact angle of 60 degrees (§2.6); the upper has 90.
 7. Surface tension force (§3.3): from rest with p = 0 the first step gives
    u = (mu_phi grad phi + F_mu) / (2 rho_m); the code's velocity() vs NumPy.
 """
@@ -139,12 +140,12 @@ def part4():
                max(abs(Fi.sum()), np.abs(cf.T @ Fi - F / rho).max(), np.abs(m2(Fi)).max()))
 
 
-def smooth_drop(shape, R, W, rng):
+def smooth_drop(shape, centre, R, W, rng):
     """A slightly irregular heavy drop (phi = 1 inside) and a pressure field."""
     D = len(shape)
     X = np.meshgrid(*[np.arange(s) + 0.5 for s in shape], indexing="ij")
-    r = np.sqrt(sum((X[a] - shape[a] / 2) ** 2 for a in range(D)))
-    th = np.arctan2(X[1] - shape[1] / 2, X[0] - shape[0] / 2)
+    r = np.sqrt(sum((X[a] - centre[a]) ** 2 for a in range(D)))
+    th = np.arctan2(X[1] - centre[1], X[0] - centre[0])
     phi = 0.5 - 0.5 * np.tanh(2 * (r - R * (1 + 0.1 * np.cos(3 * th))) / W)
     phi += 0.01 * rng.standard_normal(shape)  # also slightly outside [0, 1]
     p = 1e-3 * rng.standard_normal(shape)
@@ -168,20 +169,22 @@ def part5to7():
     for name, shape, walls, ratio in cases:
         c, w = velocity_set(name)
         D = c.shape[1]
-        print(f"{name}  grid {shape}  density ratio {ratio:g}  walls: {'y = 0, y = ny-1' if walls else 'none'}")
-        pp = params(1.0, ratio, 0.05, 0.01, 2e-3, 4.0, 0.03, g=[1e-6, -2e-6, 1e-6][:D], f=[0, 3e-6, 0][:D])
+        print(f"{name}  grid {shape}  density ratio {ratio:g}  walls: {'60 and 90 degrees' if walls else 'none'}")
         sim = lf.Solver(shape, lattice=name, device="cpu", precision="double")
-        wall = np.zeros(shape, bool)
+        wall, angle = np.zeros(shape, bool), np.full(shape, 90.0)
         if walls:
-            wid = sim.add_boundary("wall")
             ids = np.zeros(shape, np.uint8)
-            ids[:, 0] = ids[:, -1] = wid
+            ids[:, 0], ids[:, -1] = sim.add_boundary("wall", contact_angle=60), sim.add_boundary("wall")
             sim.geometry = ids
-            wall = ids != 0
+            wall, angle[:, 0] = ids != 0, 60.0
+        pp = params(1.0, ratio, 0.05, 0.01, 2e-3, 4.0, 0.03, g=[1e-6, -2e-6, 1e-6][:D], f=[0, 3e-6, 0][:D], angle=angle)
         sim.add_phase_field(pp["rho_l"], pp["rho_h"], pp["nu_l"], pp["nu_h"], 2e-3, 4.0, 0.03)
         sim.gravity = [1e-6, -2e-6, 1e-6][:D]
         sim.body_force = [0, 3e-6, 0][:D]
-        phi0, p0 = smooth_drop(shape, shape[0] / 4, 4.0, rng)
+        centre = [s / 2 for s in shape]
+        if walls:
+            centre[1] = shape[1] / 4                    # so low that the drop touches the wall
+        phi0, p0 = smooth_drop(shape, centre, shape[0] / 4, 4.0, rng)
 
         # 5. initial state
         sim.set_phase(phi0, p0)
@@ -205,13 +208,13 @@ def part5to7():
         # 7. the surface tension force from one step at rest, p = 0, no gravity
         sim.gravity = [0.0] * D
         sim.body_force = [0.0] * D
-        pp0 = params(1.0, ratio, 0.05, 0.01, 2e-3, 4.0, 0.03)
+        pp0 = params(1.0, ratio, 0.05, 0.01, 2e-3, 4.0, 0.03, angle=angle)
         sim.set_phase(phi0)
         g, h = initial(phi0, np.zeros(shape), wall, pp0, w)
         g, h, out = step(g, h, wall, pp0, c, w)
         sim.run(1)
         phi, v = sim.phase(), sim.velocity()
-        grad, lap = gradients(phi, wall, c, w)   # from the code's phi
+        grad, lap = gradients(phi, wall, c, w, pp0["k"])   # from the code's phi
         rho_m, _ = properties(pp0, phi + lap / 4)
         Fs = chemical_potential(pp0, phi, lap) * grad
         Fmu = out["F"] - Fs                     # the viscous part, O(u^2)

@@ -51,9 +51,11 @@ Steps 1 and 2: the pre-collision populations `f[Q]` of one fluid cell.
 At the surface of a porous zone the populations also feel the pressure on the solid part
 ([methods §9](../methods.md#9-porous-media-brinkmanforchheimer)). Few cells need this rule, `porous_surface()`,
 but inside the step it slows down all of them: a 3D flow between two walls (160³ cells, double precision),
-without any porous zone, ran at 755 instead of 4,380 million cells per second on an A100. So a kernel of its
-own, `porous_jump()`, computes it before the step for the cells of a list (`CellValues` in `cell_values.hpp`), and
-`pull_cell()` adds the stored values. Only the kernels with `Sources` ([below](#streamcollide--the-kernel)) do so.
+without any porous zone, ran at 755 instead of 4,380 million cells per second on an A100. So `porous_jump()`
+computes it before the step for the cells of a list (`CellValues` in `cell_values.hpp`), with two small kernels. The
+first, `porous_sides`, stores density, momentum and drag of each cell of the list (`PorousSide`). The second reads them
+for both ends of every link through the surface. `pull_cell()` then adds the stored result. Only the kernels with
+`Sources` ([below](#streamcollide--the-kernel)) do so.
 
 ## `flow_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, store, omega, fx, fy, fz, own_id, lev, rho, ux, uy, uz, links, model, ghost, extra, sponge)`
 

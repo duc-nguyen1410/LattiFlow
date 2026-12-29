@@ -65,7 +65,8 @@ would give $\rho \approx -1$.
 ### `phase_gradients<S>(phi_nb, phi, grad, lap)`
 Isotropic central differences on the flow stencil. `phi_nb(i)` returns
 $\phi(\mathbf{x} + \mathbf{c}_i)$, and for a wall neighbour the value behind the wall
-(`phase_in_wall()`). At a contact angle of 90° this is the cell's own $\phi$, so $\partial_n\phi = 0$.
+(`phase_in_wall()`). At a contact angle of 90° this is the $\phi$ of the fluid cell in front of that wall cell, so
+$\partial_n\phi = 0$ at the wall.
 
 ### `phase_behind_wall(pp, phi, wet)`
 The value behind a wall (table) for a fluid cell with the phase `phi` in front of it. `wet` is
