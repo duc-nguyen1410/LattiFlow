@@ -1,4 +1,4 @@
-// KokkosSolver: ice that melts and freezes in fresh water (Ice in lattiflow.hpp, docs/algorithms/ice.md).
+// KokkosSolver: ice that melts and freezes in fresh or salt water (Ice in lattiflow.hpp, docs/algorithms/ice.md).
 // Included at the end of solver_impl.hpp.
 //
 // The heat of a cell, per heat capacity of the water, with phi the share of water in it:
@@ -11,23 +11,43 @@
 // Two relaxation rates: the odd one sets the conductivity k = phi + (1 - phi) k_ice (times the diffusivity
 // of the water), the even one follows from Lambda = 1/4.
 // Ice cells are wall cells at rest for the flow (id ice_.id); heat streams through them.
+//
+// Salt water: the melting point is Tm - G S. A cell keeps its salt M when phi changes, in the water of the
+// cell, S = M / phi, and T is the melting point of that water:
+//   H = Tm + L phi - (G M / phi) (phi + r (1 - phi)),
+// a quadratic equation for phi. The finite volumes move the salt between water cells, with the room for it
+// rho - 1 + phi in place of rho. Ice cells hold their M in ice_.salt and exchange it with the water beside
+// them (ice_exchange()). Water freezes only beside ice or a wall: elsewhere it can be colder than Tm.
 #pragma once
 
 namespace lattiflow::detail {
 
-// Temperature and share of water of a cell with the heat H.
+// Temperature and share of water of a cell with the heat H and the salt M; a = G M.
 template <class Real>
 struct IceLaw {
-  Real tm, latent, capacity, conductivity, diffusivity;
-  KOKKOS_FORCEINLINE_FUNCTION void state(Real H, Real& T, Real& phi) const {
+  Real tm, latent, capacity, conductivity, diffusivity, slope;
+  KOKKOS_FORCEINLINE_FUNCTION void state(Real H, Real a, Real& T, Real& phi) const {
     const Real d = H - tm;
+    if (a > Real(0)) {
+      const Real b = d + a * (Real(1) - capacity), root = Kokkos::sqrt(b * b + Real(4) * latent * a * capacity);
+      phi = Kokkos::min(Real(1), b > Real(0) ? (b + root) / (Real(2) * latent)
+                                              : Real(2) * a * capacity / (root - b));
+      T = phi >= Real(1) ? H - latent : tm + (d - latent * phi) / (phi + capacity * (Real(1) - phi));
+      return;
+    }
     phi = d <= Real(0) ? Real(0) : d >= latent ? Real(1) : d / latent;
     T = d < Real(0) ? tm + d / capacity : d > latent ? H - latent : tm;
   }
-  KOKKOS_FORCEINLINE_FUNCTION Real heat(Real T, Real phi) const {
-    if (phi >= Real(1) && T > tm) return latent + T;
-    if (phi <= Real(0) && T < tm) return tm + capacity * (T - tm);
-    return tm + latent * phi;
+  // Fresh water is not colder than Tm, ice not warmer; a cell with both is at the melting point of its water.
+  KOKKOS_FORCEINLINE_FUNCTION Real heat(Real T, Real phi, Real a) const {
+    if (phi >= Real(1)) return latent + (slope > Real(0) ? T : Kokkos::max(T, tm));
+    if (phi <= Real(0)) return tm + capacity * Kokkos::min(T - tm, Real(0));
+    return tm + latent * phi - a / phi * (phi + capacity * (Real(1) - phi));
+  }
+  // Share of water at the heat H beside water of the salinity S
+  KOKKOS_FORCEINLINE_FUNCTION Real share(Real H, Real S) const {
+    const Real g = slope * S;
+    return Kokkos::clamp((H - tm + g * capacity) / (latent - g * (Real(1) - capacity)), Real(0), Real(1));
   }
   // tau - 1/2 of the odd part, cs2 of the scalar lattice
   KOKKOS_FORCEINLINE_FUNCTION Real odd(Real phi, Real cs2) const {
@@ -36,6 +56,8 @@ struct IceLaw {
 };
 // A cell becomes ice below kIceClose and water above kIceOpen, so it does not change in every step.
 constexpr double kIceClose = 0.45, kIceOpen = 0.55;
+// An ice cell exchanges this part of the difference to the salt of the water beside it, per step.
+constexpr double kIceSalt = 0.05;
 
 template <class SS, class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real ice_feq(int i, Real H, Real T, Real jx, Real jy, Real jz, Real ref) {
@@ -59,6 +81,13 @@ void KokkosSolver<S, Exec, Real>::add_ice(const Ice& p, const std::vector<double
   const ScalarField& sc = field(p.temperature, "add_ice");
   if (sc.fv)
     throw std::invalid_argument("lattiflow::add_ice: the temperature needs ScalarScheme::Lattice");
+  if (p.salt >= 0) {
+    need(p.salt != p.temperature && field(p.salt, "add_ice").fv,
+         "the salt needs a scalar of a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
+    need(8.0 * S::dim * field(p.salt, "add_ice").diffusivity <= 1.0, "the diffusivity of the salt must be <= 1 / (8 dim)");
+  }
+  need(std::isfinite(p.melting_slope) && p.melting_slope >= 0.0, "melting_slope must be >= 0: salt lowers the melting point");
+  need(p.melting_slope == 0.0 || p.salt >= 0, "melting_slope needs a salinity (salt)");
   ice_.law = p;
   check_ice("add_ice");
   ice_.id = add_boundary({BoundaryType::Wall});
@@ -71,10 +100,14 @@ void KokkosSolver<S, Exec, Real>::add_ice(const Ice& p, const std::vector<double
     if (share[c] > 0.5 && !is_boundary(ids_host_[c])) ids_host_[c] = ice_.id;
   }
   Kokkos::deep_copy(ice_.phi, to_cells(water.data(), "lattiflow::ice_values"));
+  if (p.salt >= 0) {
+    ice_.salt = CView("lattiflow::ice_salt", cfg_.nx, cfg_.ny, cfg_.nz);
+    ice_.give = CView("lattiflow::ice_give", cfg_.nx, cfg_.ny, cfg_.nz);
+  }
   refresh_value(p.temperature);
   ice_.on = true;
   ids_changed();
-  fill_heat();
+  fill_heat(true);
 }
 
 // What run() cannot do together with ice.
@@ -82,13 +115,16 @@ template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::check_ice(const char* what) const {
   std::string no;
   if (phase_on_) no = "a phase field";
-  else if (scalars_.size() > 1) no = "a second scalar";
+  else if (scalars_.size() > (ice_.law.salt >= 0 ? 2u : 1u)) no = "other scalars than the temperature and the salt";
   else if (!ibm_.empty() || pm_.active()) no = "moving bodies";
   else if (!link_rows_.empty()) no = "bodies with interpolated walls (use the staircase wall)";
   else if (next_porous_ > kFirstPorousId) no = "porous zones";
   else if (adj_.active() || sadj_.active() || shape_.active()) no = "the adjoint";
-  else if (scalars_[ice_.law.temperature].prandtl > 0.0) no = "an eddy diffusivity";
-  else if (source_on(ice_.law.temperature)) no = "a source, a sponge, a reaction or a formula that reads the temperature";
+  for (const int s : {ice_.law.temperature, ice_.law.salt}) {
+    if (s < 0 || !no.empty()) continue;
+    if (scalars_[s].prandtl > 0.0) no = "an eddy diffusivity";
+    else if (source_on(s)) no = "a source, a sponge, a reaction or a formula that reads a scalar";
+  }
   if (!no.empty())
     throw std::logic_error(std::string("lattiflow::") + what + ": ice does not support " + no + " yet");
 }
@@ -97,30 +133,173 @@ template <class S, class Exec, class Real>
 IceLaw<Real> KokkosSolver<S, Exec, Real>::ice_law() const {
   const Ice& p = ice_.law;
   return {Real(p.melting_point), Real(p.latent_heat), Real(p.heat_capacity), Real(p.conductivity),
-          Real(scalars_[p.temperature].diffusivity)};
+          Real(scalars_[p.temperature].diffusivity), Real(p.melting_slope)};
 }
 
-// The populations of the temperature in equilibrium, from the value c and the share of water: a cell that is
-// partly ice is at the melting point, ice is not warmer and water not colder.
+// The populations of the temperature in equilibrium, from the value c and the share of water. salt: the
+// salinity was set too, so ice cells get the salt of the water in them.
 template <class S, class Exec, class Real>
-void KokkosSolver<S, Exec, Real>::fill_heat() {
+void KokkosSolver<S, Exec, Real>::fill_heat(bool salt) {
   const ScalarField& sc = scalars_[ice_.law.temperature];
   const FView h = sc.h;
-  const CView c = sc.c, water = ice_.phi;
+  const CView c = sc.c, water = ice_.phi, held = ice_.salt;
+  const CView salinity = ice_.law.salt >= 0 ? scalars_[ice_.law.salt].c : CView();
+  const FlagView flags = flags_;
+  const CellId ice = ice_.id;
   const IceLaw<Real> law = ice_law();
   const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
   Kokkos::parallel_for(
       "lattiflow::ice_fill", FvRange(0, cells_), KOKKOS_LAMBDA(const index_t idx) {
         int x, y, z;
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        Real T, phi;
-        const Real H = law.heat(c(x, y, z), water(x, y, z));
-        law.state(H, T, phi);
+        Real T, phi = water(x, y, z), a = 0;
+        if (salinity.data() != nullptr) {
+          const bool frozen = flags(x, y, z) == ice;
+          if (salt) held(x, y, z) = frozen ? salinity(x, y, z) * phi : Real(0);
+          a = law.slope * (frozen ? held(x, y, z) : salinity(x, y, z) * phi);
+        }
+        const Real H = law.heat(c(x, y, z), phi, a);
+        if (phi >= Real(1))
+          T = H - law.latent;
+        else
+          law.state(H, a, T, phi);
         c(x, y, z) = T;
         for (int i = 0; i < SS::Q; ++i)
           h(x, y, z, i) = ice_feq<SS>(i, H, T, Real(0), Real(0), Real(0), Real(0));
       });
   Kokkos::fence();
+}
+
+// Room for the salt in a water cell in the finite volumes: rho - 1 + phi in place of rho.
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::ice_capacity() {
+  const DensityView r0 = fv_rho_, r1 = fv_rho1_;
+  const CView water = ice_.phi;
+  const FlagView flags = flags_;
+  Kokkos::parallel_for(
+      "lattiflow::ice_capacity", fv_cells(), KOKKOS_LAMBDA(int x, int y, int z) {
+        if (is_boundary(flags(x, y, z))) return;
+        r0(x, y, z) += double(water(x, y, z)) - 1.0;
+        r1(x, y, z) += double(water(x, y, z)) - 1.0;
+      });
+}
+
+// Whether a diagonal link c has no way through water: the cells at every order of its components are solid.
+// solid(o): of the cell at the offset o.
+template <class Solid>
+KOKKOS_INLINE_FUNCTION bool closed_corner(const int (&c)[3], const Solid& solid) {
+  bool reach[8] = {true};
+  int all = 0;
+  for (int a = 0; a < 3; ++a) all |= c[a] != 0 ? 1 << a : 0;
+  if ((all & (all - 1)) == 0) return false;  // along an axis
+  for (int m = 1; m < 8; ++m) {
+    reach[m] = false;
+    if ((m & ~all) != 0 || solid({m & 1 ? c[0] : 0, m & 2 ? c[1] : 0, m & 4 ? c[2] : 0})) continue;
+    for (int a = 0; a < 3; ++a) reach[m] = reach[m] || ((m >> a & 1) && reach[m ^ (1 << a)]);
+  }
+  return !reach[all];
+}
+
+// Water passes on a link between two ice cells that touch at a corner, where the finite volumes have no
+// face. Before their step (after = false) that mass is taken out of it; after it each cell gives the other
+// the mass with the salinity of the cell it comes from, so that no salt is lost.
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::ice_corners(bool after) {
+  const FView f = f_next_;  // the populations that streamed in this step
+  const DensityView r1 = fv_rho1_;
+  const CView ex = fv_ex_, c = scalars_[ice_.law.salt].c, next = fv_c1_;
+  const FlagView flags = flags_;
+  const auto list = near_cells_;
+  const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  const FvRange near(0, index_t(list.extent(0)));
+  Kokkos::parallel_for(
+      "lattiflow::ice_corners", near, KOKKOS_LAMBDA(const index_t k) {
+        int x, y, z;
+        cell_coords<Layout>(list(k), nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        double mass = 0, salt = 0;
+        for (int i = 1; i < S::Q; ++i) {
+          const int o[3] = {-S::cx(i), -S::cy(i), -S::cz(i)};
+          const int xs = wrap(x + o[0], nx), ys = wrap(y + o[1], ny), zs = wrap(z + o[2], nz);
+          if (is_boundary(flags(xs, ys, zs)) || !closed_corner(o, [&](const int(&d)[3]) {
+                return is_boundary(flags(wrap(x + d[0], nx), wrap(y + d[1], ny), wrap(z + d[2], nz)));
+              }))
+            continue;
+          const double J = double(f(xs, ys, zs, i)) - double(f(x, y, z, S::opp(i)));
+          mass += J;
+          if (after) salt += J * double(J > 0 ? c(xs, ys, zs) : c(x, y, z));
+        }
+        if (after) {
+          next(x, y, z) = mass == 0 && salt == 0 ? c(x, y, z)
+                                                 : Real((double(c(x, y, z)) * r1(x, y, z) + salt) / (r1(x, y, z) + mass));
+        } else {
+          r1(x, y, z) -= mass;
+          ex(x, y, z) += Real(mass);
+        }
+      });
+  if (!after) return;
+  Kokkos::parallel_for(
+      "lattiflow::ice_corners_copy", near, KOKKOS_LAMBDA(const index_t k) {
+        int x, y, z;
+        cell_coords<Layout>(list(k), nx, ny, nz, x, y, z);
+        if (!is_boundary(flags(x, y, z))) c(x, y, z) = next(x, y, z);
+      });
+}
+
+// Ice cells and the water beside them exchange salt: an ice cell moves towards the salt it would hold with
+// water of the mean salinity beside it. What it takes from a cell is in proportion to the salinity there, at
+// most kIceSalt of it per side, so no cell gives more than it has. All contents together stay the same.
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::ice_exchange() {
+  const FView f = f_, h = scalars_[ice_.law.temperature].h;
+  const CView c = scalars_[ice_.law.salt].c, water = ice_.phi, held = ice_.salt, give = ice_.give;
+  const FlagView flags = flags_;
+  const IceLaw<Real> law = ice_law();
+  const CellId ice = ice_.id;
+  const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  Kokkos::parallel_for(
+      "lattiflow::ice_gives", FvRange(0, cells_), KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (flags(x, y, z) != ice) return;
+        const Upstream<SS> up(x, y, z, nx, ny, nz);
+        Real sum = 0, H = h(x, y, z, 0);
+        int n = 0;
+        for (int i = 1; i < SS::Q; ++i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          H += h(x, y, z, i);
+          if (is_boundary(flags(xs, ys, zs))) continue;
+          sum += c(xs, ys, zs);
+          ++n;
+        }
+        give(x, y, z) = 0;
+        if (n == 0) return;
+        const Real mean = Kokkos::max(sum / n, Real(0));
+        const Real e = Real(kIceSalt) * (held(x, y, z) - law.share(H, mean) * mean);
+        held(x, y, z) -= e;
+        give(x, y, z) = e < Real(0) ? e / sum : e / n;  // per salinity of the other cell, or per cell
+      });
+  Kokkos::parallel_for(
+      "lattiflow::ice_takes", FvRange(0, cells_), KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        const Upstream<SS> up(x, y, z, nx, ny, nz);
+        const Real S0 = c(x, y, z);
+        Real sum = 0;
+        for (int i = 1; i < SS::Q; ++i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          if (flags(xs, ys, zs) != ice) continue;
+          const Real g = give(xs, ys, zs);
+          sum += g < Real(0) ? g * S0 : g;
+        }
+        if (sum == Real(0)) return;
+        double r = 0;
+        for (int k = 0; k < S::Q; ++k) r += double(f(x, y, z, k));
+        c(x, y, z) = Real(S0 + sum / (r - 1.0 + double(water(x, y, z))));
+      });
 }
 
 // One step of the heat after that of the flow, whose f_ holds the velocity now. Returns how many cells are
@@ -130,7 +309,8 @@ template <class Force>
 long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
   const ScalarField& sc = scalars_[ice_.law.temperature];
   const FView f = f_, in = sc.h, out = sc.h_next, bc_u = bc_u_;
-  const CView c = sc.c, water = ice_.phi;
+  const CView c = sc.c, water = ice_.phi, held = ice_.salt;
+  const CView salinity = ice_.law.salt >= 0 ? scalars_[ice_.law.salt].c : CView();
   const FlagView flags = flags_, next = ice_.next;
   const TableView table = table_;
   const IceLaw<Real> law = ice_law();
@@ -148,24 +328,31 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         next(x, y, z) = id;
         if (is_boundary(id) && id != ice) return;
         Real jx = 0, jy = 0, jz = 0;
+        double r = 1;
         if (id != ice) {
-          double r, ux, uy, uz;
+          double ux, uy, uz;
           cell_moments<S>(f, flags, table, F, nu, x, y, z, r, ux, uy, uz, bc_u);
           jx = Real(r * ux), jy = Real(r * uy), jz = Real(r * uz);
         }
         const Upstream<SS> up(x, y, z, nx, ny, nz);
         Real p[SS::Q], H = 0;
+        bool beside = false;  // ice or a wall
         for (int i = 0; i < SS::Q; ++i) {
           int xs, ys, zs;
           up(i, xs, ys, zs);
           const CellId there = flags(xs, ys, zs);
+          beside = beside || is_boundary(there);
           p[i] = is_boundary(there) && there != ice
                      ? scalar_boundary<SS>(i, s, table(there), [&](int k) { return Real(in(x, y, z, k)); })
                      : Real(in(xs, ys, zs, i));
           H += p[i];
         }
+        const bool salted = salinity.data() != nullptr;
+        const Real before = water(x, y, z);
+        const Real M = !salted ? Real(0) : id == ice ? held(x, y, z) : Real(salinity(x, y, z) * (r - 1.0 + before));
         Real T, phi;
-        law.state(H, T, phi);
+        law.state(H, law.slope * M, T, phi);
+        if (salted && id != ice && before >= Real(1) && !beside) phi = 1, T = H - law.latent;
         const Real odd = law.odd(phi, Real(SS::cs2));
         const Real wm = Real(1) / (odd + Real(0.5)), wp = Real(1) / (Real(0.25) / odd + Real(0.5));
         for (int i = 0; i < SS::Q; ++i) {
@@ -176,6 +363,12 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         c(x, y, z) = T;
         water(x, y, z) = phi;
         const bool turns = id == ice ? phi > Real(kIceOpen) : phi < Real(kIceClose);
+        if (salted && id != ice) {
+          if (turns)
+            held(x, y, z) = M;
+          else
+            salinity(x, y, z) = Real(M / (r - 1.0 + phi));
+        }
         if (!turns) return;
         next(x, y, z) = id == ice ? kFluid : ice;
         ++n;
@@ -189,6 +382,9 @@ template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::ice_change() {
   const FView f = f_;
   const FlagView flags = flags_, next = ice_.next;
+  const bool salted = ice_.law.salt >= 0;
+  const CView water = ice_.phi, held = ice_.salt;
+  const CView c = salted ? scalars_[ice_.law.salt].c : CView(), c_prev = salted ? scalars_[ice_.law.salt].c_prev : CView();
   const CellId ice = ice_.id;
   const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
   Kokkos::parallel_for(
@@ -208,6 +404,9 @@ void KokkosSolver<S, Exec, Real>::ice_change() {
         }
         const double rho = n > 0 ? sum / n : 1.0;
         for (int k = 0; k < S::Q; ++k) f(x, y, z, k) = Real(S::w(k) * rho);
+        if (!salted) return;
+        c(x, y, z) = c_prev(x, y, z) = Real(held(x, y, z) / (rho - 1.0 + water(x, y, z)));
+        held(x, y, z) = 0;
       });
   Kokkos::deep_copy(flags_, next);
   near_known_ = fv_rules_known_ = jump_known_ = false;
@@ -219,7 +418,12 @@ void KokkosSolver<S, Exec, Real>::advance_ice(int steps) {
   check_ice("run");
   ScalarField& sc = scalars_[ice_.law.temperature];
   for (int k = 0; k < steps; ++k) {
-    advance_flow(1);
+    if (ice_.law.salt >= 0) {
+      advance_fv(1);
+      ice_exchange();
+    } else {
+      advance_flow(1);
+    }
     long long changed = 0;
     with_output_forcing([&](const auto& F) { changed = ice_step(F); });
     std::swap(sc.h, sc.h_next);
@@ -231,17 +435,48 @@ void KokkosSolver<S, Exec, Real>::advance_ice(int steps) {
   ice_.moved = false;
 }
 
-// The temperature in the ice too, where the outputs have the value of a wall.
+// The temperature in the ice too, where the outputs have the value of a wall, and the salt it holds.
 template <class S, class Exec, class Real>
-void KokkosSolver<S, Exec, Real>::temperature_in_ice(int s, const ScalarView& out) const {
-  if (!is_ice(s)) return;
-  const CView c = scalars_[s].c;
+void KokkosSolver<S, Exec, Real>::values_in_ice(int s, const ScalarView& out) const {
+  if (!is_ice(s) && !is_ice_salt(s)) return;
+  const CView c = is_ice(s) ? scalars_[s].c : ice_.salt;
   const FlagView flags = flags_;
   const CellId ice = ice_.id;
   Kokkos::parallel_for(
-      "lattiflow::ice_temperature", fv_cells(), KOKKOS_LAMBDA(int x, int y, int z) {
+      "lattiflow::ice_values", fv_cells(), KOKKOS_LAMBDA(int x, int y, int z) {
         if (flags(x, y, z) == ice) out(x, y, z) = double(c(x, y, z));
       });
+}
+
+template <class S, class Exec, class Real>
+double KokkosSolver<S, Exec, Real>::ice_needles() const {
+  if (!ice_.on) return 0.0;
+  const FlagView flags = flags_;
+  const CellId ice = ice_.id;
+  const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  long long surface = 0, thin = 0;
+  Kokkos::parallel_reduce(
+      "lattiflow::ice_needles", FvRange(0, cells_),
+      KOKKOS_LAMBDA(const index_t idx, long long& all, long long& two) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (flags(x, y, z) != ice) return;
+        const Upstream<SS> up(x, y, z, nx, ny, nz);
+        const auto wet = [&](int i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          return !is_boundary(flags(xs, ys, zs));
+        };
+        bool any = false, both = false;
+        for (int i = 1; i < SS::Q; ++i) {
+          any = any || wet(i);
+          both = both || (wet(i) && wet(SS::opp(i)));
+        }
+        all += any;
+        two += both;
+      },
+      surface, thin);
+  return surface > 0 ? double(thin) / double(surface) : 0.0;
 }
 
 template <class S, class Exec, class Real>
@@ -259,6 +494,28 @@ std::vector<double> KokkosSolver<S, Exec, Real>::liquid_fraction() const {
       });
   Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
   return out;
+}
+
+// The salt of water and ice together.
+template <class S, class Exec, class Real>
+double KokkosSolver<S, Exec, Real>::total_salt() const {
+  const FView f = f_;
+  const CView c = scalars_[ice_.law.salt].c, held = ice_.salt, water = ice_.phi;
+  const FlagView flags = flags_;
+  const CellId ice = ice_.id;
+  double sum = 0;
+  Kokkos::parallel_reduce(
+      "lattiflow::ice_total_salt", fv_cells(),
+      KOKKOS_LAMBDA(int x, int y, int z, double& t) {
+        const CellId id = flags(x, y, z);
+        if (id == ice) t += double(held(x, y, z));
+        if (is_boundary(id)) return;
+        double r = 0;
+        for (int k = 0; k < S::Q; ++k) r += double(f(x, y, z, k));
+        t += double(c(x, y, z)) * (r - 1.0 + double(water(x, y, z)));
+      },
+      sum);
+  return sum;
 }
 
 // The heat of water and ice together, H summed over their cells.

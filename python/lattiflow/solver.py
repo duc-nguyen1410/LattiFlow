@@ -1357,11 +1357,20 @@ class Solver:
         return self._c.scalar(int(i)).reshape(self.shape)
 
     def add_ice(self, share, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,
-                conductivity: float = 1.0, heat_capacity: float = 1.0) -> None:
+                conductivity: float = 1.0, heat_capacity: float = 1.0, salt: int | None = None,
+                melting_slope: float = 0.0) -> None:
         """Ice that melts and freezes, as :meth:`Simulation.add_ice`, here in lattice units.
-        share: the share of ice in each cell at the start, 0 to 1, shape ``shape``."""
+
+        share: the share of ice in each cell at the start, 0 to 1, shape ``shape``.
+        temperature: the number of the scalar that is the temperature.
+        latent_heat: heat to melt over the heat capacity of the water, in units of the temperature.
+        melting_point: temperature at which ice melts and water freezes.
+        conductivity, heat_capacity: of the ice over those of the water.
+        salt: the number of the scalar that is the salinity; None: fresh water.
+        melting_slope: the melting point is ``melting_point - melting_slope * salinity``."""
         self._c.add_ice(int(temperature), _np.asarray(share, dtype=_np.float64).ravel(), float(latent_heat),
-                        float(melting_point), float(conductivity), float(heat_capacity))
+                        float(melting_point), float(conductivity), float(heat_capacity),
+                        -1 if salt is None else int(salt), float(melting_slope))
 
     def liquid_fraction(self) -> _np.ndarray:
         """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""
@@ -2263,6 +2272,9 @@ class Solver:
         """Advance ``steps`` time steps (other Python threads keep running)."""
         self._check_formulas()
         _run_steps(self, steps)
+        if self._c.ice_needles() > 0.1:
+            _warnings.warn("strong freezing: the surface of the ice has needles one cell thin, which the grid does not "
+                           "resolve. Use averages over them only, and compare with finer cells.", stacklevel=3)
         if self._viscosity_note is not None:
             self._check_viscosity()
         if self._reference:

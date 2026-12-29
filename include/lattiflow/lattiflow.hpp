@@ -379,13 +379,15 @@ struct Sponge {
 std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,
                                 double rate);
 
-// Ice in fresh water (Solver::add_ice), in lattice units.
+// Ice in fresh or salt water (Solver::add_ice), in lattice units.
 struct Ice {
   int temperature = 0;         // the scalar that is the temperature
   double latent_heat = 1.0;    // heat to melt over the heat capacity of the water, in units of the temperature
   double melting_point = 0.0;  // temperature at which ice melts and water freezes
   double conductivity = 1.0;   // of the ice over that of the water
   double heat_capacity = 1.0;  // of the ice over that of the water, per volume
+  int salt = -1;               // the scalar that is the salinity, of a finite-volume scheme; -1: fresh water
+  double melting_slope = 0.0;  // the melting point is melting_point - melting_slope * salinity
 };
 
 // Two immiscible fluids with a conservative phase field (docs/methods.md §18):
@@ -764,11 +766,16 @@ class Solver {
   virtual void set_scalar_bounds(int /*s*/, double /*lower*/, double /*upper*/) { no_fv("set_scalar_bounds"); }
   // Ice that melts and freezes in the water, by the temperature in the scalar Ice::temperature (a lattice
   // scalar). share: the share of ice in each cell at the start, 0 to 1, (nx, ny, nz). A cell with more ice
-  // than water is a wall at rest for the flow. total_scalar() of the temperature is then the heat of water and
-  // ice with the latent heat, over the heat capacity of the water. Regular grid, the temperature alone.
+  // than water is a wall at rest for the flow. With Ice::salt freezing leaves the salt in the water; the ice
+  // cells hold the salt of the water in them. total_scalar() of the temperature is then the heat of water and
+  // ice with the latent heat, over the heat capacity of the water, and that of the salinity the salt of both.
+  // Regular grid, no other scalars.
   virtual void add_ice(const Ice& /*ice*/, const std::vector<double>& /*share*/) {
     throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
   }
+  // The part of the ice cells at the surface that have water on two opposite sides: ice one cell thin, which
+  // the grid does not resolve. It grows in strong freezing of salt water.
+  virtual double ice_needles() const { return 0.0; }
   // The share of water in each cell, 1 water, 0 ice.
   virtual std::vector<double> liquid_fraction() const {
     throw std::logic_error("lattiflow::liquid_fraction: call add_ice() first");

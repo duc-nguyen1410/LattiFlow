@@ -31,6 +31,27 @@ $H$ grows with $T$ and $\varphi$, so $H$ gives both (`IceLaw::state()`).
 No heat is lost: collisions keep $\sum_i h_i$ and streaming only moves it. `total_scalar()` of the temperature is the
 sum over water and ice. The mass of the water is not kept when cells change.
 
+## Salt water
+
+The melting point is $T_m - G S$ and the salinity $S$ is a [finite-volume scalar](weno_scalar.md). A cell keeps its
+salt $M$ when $\varphi$ changes; the salt is in the water of the cell, so $S = M / \varphi$ and
+
+$$ H = T_m + L \varphi - \frac{G M}{\varphi} \left( \varphi + r (1 - \varphi) \right), $$
+
+a quadratic equation for $\varphi$ (`IceLaw::state()`). The step has these additions:
+
+- **Room for the salt.** The finite volumes use $\rho - 1 + \varphi$ in place of $\rho$ in water cells
+  (`ice_capacity()`).
+- **Ice cells hold salt**, that of the water in them. In each step an ice cell moves by 5 % towards the salt it would
+  hold with water of the mean salinity beside it, and the cells beside it give or take the difference
+  (`ice_exchange()`).
+- **Corners.** Between two ice cells that touch at a corner the flow passes on a diagonal link, but the finite volumes
+  have no face there. `ice_corners()` moves the salt of that water.
+- **Freezing starts at ice or a wall.** Water away from them stays water and can be colder than its melting point.
+
+The salt of water and ice together, `total_scalar()` of the salinity, is kept to round-off. Strong freezing makes
+needles of ice one cell thin; `ice_needles()` gives their part of the surface, and `Solver.run` warns above 0.1.
+
 ## Accuracy
 
 Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus exact front in cells:
@@ -41,6 +62,8 @@ Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus 
 | freezing, ice as water | 16 | -0.03 | -0.07 to 0.02 |
 | melting, conductivity 2.76, heat capacity 0.51 | 8, 16 | 0.17, 0.18 | 0.10 to 0.26 |
 | freezing, the same | 8, 16 | -0.38, -0.36 | -0.44 to -0.30 |
+| salt water, melting, $G$ = 0, 0.5 | 16 | -0.01, 0.00 | -0.02 to 0.03 |
+| salt water, freezing, $G$ = 0.05 | 16 | 0.06 | 0.03 to 0.11 |
 
-The front moves in jerks within a cell, so compare it at many times. With another conductivity the error is a fixed
+In salt water heat diffuses 10 times as fast as salt and the ice is as water else. The front moves in jerks within a cell, so compare it at many times. With another conductivity the error is a fixed
 part of a cell: first order.

@@ -76,7 +76,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [fields.md](fields.md) | `detail/uniform/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
 | [refined_step.md](refined_step.md#curved-walls) | `detail/refined/refined_links.hpp` | interpolated walls of resting bodies on refined grids |
 | [momentum_exchange.md](momentum_exchange.md) | `detail/cell/body_force.hpp`, `detail/uniform/momentum_exchange.hpp`, `detail/refined/refined_force.hpp` | force and torque on walls, uniform and refined grids |
-| [solver.md](solver.md) | `detail/uniform/solver_impl.hpp` | the `KokkosSolver` class and its time loop; its other functions by topic: `solver_setup.hpp`, `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`, `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_results.hpp`, `solver_state.hpp` |
+| [solver.md](solver.md) | `detail/uniform/solver_impl.hpp` | the `KokkosSolver` class and its time loop; its other functions by topic: `solver_setup.hpp`, `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`, `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_ice.hpp`, `solver_results.hpp`, `solver_state.hpp` |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
 | [ibm.md](ibm.md) | `detail/bodies/ibm.hpp`, `detail/bodies/ibm_markers.hpp`, `detail/bodies/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |
 | [phase_field.md](phase_field.md) | `detail/cell/phase_field.hpp` | two-phase flow: per-cell phase-field physics (gradients, chemical potential, forces, contact angle, collisions) |

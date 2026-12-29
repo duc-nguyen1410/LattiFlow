@@ -295,6 +295,7 @@ class KokkosSolver final
   // Ice (solver_ice.hpp), advanced after each flow step by advance_ice().
   void add_ice(const Ice& ice, const std::vector<double>& share) override;
   std::vector<double> liquid_fraction() const override;
+  double ice_needles() const override;
 
   int num_scalars() const override { return int(scalars_.size()); }
   ScalarScheme scalar_scheme(int s) const override {
@@ -1073,6 +1074,7 @@ class KokkosSolver final
     Ice law;
     CellId id = kFluid;  // of the cells that are ice
     CView phi;           // share of water
+    CView salt, give;    // salt water: the salt in the ice cells, and what they give in this step
     FlagView next;       // ids after the step
     bool moved = false;  // flags_ has changed since ids_host_ was written
   } ice_;
@@ -1081,15 +1083,20 @@ class KokkosSolver final
   IceLaw<Real> ice_law() const;
   void advance_ice(int steps);
   double total_heat() const;
+  double total_salt() const;
+  bool is_ice_salt(int s) const { return ice_.on && s == ice_.law.salt; }
 
  public:  // the steps below: CUDA lambdas need a public enclosing function
   using FvRange = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
 
-  void fill_heat();
+  void fill_heat(bool salt = false);
+  void ice_capacity();
+  void ice_exchange();
+  void ice_corners(bool after);
   template <class Force>
   long long ice_step(const Force& F);
   void ice_change();
-  void temperature_in_ice(int s, const ScalarView& out) const;
+  void values_in_ice(int s, const ScalarView& out) const;
 
   // Step 1: the density into fv_rho_; returns the window m: the one of set_fv_window
   // (fixed), else the one that the flow allows. margin: a shorter one, to be kept while the flow

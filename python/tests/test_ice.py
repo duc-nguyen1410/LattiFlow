@@ -77,6 +77,117 @@ def test_front_of_ice_that_conducts_as_real_ice(freezing):
     assert np.abs(off).max() < 0.5
 
 
+LEWIS = 10.0
+
+
+def root(f, lo, hi):
+    """Zero of f, which falls."""
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if f(mid) > 0 else (lo, mid)
+    return lo
+
+
+def salt_front(freezing, slope, cells=16, latent=8.4, device="cpu", **options):
+    """Salt water, melting point -slope S, heat 10 times as fast as salt, ice as water else. Freezing: plate at T = -1, water at T = 0, S = 1.
+    Melting: plate at T = 1, S = 1, fresh ice at the temperature of its surface. As front(); also the salinity at the ice."""
+    pi, exp, erf, erfc, sqrt = math.pi, math.exp, math.erf, math.erfc, math.sqrt
+
+    def at_ice(x):
+        q = x * sqrt(LEWIS)
+        if freezing:
+            return 1 / (1 - sqrt(pi) * q * exp(q * q) * erfc(q))
+        return 1 - erf(q) / (exp(-q * q) / (sqrt(pi) * q) + erf(q))
+
+    def balance(x):
+        Ti = -slope * at_ice(x)
+        if freezing:
+            return exp(-x * x) * ((Ti + 1) / erf(x) + Ti / erfc(x)) - sqrt(pi) * x * latent
+        return exp(-x * x) * (1 - Ti) / erf(x) - sqrt(pi) * x * latent
+
+    x = root(balance, 1e-6, 1.0)
+    surface = at_ice(x)
+    n = cells if not freezing else int(3.2 * cells)
+    sim = lf.Simulation((n / cells, 4 / cells), ref_length=1.0, cells=cells, ref_velocity=1.0, viscosity=0.1, lattice_velocity=0.05,
+                        periodic=(False, True), device=device, **options)
+    T = sim.add_scalar(0.1, name="T")
+    S = sim.add_scalar(0.1 / LEWIS, name="S", scheme="weno5")
+    sim.set_boundary("x-", "wall", scalar={"T": -1.0} if freezing else {"T": 1.0, "S": 1.0}, scalar_bc={"T": "value"} if freezing else {"T": "value", "S": "value"})
+    sim.set_boundary("x+", "wall")
+    sim.set_scalar(1.0 if freezing else 0.0, S)
+    sim.set_scalar(0.0 if freezing else -slope * surface, T)
+    sim.add_ice(lambda a, b: np.full_like(a, 0.0 if freezing else 1.0), temperature=T, salt=S, latent_heat=latent, melting_point=lambda s: -slope * s)
+    height = cells * (0.8 if not freezing else 0.8)
+    off, salt = [], []
+    for exact in np.linspace(height - 4, height, 41)[1:]:
+        sim.run(time=(exact / cells / (2 * x)) ** 2 / 0.1 - sim.time)
+        exact = 2 * x * math.sqrt(0.1 * sim.time) * cells
+        line = sim.liquid_fraction()[:, 0]
+        off.append((1 - line).sum() - exact if freezing else line.sum() - exact)
+        wet = np.flatnonzero(line > 0.55)
+        salt.append(sim.scalar("S")[wet[0] if freezing else wet[-1], 0])
+    print(f"salt, front minus exact, in cells of {cells}: mean {np.mean(off):.4f}, from {min(off):.4f} to {max(off):.4f}; salinity in the last wet cell "
+          f"{min(salt):.3f} to {max(salt):.3f}, exact at the ice {surface:.3f}")
+    return np.array(off), np.array(salt), surface
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("freezing, slope", [(False, 0.0), (False, 0.5), (True, 0.05)])
+def test_front_in_salt_water(freezing, slope, device):
+    off, salt, surface = salt_front(freezing, slope, device=device)
+    assert abs(off.mean()) < 0.1 and np.abs(off).max() < 0.5
+    assert abs(salt.mean() - surface) < 0.15
+
+
+def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double"):
+    """Salt water between a plate and ice, insulated for salt: a flow melts or freezes."""
+    n = 32 if dim == 2 else 16
+    sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=0.003, lattice_velocity=0.05,
+                        periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision)
+    up = (0.0,) * (dim - 1)
+    T = sim.add_scalar(0.003, name="T", buoyancy=up + (1.0,))
+    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme="weno5")
+    face = "xyz"[dim - 1]
+    sim.set_boundary(face + "-", "wall")
+    sim.set_boundary(face + "+", "wall")
+    ice = lambda *p: p[-1] > 0.7 + 0.05 * np.cos(2 * np.pi * p[0])
+    sim.set_scalar(1.0, S)
+    sim.set_scalar(lambda *p: np.where(ice(*p), -0.5, np.where(p[-1] < 0.4 + 0.1 * np.cos(2 * np.pi * p[0]), plate, -0.1)), T)
+    sim.add_ice(ice, temperature=T, salt=S, latent_heat=0.5, melting_point=lambda s: -0.1 * s, heat_capacity=0.5, conductivity=2.0)
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("plate", [2.0, -0.4])
+def test_heat_and_salt_are_kept_in_a_flow(plate, dim, device):
+    sim = salty(device, dim, plate)
+    heat, salt, water = sim.solver.total_scalar(0), sim.solver.total_scalar(1), sim.liquid_fraction().sum()
+    sim.run(time=6.0)
+    more = sim.liquid_fraction().sum() / water - 1
+    speed, S = np.abs(sim.velocity()).max(), sim.scalar("S")
+    print("heat", sim.solver.total_scalar(0) / heat - 1, "salt", sim.solver.total_scalar(1) / salt - 1, "water", more, "speed", speed, "S", S.min(), S.max())
+    assert sim.solver.total_scalar(0) == pytest.approx(heat, rel=1e-11)
+    assert sim.solver.total_scalar(1) == pytest.approx(salt, rel=1e-11)
+    assert more > 0.02 if plate > 0 else more < -0.01
+    assert speed < 2.0 and S.min() > -0.01 and S.max() < 5.0
+
+
+def test_strong_freezing_warns():
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.01, lattice_velocity=0.05, periodic=(True, False), device="cpu")
+    T, S = sim.add_scalar(0.01, name="T"), sim.add_scalar(0.001, name="S", scheme="weno5")
+    sim.set_boundary("y-", "wall", scalar={"T": -2.0}, scalar_bc={"T": "value"})
+    sim.set_boundary("y+", "wall")
+    sim.set_scalar(1.0, S)
+    sim.set_scalar(-0.2, T)
+    sim.add_ice(lambda x, y: y < 0.15 + 0.05 * np.cos(6 * np.pi * x), temperature=T, salt=S, latent_heat=1.0, melting_point=lambda s: -0.2 * s)
+    salt = sim.solver.total_scalar(1)
+    with pytest.warns(UserWarning, match="needles"):
+        for _ in range(20):
+            sim.run(time=1.0)
+    assert sim.solver.total_scalar(1) == pytest.approx(salt, rel=1e-11)
+
+
 def convection(device, dim=2, precision="double"):
     """A warm plate below ice, all other walls insulated: the water convects and melts the ice."""
     sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=32 if dim == 2 else 16, ref_velocity=1.0,
@@ -155,8 +266,15 @@ def test_errors():
         box().add_ice(lambda x, y: 2 * y, "T", latent_heat=1.0)
     sim = box()
     sim.add_scalar(0.01)
-    with pytest.raises(RuntimeError, match="second scalar"):
+    with pytest.raises(RuntimeError, match="other scalars"):
         sim.add_ice(ice, "T", latent_heat=1.0)
+    with pytest.raises(ValueError, match="finite-volume"):
+        sim.add_ice(ice, "T", salt=1, latent_heat=1.0)
+    sim = box()
+    sim.add_scalar(0.01, name="S", scheme="weno5")
+    for curve in (lambda s: 0.1 * s, lambda s: -s * s):
+        with pytest.raises(ValueError, match="straight line"):
+            sim.add_ice(ice, "T", salt="S", latent_heat=1.0, melting_point=curve)
     sim = box()
     sim.add_ice(ice, "T", latent_heat=1.0)
     with pytest.raises(ValueError, match="already"):

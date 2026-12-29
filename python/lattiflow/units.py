@@ -2717,8 +2717,8 @@ class Simulation:
         # the boundary layers take the value of the nearest fluid cell
         self.solver.set_scalar(_np.pad(v, self._pads, mode="edge"), i)
 
-    def add_ice(self, region, temperature: int | str = 0, *, latent_heat: float, melting_point: float = 0.0,
-                conductivity: float = 1.0, heat_capacity: float = 1.0) -> None:
+    def add_ice(self, region, temperature: int | str = 0, *, latent_heat: float, melting_point=0.0,
+                conductivity: float = 1.0, heat_capacity: float = 1.0, salt: int | str | None = None) -> None:
         """Put ice into the water. It melts where heat arrives and water freezes where heat is taken
         away, so its shape follows from the run. The ice does not move and is a no-slip wall for the
         flow; heat goes through it.
@@ -2737,27 +2737,43 @@ class Simulation:
         latent_heat : float
             Heat to melt the ice, divided by the heat capacity of the water, both per volume, so
             in the unit of the temperature. Water: 334 kJ/kg / (4.2 kJ/kg/K) = 80 K.
-        melting_point : float
-            Temperature at which ice melts and water freezes.
+        melting_point : float or function
+            Temperature at which ice melts and water freezes. With ``salt`` also a function of the
+            salinity that is a straight line and falls, e.g. ``lambda S: -0.057 * S``.
         conductivity, heat_capacity : float
             Of the ice, divided by those of the water (heat capacity per volume). 1: as the water.
+        salt : int or str, optional
+            The scalar that is the salinity, added with a finite-volume scheme
+            (``scheme="weno5"`` or ``"fv"``). Without it the water is fresh. Freezing leaves the salt in
+            the water, melting makes it fresher; the ice at the start holds no salt. Water freezes beside
+            ice or a wall, elsewhere it can be colder than its melting point.
 
         See also :meth:`liquid_fraction`. ``solver.total_scalar(i)`` of the temperature is the heat of
-        water and ice with the latent heat; without heat through the walls it stays the same.
+        water and ice with the latent heat; without heat through the walls it stays the same. That of the
+        salinity is the salt of both. :meth:`scalar` gives the salt that a cell of ice holds, per volume.
 
-        Limits: fresh water, a regular grid, the temperature as the only scalar. Not with two fluids, moving bodies,
+        Ice works on a regular grid without other scalars, and not with two fluids, moving bodies,
         interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
         density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
         melting itself uses the share of water in the cell. With a conductivity other than 1 the front is
-        first-order accurate.
+        first-order accurate. Strong freezing of salt water makes needles of ice that the grid does not
+        resolve; :meth:`run` warns then, and only averages over them are useful.
         """
         if self._refined:
             raise NotImplementedError("add_ice: ice does not work on refined grids yet; leave out refine")
         share = region(*_np.meshgrid(*self.coordinates(), indexing="ij")) if callable(region) else region
         share = _np.broadcast_to(_np.asarray(share, dtype=_np.float64), self.shape)
+        slope = 0.0
+        if callable(melting_point):
+            at = [float(melting_point(s)) for s in (0.0, 1.0, 40.0)]
+            melting_point, slope = at[0], at[0] - at[1]
+            if abs(at[2] - at[0] + 40 * slope) > 1e-6 * abs(40 * slope) or slope < 0:
+                raise ValueError("add_ice: melting_point must be a number or a falling straight line of the salinity, "
+                                 "e.g. lambda S: -0.057 * S")
         self.solver.add_ice(_np.pad(share, self._pads, mode="edge"), self._scalar_index(temperature),
                             latent_heat=latent_heat, melting_point=melting_point,
-                            conductivity=conductivity, heat_capacity=heat_capacity)
+                            conductivity=conductivity, heat_capacity=heat_capacity,
+                            salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
 
     def liquid_fraction(self) -> _np.ndarray:
         """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""

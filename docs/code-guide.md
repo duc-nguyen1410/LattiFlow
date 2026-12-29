@@ -100,7 +100,7 @@ CUDA compiler.
    behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
    loop). Its other functions are in files by topic beside it: `solver_setup.hpp`,
    `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`,
-   `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_results.hpp`, `solver_state.hpp`.
+   `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_ice.hpp`, `solver_results.hpp`, `solver_state.hpp`.
 5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`
    picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of

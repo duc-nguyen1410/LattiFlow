@@ -8,10 +8,11 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Added
 
-- Ice that melts and freezes in fresh water: `Simulation.add_ice(region, temperature=, latent_heat=, melting_point=,
-  conductivity=, heat_capacity=)` and `Simulation.liquid_fraction()` (C++ `Solver::add_ice`). The ice is a wall for the flow and
-  conducts heat; its shape follows from the run, and the heat is kept to round-off. Regular grid, 2D and 3D, with the temperature as
-  the only scalar.
+- Ice that melts and freezes in fresh or salt water: `Simulation.add_ice(region, temperature=, salt=, latent_heat=,
+  melting_point=, conductivity=, heat_capacity=)` and `Simulation.liquid_fraction()` (C++ `Solver::add_ice`). The ice is a wall for the flow and
+  conducts heat; its shape follows from the run, and the heat is kept to round-off. With `salt=` the melting
+  point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. Regular grid, 2D
+  and 3D, no other scalars. A run warns when strong freezing makes needles of ice that the grid does not resolve.
 
 ### Fixed
 

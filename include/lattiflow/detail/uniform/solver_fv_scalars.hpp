@@ -78,11 +78,13 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
     }
     fv_exchange();
     if (fv_nut_.data() != nullptr) fv_eddy_ = fv_largest_eddy() / m;
+    if (ice_.on) ice_capacity(), ice_corners(false);
     bool limited = false;
     for (const ScalarField& sc : scalars_) limited |= fv_limited(sc.scheme) || sc.bounded();
     const double out = limited ? fv_outflow() : 0.0;
     for (int s = 0; s < int(scalars_.size()); ++s)
       if (scalars_[s].fv) fv_update(s, m, out);
+    if (ice_.on) ice_corners(true);
     fv_m_prev_ = m;
     steps -= m;
   }
