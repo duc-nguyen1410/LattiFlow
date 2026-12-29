@@ -612,7 +612,7 @@ launches in 10 steps) / 10, so the set-up drops out). `results/kernels_per_step.
 | body, IBM static or moving | **11** | `ibm_moments`, 4 × `ibm_interpolate`, 4 × `ibm_spread`, `stream_collide`, `ibm_move` | **24** | **6** |
 | refined, 1 level | 1 | `block_stream_collide` | 0 | 0 |
 | refined, + level-1 box | 9 | 3 × (`halo_fill`, `block_stream_collide`, `store_moments`) | 0 | 0 |
-| phase field | 2 | `phase_sum`, `phase_stream_collide` | 0 | 0 |
+| phase field (`scheme="lattice"`) | 2 | `phase_sum`, `phase_stream_collide` | 0 | 0 |
 
 The fences counted here are the ones the code asks for (named fences inside
 `deep_copy`, allocation and `fence()` calls), not the fences the tool itself
@@ -719,6 +719,12 @@ interface force from $\nabla\phi$ and $\nabla^2\phi$, the collisions). It
 moves twice the populations of a plain flow plus $\phi$, $p$ and $\mathbf u$
 per cell (`phase_bytes()`), and reads $\phi$ of the neighbours for the
 gradients.
+
+With `scheme="weno5"` the kernel `phase_move` takes the place of `phase_sum`, and there are no $h$: 25 values per
+cell instead of 40 in 2D, and 47 instead of 81 in 3D (D3Q19). On an RTX 2000 Ada (1024² and 128³ cells, TRT) a
+step takes 0.77 ms instead of 1.01 ms in 2D and 2.96 ms instead of 3.80 ms in 3D in single precision. In double
+precision, where this GPU is short of arithmetic and not of memory speed, it takes 14.4 ms instead of 8.4 ms, and 41.4 ms
+instead of 29.8 ms. Walls with a contact angle other than 90° add the small kernel `wall_phase`.
 
 ---
 

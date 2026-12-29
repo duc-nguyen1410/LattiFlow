@@ -1070,6 +1070,33 @@ def user_guide_map():
     say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
 
 
+@picture(3.85)
+def contact_angle():
+    """A drop on three walls, each with its contact angle (two-phase guide)."""
+    band(0.15, 3.70, "The contact angle: how the heavy fluid meets a wall, measured in the heavy fluid")
+    wide, high, R, y0 = 3.55, 1.62, 0.92, 1.42          # size of a panel, radius of the half disc, the wall
+    for k, (angle, what) in enumerate(((60, "the heavy fluid spreads"), (90, "the default"),
+                                       (120, "it draws together"))):
+        x0 = 0.42 + 3.80 * k
+        xm, t = x0 + wide / 2, np.radians(angle)
+        r = R * np.sqrt(np.pi / 2 / (t - np.sin(t) * np.cos(t)))     # the part of a circle with the area of the half disc
+        ax.add_patch(Rectangle((x0, y0), wide, high, fc=tint(BLUE, 0.10), ec="none", zorder=1))
+        a = np.linspace(-t, t, 181)
+        ax.fill(xm + r * np.sin(a), y0 + r * (np.cos(a) - np.cos(t)), color=BLUE, zorder=3, lw=0)
+        ax.plot([x0, x0 + wide], [y0, y0], color=INK, lw=5, zorder=4, solid_capstyle="butt")
+        xc = xm + r * np.sin(t)                          # where the interface meets the wall
+        ax.plot([xc, xc - 1.02 * np.cos(t)], [y0, y0 + 1.02 * np.sin(t)], color=RED, lw=2.0, zorder=6)
+        b = np.pi - np.linspace(0, t, 61)
+        ax.plot(xc + 0.40 * np.cos(b), y0 + 0.40 * np.sin(b), color="white", lw=2.0, zorder=6)
+        say(xc + 0.62 * np.cos(np.pi - t / 2), y0 + 0.62 * np.sin(np.pi - t / 2), f"{angle}°", "white", 13,
+            ha="center", weight="bold", zorder=7)
+        say(xm, y0 - 0.33, f"{angle}°: {what}", fs=12.5, ha="center", weight="bold")
+        say(xm, y0 - 0.63, f"contact_angle={angle}", SLATE, 12, ha="center", **MONO)
+    say(0.54, y0 + high - 0.20, "light fluid", fs=11.5, zorder=6)
+    say(0.42 + wide / 2, y0 + 0.17, "heavy fluid", "white", 11.5, ha="center", zorder=6)
+    code_after(2.75, 0.42, "In the call of the wall:", 'sim.set_boundary("y-", "wall", contact_angle=60)', SLATE)
+
+
 @picture(5.80)
 def phase_interface():
     """The interface between two fluids as the phase field holds it: a layer W cells wide (two-phase guide)."""

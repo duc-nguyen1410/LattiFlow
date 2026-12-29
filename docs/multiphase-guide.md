@@ -320,10 +320,82 @@ leading error terms on D2Q9 and D3Q19 (measured error / predicted term =
 $W = 4$ points along the radius to within 0.068 degrees.
 
 The density gradient is $\nabla\rho = (\rho_H - \rho_L)\nabla\phi$ from the
-same stencil. At a wall, the neighbour value is replaced by the cell's own
-$\phi$ (see `PhaseStreamCollide` in [`phase_step.hpp`](../include/lattiflow/detail/uniform/phase_step.hpp)):
-a zero normal derivative, which is a 90° contact angle. Other contact angles
-are not implemented.
+same stencil. In place of a neighbour that is a wall, the sums take the value
+behind the wall that belongs to its contact angle.
+
+### 2.6 Walls: the contact angle
+
+At a wall the interface stands at the contact angle $\theta_c$, measured in the heavy fluid. Let
+$\mathbf e$ be the normal of the wall that points into the fluid. In the layer $\nabla\phi$ points
+into the heavy fluid and has the length $4\phi(1-\phi)/W$ by (2.1), so at the wall
+
+$$
+\mathbf e\cdot\nabla\phi = -\frac{4}{W}\cos\theta_c\;\phi(1 - \phi) . \tag{2.6}
+$$
+
+Below 90° $\phi$ falls with the distance from the wall: the heavy fluid lies on the wall. This is the condition of
+Fakhari & Bolster (2017) and Liang et al. (2019).
+
+The wall lies half way between a fluid cell with the phase $\phi$ and the wall cell. With the value
+$\phi_w$ at the wall, the slope is $\mathbf e\cdot\nabla\phi = 2(\phi - \phi_w)$, and (2.6) becomes a
+quadratic equation for $\phi_w$. Its root between 0 and 1 is
+
+$$
+\phi_w = \frac{4\phi}{q + \sqrt{q^2 + 8k\phi}},\qquad k = \frac{4\cos\theta_c}{W},\quad q = 2 - k . \tag{2.7}
+$$
+
+The value behind the wall is then $2\phi_w - \phi$ (`phase_behind_wall()` in
+[`phase_field.hpp`](../include/lattiflow/detail/cell/phase_field.hpp)). At 90° it is $\phi$ itself, a zero
+normal derivative. The root needs $W > 2|\cos\theta_c|$, so $W > 2$ is always enough.
+
+**The diagonals.** A diagonal link into a flat wall ends in a wall cell that has another fluid cell in front of
+it. The rule starts from the phase of that cell (`phase_in_wall()`). Then all fluid cells beside the wall see
+the same value in a wall cell. With their own phase instead, drops at rest miss the angle by up to 10°.
+
+**Measured** with drops at rest in 2D, made from half a disc of 24 cells in radius, with $W = 4$. The angle is that
+of a circle through $\phi = 1/2$, without the three cells beside the wall:
+
+| Contact angle given | 30° | 45° | 60° | 90° | 120° | 150° |
+|---|---|---|---|---|---|---|
+| Density ratio 1 | 25.7° | 43.1° | 59.2° | 89.4° | 120.5° | 152.8° |
+| Density ratio 1000 | 25.5° | | 59.1° | | 120.7° | 153.7° |
+
+A thin drop comes to rest slowly. For 30° and 45° two runs, one from each side, ended at the same angle. The tests are in
+[`test_contact_angle.py`](../python/tests/test_contact_angle.py), and the example
+[a drop on a wall](examples/drop_on_a_wall.md) shows three drops.
+
+### 2.7 The same equation by finite volumes
+
+`add_phase_field(..., scheme="weno5")` moves $\phi$ without the populations $h_i$. Each cell exchanges
+$\phi$ with its neighbours directly. With the counter term of (2.2) as a vector,
+$\mathbf s = 4\phi(1-\phi)\,\mathbf n/W$, one step is
+
+$$
+\phi^{t+1}(\mathbf x) = \phi(\mathbf x) - \sum_{\text{faces}} (\mathbf u\cdot\mathbf e_f)\,\phi_f
+ + \sum_i 6 w_i M J_i(\mathbf x) , \tag{2.8}
+$$
+
+$$
+J_i(\mathbf x) = \phi(\mathbf x + \mathbf c_i) - \phi(\mathbf x)
+ - \tfrac12\,\mathbf c_i\cdot\bigl(\mathbf s(\mathbf x) + \mathbf s(\mathbf x + \mathbf c_i)\bigr) ,
+$$
+
+with all values on the right from step $t$ and $\mathbf e_f$ the outward normal of a face
+(`phase_volume_step()` in [`phase_volumes.hpp`](../include/lattiflow/detail/cell/phase_volumes.hpp)).
+
+- **Transport**, the first sum. The velocity at a face is the mean of its two cells. The phase at the face is the
+  fifth-order WENO value of the [sharp scalars](algorithms/weno_scalar.md), minus $\tfrac12\mathbf u\cdot\mathbf s$.
+  In an interface at rest with itself $\mathbf s = \nabla\phi$, so this is the value half a step later. The step
+  is then of second order in time with one evaluation.
+- **Mobility**, the second sum. It is $M\nabla\cdot(\nabla\phi - \mathbf s)$ on the links of the lattice, with
+  the weights of (2.5). With fluxes along the axes alone a small bubble at rest becomes a little square.
+- **Walls.** No flux goes through a wall. Where the WENO value needs a cell behind a wall, it takes the last cell
+  in front of it. The contact angle comes in through $\mathbf s$ and the forces.
+
+What one cell gives, its neighbour gets, so $\sum\phi$ stays to round-off. In single precision it changed by
+$2\times10^{-6}$ in 20 000 steps of a drop at rest, against $2\times10^{-4}$ with the populations. The step is
+stable for a mobility below 0.5 in 2D and 0.375 in 3D. Which scheme to take:
+[two-phase flow](user-guide/two-phase.md#finite-volumes-for-the-interface).
 
 ---
 
@@ -639,6 +711,11 @@ post-collision values.
       $g$ (3.7); the collision of $h$ (2.3);
    3. store $g^*$, $h^*$ and the outputs $p$, $\mathbf u$.
 3. Swap the buffers.
+
+Two choices change this list. If some wall has a contact angle other than 90°, a kernel for the cells beside
+walls, `wall_phase()`, computes the values behind the walls (2.7) between 1 and 2. With `scheme="weno5"` the kernel
+`PhaseMove` does the step (2.8) in place of `PhaseSum`. `PhaseStreamCollide` then has no $h_i$ and
+stores $\mathbf s$ of each cell for the next step.
 
 `set_phase(phi, p)` (`fill_phase()`) starts the fluid at rest:
 $h_i = w_i\phi$ and $g_i = w_i p^*$ with $p^* = 3p/\rho(\phi)$, in both
@@ -1312,8 +1389,8 @@ sponge layers, a drag or a rotation, a body force per cell, the Smagorinsky mode
 the HRR collision (`phase_check_support()` in `solver_phase.hpp`). `probe()` and
 `run_probes()` are not available either, nor are `boundary_force()`, `nusselt()`,
 `dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
-viscosity and one density. No-slip walls work, at rest or moving, with a 90°
-contact angle. A velocity boundary of `Solver` lets in volume but no phase, so
+viscosity and one density. No-slip walls work, at rest or moving, each with its
+contact angle (§2.6). A velocity boundary of `Solver` lets in volume but no phase, so
 it is no inlet for two fluids; `Simulation` refuses it. On a refined grid two
 fluids work in 2D, with small cells around the interface
 ([guide](user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface));
@@ -1421,6 +1498,10 @@ year and DOI agree) unless marked otherwise.
 - Chiu, P.-H. & Lin, Y.-T. (2011). A conservative phase field method for
   solving incompressible two-phase flows. *J. Comput. Phys.* 230, 185–204.
   doi:10.1016/j.jcp.2010.09.021
+- Fakhari, A. & Bolster, D. (2017). Diffuse interface modeling of three-phase
+  contact line dynamics on curved boundaries: A lattice Boltzmann model for
+  large density and viscosity ratios. *J. Comput. Phys.* 334, 620–638.
+  doi:10.1016/j.jcp.2017.01.025
 - Fakhari, A., Mitchell, T., Leonardi, C. & Bolster, D. (2017). Improved
   locality of the phase-field lattice-Boltzmann model for immiscible
   fluids at high density ratios. *Phys. Rev. E* 96, 053301.
@@ -1443,6 +1524,9 @@ year and DOI agree) unless marked otherwise.
 - Lamb, H. (1932). *Hydrodynamics*, 6th ed., Cambridge University Press,
   §275 (oscillations of a drop). (From memory, unverified; §6.3 derives the
   2D result it is used for.)
+- Liang, H., Liu, H., Chai, Z. & Shi, B. (2019). Lattice Boltzmann method for
+  contact-line motion of binary fluids with high density ratio. *Phys. Rev. E*
+  99, 063306. doi:10.1103/PhysRevE.99.063306
 - Liang, H., Xu, J., Chen, J., Wang, H., Chai, Z. & Shi, B. (2018).
   Phase-field-based lattice Boltzmann modeling of large-density-ratio
   two-phase flows. *Phys. Rev. E* 97, 033309.

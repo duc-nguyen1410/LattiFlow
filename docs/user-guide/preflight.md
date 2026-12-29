@@ -50,7 +50,7 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"combination"`, `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"drag"`, `"reaction"`, `"memory"`, `"updates"` or `"grid"` |
+| `check` | `"combination"`, `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"drag"`, `"reaction"`, `"contact_angle"`, `"memory"`, `"updates"` or `"grid"` |
 | `value` | the number that was checked: tau, Mach number, lattice diffusivity, false stress over friction, part lost per time step, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
@@ -81,6 +81,7 @@ All values are in lattice units.
 | `force` | with buoyancy or a force per cell, `forcing="guo"` and tau above 1: the false stress over the friction, $3\nu U k$ | | above 0.001 |
 | `drag` | the part of the velocity that a [force formula](own-terms.md#a-force-a-flow-that-swings-back-and-forth) takes away per time step, at rest and at the largest speed expected | above 0.33; above 0.2 with tau above 1.5; with plain BGK above 2 (tau − ½) | – |
 | `reaction` | the largest rate of the [reactions](own-terms.md) times the time step | above 1 | – |
+| `contact_angle` | the [contact angle](two-phase.md#the-contact-angle-at-a-wall) of each wall | outside 30 to 150 degrees, the tested range; any but 90 degrees without two fluids, where it has no effect | – |
 | `memory` | `sim.memory_bytes` | | always |
 | `updates` | `steps * sim.num_cells` | | when `steps` is given |
 | `grid` | number of planes with fluid cells across each non-periodic axis | | fewer than 8 |

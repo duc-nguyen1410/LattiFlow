@@ -11,6 +11,10 @@ finest level lies around the interface, and every block of a coarser level holds
 | finest level | from 0 (light) to 1 (heavy) | populations $g_i$ (pressure, velocity) and $h_i$ (phase) | `PhaseSumBlocks`, `PhaseInterfaceStep`: the two kernels of [phase_step.md](phase_step.md) |
 | coarser levels | 0 or 1, the same in the whole block (`Level::phase.fluid`) | $g_i$ | `PhaseBulkStep`: one density, one viscosity |
 
+With `scheme="weno5"` the interface moves by [finite volumes](../multiphase-guide.md#27-the-same-equation-by-finite-volumes)
+here too. `PhaseMoveBlocks` then takes the place of `PhaseSumBlocks`, and in place of the nine $h_i$ a cell keeps
+$\mathbf s$ and $\mathbf u$ of the last step, four numbers. A wall has its contact angle as on the uniform grid.
+
 The interface never crosses the edge of a level. What crosses it is the flow of
 one fluid, and for that the coupling of [level_coupling.md](level_coupling.md)
 is enough. With one level only, the solver gives the numbers of the regular one

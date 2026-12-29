@@ -30,8 +30,8 @@ Done items are struck through; the next steps of each line follow them.
    ~~multiphase flow (phase field)~~ (done; uniform grids, and refined grids in
    2D; moving interfaces compared with references up to density ratio 1000) · ~~spring-mounted bodies (FSI), validated
    in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
-   motion, spring-mounted bodies)~~ (done) · next: free rigid bodies (6 DOF),
-   contact angles
+   motion, spring-mounted bodies)~~ (done) · ~~contact angles of two fluids~~ (done) ·
+   next: free rigid bodies (6 DOF)
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;

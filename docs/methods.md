@@ -1703,12 +1703,32 @@ shear rate; $h$ always uses BGK.
 $\nabla\phi = c_s^{-2}\sum_i w_i\mathbf c_i\phi(\mathbf x + \mathbf c_i)$,
 $\nabla^2\phi = 2c_s^{-2}\sum_i w_i[\phi(\mathbf x + \mathbf c_i) - \phi(\mathbf x)]$,
 $\nabla\rho = (\rho_H - \rho_L)\nabla\phi$. A wall neighbour counts with the
-cell's own $\phi$ (zero normal gradient: a 90° contact angle). $\phi$ is the
+value behind the wall (below). $\phi$ is the
 only non-local quantity; one extra kernel computes it per step before the
 fused stream–collide kernel ([algorithms/phase_step.md](algorithms/phase_step.md)).
 
 **Walls.** Half-way bounce-back: $g_i = g^*_{\bar i} + 6w_i\mathbf c_i\cdot\mathbf u_w$,
 $h_i = h^*_{\bar i}$ (no flux of $\phi$).
+
+**Contact angle** $\theta_c$ of a wall, measured in the heavy fluid. With the normal $\mathbf e$ into the
+fluid, $\mathbf e\cdot\nabla\phi = -(4/W)\cos\theta_c\,\phi_w(1-\phi_w)$ at the wall
+(Fakhari & Bolster 2017; Liang et al. 2019). The wall lies half way between the fluid cell and the wall cell,
+so the phase there is $\phi_w = 4\phi/(q + \sqrt{q^2 + 8k\phi})$ with $k = 4\cos\theta_c/W$ and $q = 2 - k$,
+and the value behind the wall is $2\phi_w - \phi$: $\phi$ itself at 90°, the default. A diagonal link starts from the
+fluid cell in front of the wall cell that it meets
+([derivation](multiphase-guide.md#26-walls-the-contact-angle)).
+
+**The interface by finite volumes** (`scheme="weno5"`). The same equation without $h_i$: with
+$\mathbf s = 4\phi(1-\phi)\,\mathbf n/W$,
+
+$$
+\phi^{t+1} = \phi - \sum_{\text{faces}} (\mathbf u\cdot\mathbf e_f)\,\phi_f + \sum_i 6 w_i M J_i , \qquad
+J_i = \phi(\mathbf x + \mathbf c_i) - \phi - ½\,\mathbf c_i\cdot\bigl(\mathbf s + \mathbf s(\mathbf x + \mathbf c_i)\bigr),
+$$
+
+where $\phi_f$ is the WENO-5 value at the face minus $½\,\mathbf u\cdot\mathbf s$, which makes the step
+second order in time. $\sum\phi$ stays to round-off
+([details](multiphase-guide.md#27-the-same-equation-by-finite-volumes)).
 
 **Parameters in practice.** $W = 4$–5, $M \approx 0.01$–$0.05$ (or set from a
 Péclet number $UL/M$), $\nu \ge 0.005$ in both fluids, velocities well below
@@ -1758,6 +1778,7 @@ level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 |---|---|---|
 | Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: +1.1 … 0.0 %; ratios 10, 100 and 1000: +1.4 … +0.2 %, about $0.1\,(W/R)^2$ ([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)) |
 | same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.8–2.1·10⁻⁶ (ratio 1), 5–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Drop at rest on a wall, half a disc of $R$ = 24 at the start (`test_contact_angle.py`) | the angle that was given | within 1° from 60° to 120°, ratios 1 and 1000; 30° gives 25.7°, 45° 43.1°, 150° 152.8° |
 | Drop that oscillates, $R$ = 32 / 48 / 64, $W = 4$, ratio 1, $\nu = 0.01$; ratios 10 and 100, $R = 32$, $\nu = 0.02$ (`oscillation.py`) | exact linear theory of two viscous fluids ([multiphase guide §6.3](multiphase-guide.md#63-an-oscillating-drop-the-capillary-frequency)) | period +3.5 / +1.7 / +1.1 %; +1.4 % and +0.4 % |
 | Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
 | Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | sharp: 51 % / 29 %; diffuse: 2.1 % / 1.1 % (0.5 % at $W = 8$, $h = 64$); the heavy layer runs at 0.998 of the diffuse solution (0.73–0.76 in versions up to 0.3.2, which lost shear stress in the interface) |
@@ -1770,6 +1791,7 @@ level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 | Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, to $t^* = 5$ | stability | BGK and MRT run to the end at ratio 19 and 99, on after the spike has reached the bottom at $t^*$ = 2.95 / 2.45; at 999 MRT runs to $t^* = 4.95$ and BGK blows up at 2.3, when the spike comes to the bottom at 0.07 cells per step |
 
 **Code:** `include/lattiflow/detail/cell/phase_field.hpp` (one cell),
+`cell/phase_volumes.hpp` (the step of $\phi$ by finite volumes),
 `phase_step.hpp` (kernels of the regular solver).
 
 ## 19. Post-processing
@@ -1871,6 +1893,9 @@ quantities.
   *Phil. Trans. R. Soc. Lond. A* 360, 437. (Title, year, DOI
   10.1098/rsta.2001.0955 checked; the relaxation rates quoted in §4.1 are
   from memory, unverified.)
+- Fakhari A., Bolster D. (2017) Diffuse interface modeling of three-phase contact line
+  dynamics on curved boundaries: A lattice Boltzmann model for large density and
+  viscosity ratios. *J. Comput. Phys.* 334, 620–638. doi:10.1016/j.jcp.2017.01.025
 - Fakhari A., Mitchell T., Leonardi C., Bolster D. (2017) Improved locality of
   the phase-field lattice-Boltzmann model for immiscible fluids at high
   density ratios. *Phys. Rev. E* 96, 053301.
@@ -1920,6 +1945,8 @@ quantities.
   pre-collision distribution functions. *Math. Comput. Simul.* 72, 165–168.
   doi:10.1016/j.matcom.2006.05.017 (title, authors, year, DOI checked;
   volume and pages unverified).
+- Liang H., Liu H., Chai Z., Shi B. (2019) Lattice Boltzmann method for contact-line motion of
+  binary fluids with high density ratio. *Phys. Rev. E* 99, 063306. doi:10.1103/PhysRevE.99.063306
 - Liang H., Xu J., Chen J., Wang H., Chai Z., Shi B. (2018) Phase-field-based
   lattice Boltzmann modeling of large-density-ratio two-phase flows.
   *Phys. Rev. E* 97, 033309.

@@ -84,6 +84,9 @@ All notable changes to LattiFlow are listed here. The format follows
   that matter, the picture of its example, and where the constants come from.
 - User guide: "Post-processing in brief" starts from the question (how often does the wake swing, how much water passes, where is a vortex) with a
   complete script in SI units, its picture and tables of the calls; "ParaView output" starts from `Simulation` too.
+- User guide: the contact angle of two fluids at a wall, and which of the two schemes moves the interface, with a picture and
+  a table; the multiphase guide derives both. Page of `drop_on_a_wall.py`; the page of the rising bubble shows both schemes
+  side by side.
 - Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
   scalar in its window of flow steps.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,

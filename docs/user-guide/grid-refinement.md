@@ -464,8 +464,9 @@ On a GPU they save time on large grids only: on an NVIDIA A30 the run with 256 c
 the time of the uniform grid, with 128 cells 1.2 to 1.3 times its time, and with 64 cells 1.6 to 1.9
 times ([run times](../examples/rising_bubble.md#run-time)).
 
-Walls, moving walls, periodic sides, gravity, a uniform body force and the collision
-models `"bgk"`, `"trt"` and `"mrt"` work with it. Not yet: 3D, bodies, scalars, porous zones,
+Walls with their [contact angle](two-phase.md#the-contact-angle-at-a-wall), moving walls, periodic sides, gravity, a
+uniform body force, the collision models `"bgk"`, `"trt"` and `"mrt"`, and both
+[schemes for the interface](two-phase.md#finite-volumes-for-the-interface) work with it. Not yet: 3D, bodies, scalars, porous zones,
 LES, time averages, checkpoints, and what [two fluids](two-phase.md#results-parameters-and-limits)
 refuse on a uniform grid too. The error names the input. How it works:
 [docs/algorithms/refined_phase.md](../algorithms/refined_phase.md).

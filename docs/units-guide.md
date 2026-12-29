@@ -133,7 +133,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
-| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
+| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total, contact_angle)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s, degrees | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a vector or a function of time (s) | `body_force` |
 | `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m), or of position and time (s), or an array `(dim, *shape)` | `set_body_force_field` |
 | `set_body_force_field(acceleration=lattiflow.formula(f))` | m/s²; `f` of the position (m), the time (s), the velocity (m/s) and the scalars | `set_body_force_field` |
@@ -156,7 +156,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
-| `add_phase_field(density, surface_tension, viscosity, width, mobility)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
+| `add_phase_field(density, surface_tension, viscosity, width, mobility, scheme)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
 | `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |

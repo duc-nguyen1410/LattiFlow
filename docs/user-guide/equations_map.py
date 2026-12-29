@@ -192,11 +192,13 @@ canvas(9.80)
 band(6.60, 9.65, "Interface: phase field (0 light fluid, 1 heavy fluid)")
 y = 8.00
 s = equation(y, [
-    (r"$\frac{\partial\phi}{\partial t}+\nabla\cdot(\phi\mathbf{u})$", None), ("$=$", None), (r"$\nabla\cdot$", None),
+    (r"$\frac{\partial\phi}{\partial t}+\nabla\cdot(\phi\mathbf{u})$", "flow"), ("$=$", None), (r"$\nabla\cdot$", None),
     (r"$M$", "scalar"), (r"$\left(\nabla\phi-\right.$", None),
     (r"$\frac{4\phi(1-\phi)}{W}\,\mathbf{n}$", "grid"), (r"$\left.\right)$", None)], 2.9, 8.9)
 box(5.60, 8.93, "scalar", "mobility", "add_phase_field(..., mobility=M)", to=(s[3], y + 0.33))
-box(7.90, 7.03, "grid", "width of the interface in cells", "add_phase_field(..., width=W)", to=(s[5], y - 0.33))
+box(8.55, 7.03, "grid", "width of the interface in cells", "add_phase_field(..., width=W)", to=(s[5], y - 0.33))
+box(3.60, 7.03, "flow", "moved by populations or finite volumes", 'add_phase_field(..., scheme="weno5")',
+    to=(s[0], y - 0.33))
 
 band(3.35, 6.45, "Momentum")
 y = 4.83
@@ -225,9 +227,9 @@ ax.text(6.98, 2.0, r"$\mathbf{g}$", fontsize=17, color=COLOUR["buoyancy"], ha="c
 for yy, d in ((Y0, -1), (Y1, 1)):
     ax.plot([X0, X1], [yy, yy], color=INK, lw=4, zorder=4, solid_capstyle="butt")
 box(2.05, 1.75, "flow", "start: where each fluid is", "set_phase(phi)", to=(5.40, 1.75))
-box(9.85, 1.10, "grid", "walls (contact angle 90 degrees)", 'wall = add_boundary("wall")',
-    "geometry = ids", to=(X1, Y0))
-box(9.85, 2.30, "scalar", "results", "phase()  velocity()", "pressure()  density()")
+box(9.75, 1.07, "grid", "walls and their contact angle", 'w = add_boundary("wall",',
+    "contact_angle=60)", "geometry = ids", to=(X1, Y0))
+box(9.75, 2.38, "scalar", "results", "phase()  velocity()", "pressure()  density()")
 save("two_phase_map.png")
 
 # ---- porous media ----------------------------------------------------------------------------

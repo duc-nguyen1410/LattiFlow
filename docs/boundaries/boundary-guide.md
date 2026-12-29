@@ -17,7 +17,8 @@ walls, inlets and outlets:
 
 All of them work on the `Solver` (CPU and GPU, every lattice, both
 precisions, MPI) and on the `RefinedSolver` (every level, with level
-interfaces crossing the boundary). For each one the guide states the
+interfaces crossing the boundary). A wall also takes the angle at which the interface of two fluids meets it,
+`contact_angle=` ([two-phase flow](../user-guide/two-phase.md#the-contact-angle-at-a-wall)). For each boundary of the table the guide states the
 condition, derives the formula the code uses, and points to the check that
 verifies it. Everything is reproduced by one script:
 
