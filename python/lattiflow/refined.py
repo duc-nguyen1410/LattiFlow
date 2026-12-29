@@ -911,7 +911,7 @@ class RefinedSolver:
         the finest level that may be used (each one halves the cell size), and
         ``every`` the number of level-0 steps from one time to the next.
 
-        With two fluids (:meth:`add_phase_field`, 2D) the finest level,
+        With two fluids (:meth:`add_phase_field`) the finest level,
         ``max_level``, lies around the interface instead: 12 of its cells
         beyond those with 0.01 < phi < 0.99, and further by the way that the
         flow goes until the next time. ``vorticity`` and ``velocity`` have no
@@ -1414,7 +1414,7 @@ class RefinedSolver:
                         nu_heavy: float, sigma: float, width: float = 4.0,
                         mobility: float = 0.02, scheme="lattice") -> None:
         """Two immiscible fluids tracked by a phase field ``phi``, as
-        :meth:`Solver.add_phase_field` (2D). The interface must lie inside the
+        :meth:`Solver.add_phase_field`. The interface must lie inside the
         finest level, about 16 of its cells away from the edge of that level;
         every block of a coarser level holds one fluid.
 
@@ -1425,7 +1425,7 @@ class RefinedSolver:
         level M, divide its ``nu_light``, ``nu_heavy``, ``sigma`` and
         ``mobility`` by 2^M and multiply its gravity by 2^M.
         scheme: as there; with ``"weno5"`` the mobility on the finest level,
-        2^M times ``mobility``, must be below 0.5.
+        2^M times ``mobility``, must be below 0.5 (2D) or 0.375 (3D).
 
         Then :meth:`set_phase`. :meth:`density`, :meth:`velocity`,
         :meth:`pressure`, :attr:`gravity` and :attr:`body_force` as for
@@ -1451,13 +1451,13 @@ class RefinedSolver:
     def set_phase(self, phi, pressure=None) -> None:
         """Set the order parameter ``phi`` (0 light, 1 heavy) and start at rest
         with the pressure ``pressure`` (None: 0), as :meth:`Solver.set_phase`.
-        Both are functions ``f(x, y)`` of the cell centres in level-0 units,
+        Both are functions ``f(x, y[, z])`` of the cell centres in level-0 units,
         evaluated on every level (an array on the level-0 grid would be too
         coarse for the interface). It is an error if the interface reaches a
         block of a coarser level."""
         if not callable(phi) or not (pressure is None or callable(pressure)):
-            raise TypeError("on a refined grid phi and pressure are functions f(x, y) of the cell "
-                            "centres (level-0 units), evaluated on every level")
+            raise TypeError("on a refined grid phi and pressure are functions f(x, y[, z]) of the "
+                            "cell centres (level-0 units), evaluated on every level")
         self._c.set_phase(self._field(phi, "phi"), self._field(pressure, "the pressure"))
 
     def phase(self, level: int | None = None) -> _np.ndarray:

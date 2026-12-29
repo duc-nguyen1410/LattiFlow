@@ -45,13 +45,15 @@ All notable changes to LattiFlow are listed here. The format follows
   `reynolds_number`. `lf.VtkSeries` still writes lattice units. C++: `VtkOptions::units`, a factor for each array of a file.
 - Contact angle of two fluids at a wall: `contact_angle=` (degrees, measured in the heavy fluid, default 90) in `set_boundary` and
   `add_boundary`, and in `add_geometry(..., method="staircase")`, e.g. `sim.set_boundary("y-", "wall", contact_angle=60)`: water that
-  spreads on glass, drops on a coated surface. Regular grid in 2D and 3D, refined grid in 2D; `update_boundary` changes it during a
+  spreads on glass, drops on a coated surface. Regular and refined grids in 2D and 3D; `update_boundary` changes it during a
   run. Without the argument every wall has 90 degrees. Example: `examples/drop_on_a_wall.py`. C++: `Boundary::contact_angle`.
 - Two fluids by finite volumes: `add_phase_field(..., scheme="weno5")` moves the interface by finite volumes, while the flow stays
   lattice Boltzmann. About 40 % fewer values per cell than the populations of `scheme="lattice"`, the default, and the amount of each
-  fluid stays the same to round-off. Regular grid in 2D and 3D, refined and adaptive grids in 2D, walls with a contact angle, checkpoints.
+  fluid stays the same to round-off. Regular, refined and adaptive grids in 2D and 3D, walls with a contact angle, checkpoints on the regular grid.
   On an RTX 2000 Ada a regular grid runs 1.3 times as fast in single precision and 0.6 (2D) to 0.7 times (3D) in double; on a CPU it runs at
   about half the speed. C++: `PhaseField::scheme`. Option `--scheme` of `examples/rising_bubble.py`.
+- Two fluids on refined and adaptive grids in 3D too, with the calls of 2D: `refine=` or `set_adaptive_refinement(max_level=)`. The
+  finest level holds the interface, coarser blocks hold one fluid. Before, `add_phase_field` raised an error there.
 - Flow inside a shape: `add_geometry("artery.stl", fluid="inside")` makes the fluid cells inside the closed surface and the solid
   outside it, with the wall at its exact position, in 2D (a closed polygon) and 3D, on a regular and a refined grid. Before, the
   surface had to be put as a hole into a solid box. On a refined grid the blocks without fluid are not made, which saves their memory

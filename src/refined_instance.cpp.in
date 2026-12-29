@@ -8,4 +8,14 @@ namespace lattiflow::detail {
 template std::unique_ptr<RefinedSolver> make_refined_for<@LF_LATTICE@, @LF_REAL@, @LF_BLOCK@>(
     const Config& cfg, Device device);
 
+// also called by the unit of two fluids (src/refined_advance.cpp.in)
+#define LF_CHANGE_BLOCKS(Exec)                                                                  \
+  template RefinedSolver::RebuildReport RefinedKokkosSolver<@LF_LATTICE@, Exec, @LF_REAL@,      \
+                                                            @LF_BLOCK@>::change_blocks(         \
+      BlockTree<@LF_LATTICE@::dim>&, bool);
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
+LF_CHANGE_BLOCKS(Kokkos::DefaultExecutionSpace)
+#endif
+LF_CHANGE_BLOCKS(Kokkos::DefaultHostExecutionSpace)
+
 }  // namespace lattiflow::detail

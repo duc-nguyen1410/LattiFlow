@@ -866,8 +866,8 @@ class Simulation:
         above, at a shape with another ``max_level``): the run stops there
         and names the place.
 
-        **Two fluids** (:meth:`add_phase_field`, before or after this call), in
-        2D: the finest level, ``max_level``, lies around the interface and
+        **Two fluids** (:meth:`add_phase_field`, before or after this call):
+        the finest level, ``max_level``, lies around the interface and
         moves with it; each coarser block holds one fluid. Walls, periodic
         sides, gravity, a uniform body force and the collision models "bgk",
         "trt" and "mrt" work with it::
@@ -1853,7 +1853,7 @@ class Simulation:
         zones, bodies other than method="staircase", faces other than walls
         and periodic ones, a sponge or a large-eddy model.
 
-        On a refined grid (2D, no bodies) the interface must lie in the finest
+        On a refined grid (no bodies) the interface must lie in the finest
         level: ``refine=[]`` with :meth:`set_adaptive_refinement` moves that level with it, and
         a box of ``refine`` that is large enough holds it in one place. The run
         stops with an error if the interface comes to the edge of the level.
@@ -2002,8 +2002,8 @@ class Simulation:
         coordinates: its mean over each cell of the level that is asked for."""
         grids = [a]
         for _ in range(self.levels - 1):
-            nx, ny = grids[0].shape
-            grids.insert(0, grids[0].reshape(nx // 2, 2, ny // 2, 2).mean((1, 3)))
+            pairs = [k for n in grids[0].shape for k in (n // 2, 2)]
+            grids.insert(0, grids[0].reshape(pairs).mean(tuple(range(1, len(pairs), 2))))
 
         def values(*pts):  # the cells of one level: their centres are odd multiples of h/2
             first = float(_np.ravel(pts[0])[0])

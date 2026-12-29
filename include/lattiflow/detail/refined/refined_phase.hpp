@@ -1,4 +1,4 @@
-// Two immiscible fluids on a refined grid, 2D (docs/algorithms/refined_phase.md). The model is that
+// Two immiscible fluids on a refined grid (docs/algorithms/refined_phase.md). The model is that
 // of the regular solver (phase_field.hpp): populations h carry the phase phi (0 light, 1 heavy),
 // populations g the pressure p* = 3 p / rho and the velocity.
 //
@@ -54,8 +54,21 @@ struct PhaseCollision {
 template <class Real>
 struct PhaseBulk {
   Real rho = 1, omega = 1, lambda = 0;  // density, 1 / tau, Lambda of TRT and MRT
-  Real a[2] = {0, 0};                   // acceleration by gravity and the body force
+  Real a[3] = {0, 0, 0};                // acceleration by gravity and the body force
   Collision kind = Collision::BGK;
+
+  template <class S>
+  KOKKOS_FORCEINLINE_FUNCTION Real along(int i) const {  // c_i . a
+    const Real ca = Real(S::cx(i)) * a[0] + Real(S::cy(i)) * a[1];
+    if constexpr (S::dim == 3) return ca + Real(S::cz(i)) * a[2];
+    return ca;
+  }
+  // The velocity of a record of this level.
+  template <int D>
+  KOKKOS_FORCEINLINE_FUNCTION void velocity(const Real* m, Real* u) const {
+    u[2] = Real(0);
+    for (int d = 0; d < D; ++d) u[d] = m[1 + d] + Real(0.5) * a[d];
+  }
 
   // g after the collision, from g before it, p* and u (with half of the acceleration).
   template <class S, class Store>
@@ -64,38 +77,56 @@ struct PhaseBulk {
     Real eq[S::Q], F[S::Q];
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
-      eq[i] = pressure_eq<S>(i, ps, u[0], u[1], Real(0));
-      F[i] = Real(3) * Real(S::w(i)) * (Real(S::cx(i)) * a[0] + Real(S::cy(i)) * a[1]);
+      eq[i] = pressure_eq<S>(i, ps, u[0], u[1], u[2]);
+      F[i] = Real(3) * Real(S::w(i)) * along<S>(i);
     }
     CollisionModel<Real>{kind, lambda}.template relax<S>(g, eq, F, omega, store);
   }
 
-  // The same from a record of this level: g before the collision has its 8 moments.
+  // The same from a record of this level: g before the collision has its moments.
   template <class S, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void collide_record(const Real* m, const Store& store) const {
     constexpr Real cs2 = Real(1.0 / 3.0);
-    const Real u[2] = {m[1] + Real(0.5) * a[0], m[2] + Real(0.5) * a[1]};
-    const Real pxx = m[3] - m[0] * cs2 - u[0] * u[0], pyy = m[4] - m[0] * cs2 - u[1] * u[1],
-               pxy = m[5] - u[0] * u[1];
-    const Real a3[7] = {m[6] - cs2 * m[1], m[7] - cs2 * m[2]};
-    Real g[S::Q];
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < S::Q; ++i) {
-      const Real cx = Real(S::cx(i)), cy = Real(S::cy(i));
-      const Real q = (cx * cx - cs2) * pxx + (cy * cy - cs2) * pyy + Real(2) * cx * cy * pxy +
-                     third_order<S, Real>(a3, cx, cy, Real(0));
-      g[i] = pressure_eq<S>(i, m[0], u[0], u[1], Real(0)) +
-             Real(S::w(i)) * (Real(4.5) * q - Real(1.5) * (cx * a[0] + cy * a[1]));
+    Real u[3], g[S::Q];
+    velocity<S::dim>(m, u);
+    if constexpr (S::dim == 2) {
+      const Real pxx = m[3] - m[0] * cs2 - u[0] * u[0], pyy = m[4] - m[0] * cs2 - u[1] * u[1],
+                 pxy = m[5] - u[0] * u[1];
+      const Real a3[7] = {m[6] - cs2 * m[1], m[7] - cs2 * m[2]};
+      LATTIFLOW_UNROLL
+      for (int i = 0; i < S::Q; ++i) {
+        const Real cx = Real(S::cx(i)), cy = Real(S::cy(i));
+        const Real q = (cx * cx - cs2) * pxx + (cy * cy - cs2) * pyy + Real(2) * cx * cy * pxy +
+                       third_order<S, Real>(a3, cx, cy, Real(0));
+        g[i] = pressure_eq<S>(i, m[0], u[0], u[1], Real(0)) +
+               Real(S::w(i)) * (Real(4.5) * q - Real(1.5) * along<S>(i));
+      }
+    } else {
+      const Real pxx = m[4] - m[0] * cs2 - u[0] * u[0], pyy = m[5] - m[0] * cs2 - u[1] * u[1],
+                 pzz = m[6] - m[0] * cs2 - u[2] * u[2], pxy = m[7] - u[0] * u[1], pxz = m[8] - u[0] * u[2],
+                 pyz = m[9] - u[1] * u[2];
+      Real a3[7];
+      for (int c = 0; c < 6; ++c) a3[c] = m[10 + c] - cs2 * m[1 + c / 2];
+      a3[6] = m[16];
+      LATTIFLOW_UNROLL
+      for (int i = 0; i < S::Q; ++i) {
+        const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
+        const Real q = (cx * cx - cs2) * pxx + (cy * cy - cs2) * pyy + (cz * cz - cs2) * pzz +
+                       Real(2) * (cx * cy * pxy + cx * cz * pxz + cy * cz * pyz) +
+                       third_order<S, Real>(a3, cx, cy, cz);
+        g[i] = pressure_eq<S>(i, m[0], u[0], u[1], u[2]) +
+               Real(S::w(i)) * (Real(4.5) * q - Real(1.5) * along<S>(i));
+      }
     }
     collide<S>(g, m[0], u, store);
   }
 };
 
-// The record m = {p*, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy} of level s in the units of level t, the same
+// The record m (raw_moments() with p* in place of rho) of level s in the units of level t, the same
 // fluid; r = dx_t / dx_s. p* and u = j + a/2 stay. The parts of the second and third moments beyond
 // the equilibrium go with tau dx (tau of the odd moments for the third). The forcing term has no
 // second moment here (phase_cell()), so there is no part of the force as in rescale_stress().
-template <class Real>
+template <int D, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void phase_change_level(const PhaseBulk<Real>& s, const PhaseBulk<Real>& t,
                                                     Real r, Real* m) {
   constexpr Real cs2 = Real(1.0 / 3.0), half = Real(0.5);
@@ -103,26 +134,41 @@ KOKKOS_FORCEINLINE_FUNCTION void phase_change_level(const PhaseBulk<Real>& s, co
   const Real sm = s.kind == Collision::BGK
                       ? sp
                       : r * omega_minus(s.omega, s.lambda) / omega_minus(t.omega, t.lambda);
-  const Real u[2] = {m[1] + half * s.a[0], m[2] + half * s.a[1]}, p = m[0] * cs2;
-  m[3] = p + u[0] * u[0] + sp * (m[3] - p - u[0] * u[0]);
-  m[4] = p + u[1] * u[1] + sp * (m[4] - p - u[1] * u[1]);
-  m[5] = u[0] * u[1] + sp * (m[5] - u[0] * u[1]);
-  for (int d = 0; d < 2; ++d) {
-    const Real a3 = m[6 + d] - cs2 * m[1 + d];
-    m[1 + d] = u[d] - half * t.a[d];
-    m[6 + d] = cs2 * m[1 + d] + sm * a3;
+  const Real p = m[0] * cs2;
+  Real u[3];
+  s.template velocity<D>(m, u);
+  for (int d = 0; d < D; ++d) {
+    Real& own = m[1 + D + d];
+    own = p + u[d] * u[d] + sp * (own - p - u[d] * u[d]);
+  }
+  if constexpr (D == 2) {
+    m[5] = u[0] * u[1] + sp * (m[5] - u[0] * u[1]);
+    for (int d = 0; d < 2; ++d) {
+      const Real a3 = m[6 + d] - cs2 * m[1 + d];
+      m[1 + d] = u[d] - half * t.a[d];
+      m[6 + d] = cs2 * m[1 + d] + sm * a3;
+    }
+  } else {
+    m[7] = u[0] * u[1] + sp * (m[7] - u[0] * u[1]);
+    m[8] = u[0] * u[2] + sp * (m[8] - u[0] * u[2]);
+    m[9] = u[1] * u[2] + sp * (m[9] - u[1] * u[2]);
+    for (int d = 0; d < 3; ++d) {  // S_abb and S_acc of the axis a = d
+      const Real b = m[10 + 2 * d] - cs2 * m[1 + d], c = m[11 + 2 * d] - cs2 * m[1 + d];
+      m[1 + d] = u[d] - half * t.a[d];
+      m[10 + 2 * d] = cs2 * m[1 + d] + sm * b;
+      m[11 + 2 * d] = cs2 * m[1 + d] + sm * c;
+    }
+    m[16] *= sm;
   }
 }
 
 // h of a cell in one fluid f (0 or 1) with the velocity u: the populations, or s = 0 and u.
 template <class S, class FView, class Real>
-KOKKOS_FORCEINLINE_FUNCTION void phase_of_one_fluid(const FView& h, int p, int b, Real f, Real ux, Real uy) {
+KOKKOS_FORCEINLINE_FUNCTION void phase_of_one_fluid(const FView& h, int p, int b, Real f, const Real* u) {
   if (h.extent_int(1) == S::Q) {
-    for (int i = 0; i < S::Q; ++i) h(p, i, b) = f * feq<S>(i, Real(1), ux, uy, Real(0));
+    for (int i = 0; i < S::Q; ++i) h(p, i, b) = f * feq<S>(i, Real(1), u[0], u[1], u[2]);
   } else {
-    h(p, 0, b) = h(p, 1, b) = Real(0);
-    h(p, 2, b) = ux;
-    h(p, 3, b) = uy;
+    for (int d = 0; d < S::dim; ++d) h(p, d, b) = Real(0), h(p, S::dim + d, b) = u[d];
   }
 }
 
@@ -143,13 +189,13 @@ struct PhaseCells {
 
   // Streaming and walls: g before the collision, and h if H.
   template <bool H>
-  KOKKOS_FORCEINLINE_FUNCTION void pull(int x, int y, int b, Real* gi, Real* hi) const {
-    const int p = Shape::index(x, y, 0);
+  KOKKOS_FORCEINLINE_FUNCTION void pull(int x, int y, int z, int b, Real* gi, Real* hi) const {
+    const int p = Shape::index(x, y, z);
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       if (is_boundary(up(p, b, i))) continue;  // phase_boundaries() below
-      gi[i] = read_up<S, B, Real>(g, nbr, x, y, 0, b, i);
-      if constexpr (H) hi[i] = read_up<S, B, Real>(h, nbr, x, y, 0, b, i);
+      gi[i] = read_up<S, B, Real>(g, nbr, x, y, z, b, i);
+      if constexpr (H) hi[i] = read_up<S, B, Real>(h, nbr, x, y, z, b, i);
     }
     phase_boundaries<S, Real>(
         table, [&](int i) { return up(p, b, i); }, [&](int i) { return Real(g(p, i, b)); },
@@ -166,10 +212,10 @@ struct PhaseCells {
   template <bool Volumes, class CView, class Wall, class StoreG, class StoreH>
   KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> interface_cell(
       const PhaseParams<Real>& pp, const PhaseCollision<Real>& model, const CView& phi, const Wall& wall,
-      int x, int y, int b, const StoreG& store_g, const StoreH& store_h) const {
-    const int p = Shape::index(x, y, 0);
+      int x, int y, int z, int b, const StoreG& store_g, const StoreH& store_h) const {
+    const int p = Shape::index(x, y, z);
     Real gi[S::Q], hi[S::Q];
-    pull<!Volumes>(x, y, b, gi, hi);
+    pull<!Volumes>(x, y, z, b, gi, hi);
     if constexpr (Volumes) {  // phase_cell() then computes nothing for h that is used
       LATTIFLOW_UNROLL
       for (int i = 0; i < S::Q; ++i) hi[i] = Real(0);
@@ -178,14 +224,14 @@ struct PhaseCells {
         pp, gi, hi, Real(phi(p, b)),
         [&](int i) {
           if (is_boundary(up(p, b, S::opp(i)))) return Real(wall[i]);
-          return phi_up(phi, x, y, b, S::opp(i));
+          return phi_up(phi, x, y, z, b, S::opp(i));
         },
         store_g, store_h, model);
   }
   // phi at x - c_k.
   template <class CView>
-  KOKKOS_FORCEINLINE_FUNCTION Real phi_up(const CView& phi, int x, int y, int b, int k) const {
-    return read_at<S, B, Real>([&](int q, int, int n) { return Real(phi(q, n)); }, nbr, x, y, 0, b, k, 0);
+  KOKKOS_FORCEINLINE_FUNCTION Real phi_up(const CView& phi, int x, int y, int z, int b, int k) const {
+    return read_at<S, B, Real>([&](int q, int, int n) { return Real(phi(q, n)); }, nbr, x, y, z, b, k, 0);
   }
   // phase_in_wall() for the wall at x + c_i of padded cell p.
   template <class PhiAt>
@@ -193,21 +239,22 @@ struct PhaseCells {
                                            const PhiAt& at) const {
     return phase_in_wall<S, Real>(
         pp, i, here, table(up(p, b, S::opp(i))).wet,
-        [&](int dx, int dy, int) { return is_boundary(flags(p - Shape::up(dx, dy, 0), b)); }, at);
+        [&](int dx, int dy, int dz) { return is_boundary(flags(p - Shape::up(dx, dy, dz), b)); }, at);
   }
 
   // A cell of a coarser level, in fluid q.
   template <class Store>
   KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> bulk_cell(const PhaseBulk<Real>& q, int x, int y,
-                                                           int b, const Store& store) const {
+                                                           int z, int b, const Store& store) const {
     Real gi[S::Q], none[S::Q];
-    pull<false>(x, y, b, gi, none);
-    PhaseCellOut<Real> out{q.rho, 0, {Real(0.5) * q.a[0], Real(0.5) * q.a[1], 0}};
+    pull<false>(x, y, z, b, gi, none);
+    PhaseCellOut<Real> out{q.rho, 0, {Real(0.5) * q.a[0], Real(0.5) * q.a[1], Real(0.5) * q.a[2]}};
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       out.p += gi[i];
       out.u[0] += Real(S::cx(i)) * gi[i];
       out.u[1] += Real(S::cy(i)) * gi[i];
+      if constexpr (S::dim == 3) out.u[2] += Real(S::cz(i)) * gi[i];
     }
     q.template collide<S>(gi, out.p, out.u, store);
     out.p *= q.rho / Real(3);
@@ -231,7 +278,7 @@ struct PhaseSumBlocks {
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i)
       s += is_boundary(in.up(p, b, i)) ? Real(in.h(p, S::opp(i), b))
-                                       : Real(read_up<S, B, Real>(in.h, in.nbr, x, y, 0, b, i));
+                                       : Real(read_up<S, B, Real>(in.h, in.nbr, x, y, z, b, i));
     phi(p, b) = s;
   }
 };
@@ -249,17 +296,17 @@ struct PhaseMoveBlocks {
     Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
     if (is_boundary(in.flags(p, b))) return;
-    const auto at = [&](const auto& view, int dx, int dy) {
-      return read_beside<S, B, Real>(view, in.nbr, x + dx, y + dy, 0, b);
+    const auto at = [&](const auto& view, int dx, int dy, int dz) {
+      return read_beside<S, B, Real>(view, in.nbr, x + dx, y + dy, z + dz, b);
     };
-    const auto kept = [&](int k, int dx, int dy) {
-      return at([&](int q, int n) { return Real(in.h(q, k, n)); }, dx, dy);
+    const auto kept = [&](int k, int dx, int dy, int dz) {
+      return at([&](int q, int n) { return Real(in.h(q, k, n)); }, dx, dy, dz);
     };
     out(p, b) = phase_volume_step<S, Real>(
-        mobility, [&](int dx, int dy, int) { return Real(at(phi, dx, dy)); },
-        [&](int a, int dx, int dy, int) { return kept(a, dx, dy); },
-        [&](int a, int dx, int dy, int) { return kept(S::dim + a, dx, dy); },
-        [&](int dx, int dy, int) { return is_boundary(at(in.flags, dx, dy)); });
+        mobility, [&](int dx, int dy, int dz) { return Real(at(phi, dx, dy, dz)); },
+        [&](int a, int dx, int dy, int dz) { return kept(a, dx, dy, dz); },
+        [&](int a, int dx, int dy, int dz) { return kept(S::dim + a, dx, dy, dz); },
+        [&](int dx, int dy, int dz) { return is_boundary(at(in.flags, dx, dy, dz)); });
   }
 };
 
@@ -280,7 +327,7 @@ struct PhaseInterfaceStep {
     const int p = Shape::index(x, y, z);
     if (is_boundary(in.flags(p, b))) return;
     const auto out = in.template interface_cell<Volumes>(
-        pp, model, phi, walls.links(idx, phi(p, b)), x, y, b, [&](int i, Real v) { g(p, i, b) = v; },
+        pp, model, phi, walls.links(idx, phi(p, b)), x, y, z, b, [&](int i, Real v) { g(p, i, b) = v; },
         [&](int i, Real v) {
           if constexpr (!Volumes) h(p, i, b) = v;
         });
@@ -308,7 +355,7 @@ struct PhaseBulkStep {
     Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
     if (is_boundary(in.flags(p, b))) return;
-    in.bulk_cell(bulk[fluid(b)], x, y, b, [&](int i, Real v) { g(p, i, b) = v; });
+    in.bulk_cell(bulk[fluid(b)], x, y, z, b, [&](int i, Real v) { g(p, i, b) = v; });
   }
 };
 
@@ -326,31 +373,31 @@ struct PhaseRecords {
   Real shift;
   KOKKOS_FUNCTION void operator()(const index_t k) const {
     const int p = cells(k, 0), b = cells(k, 1);
-    Real m[kMoments<2>] = {};
+    constexpr int D = S::dim, K = kMoments<D>;
+    Real m[K] = {};
     if (!is_boundary(in.flags(p, b))) {
       Real gi[S::Q], none[S::Q];
       int x, y, z;
-      BlockShape<2, B, Real>::place(p, x, y, z);
-      in.template pull<false>(x, y, b, gi, none);
+      BlockShape<D, B, Real>::place(p, x, y, z);
+      in.template pull<false>(x, y, z, b, gi, none);
       raw_moments<S, Real>(gi, m);
       if (phi.data() != nullptr) {
         Real rho, nu;
         phase_properties(pp, Real(phi(p, b)), rho, nu);
         const Real more = m[0] * (rho / (phi(p, b) > Real(0.5) ? pp.rho_h : pp.rho_l) - Real(1));
         m[0] += more;
-        m[3] += more / Real(3);
-        m[4] += more / Real(3);
+        for (int d = 0; d < D; ++d) m[1 + D + d] += more / Real(3);
       }
       m[0] += shift;
     }
-    for (int j = 0; j < kMoments<2>; ++j) out(k, j) = m[j];
+    for (int j = 0; j < K; ++j) out(k, j) = m[j];
   }
 };
 
 // The halo cells of one level that face another level, as HaloFill.
 template <class S, class Real, int B, class T>
 struct PhaseHalo {
-  static constexpr int K = kMoments<2>;
+  static constexpr int D = S::dim, K = kMoments<D>, N = 1 << D;  // N: fine cells in a coarse one
   typename T::HaloView entries;
   typename T::FView g, h;  // of this level; h, phi: finest level only
   typename T::CView phi, phi_next;
@@ -370,9 +417,9 @@ struct PhaseHalo {
     if (kind == 2) {
       for (int j = 0; j < K; ++j) {
         m[j] = 0;
-        for (int c = 1; c <= 4; ++c) m[j] += Real(0.25) * own(stencil(r, 9 * n + c), j);
+        for (int c = 1; c <= N; ++c) m[j] += Real(1.0 / N) * own(stencil(r, 9 * n + c), j);
       }
-      phase_change_level(here[f], coarser[f], Real(2), m);
+      phase_change_level<D>(here[f], coarser[f], Real(2), m);
     }
     return kind != 0;
   }
@@ -387,25 +434,26 @@ struct PhaseHalo {
       f = coarse_fluid(coarse_cells(e.m[0], 1));
       coarse_at(e.m[0], c);
       for (int j = 0; j < K; ++j) m[j] = c[j];
-      for (int d = 0; d < 2; ++d) {
+      for (int d = 0; d < D; ++d) {
         const bool l = beside(e.m[0], 2 * d, f, lo), u = beside(e.m[0], 2 * d + 1, f, hi);
         const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
         for (int j = 0; j < K; ++j)
           m[j] += off * (l && u ? Real(0.5) * (hi[j] - lo[j]) : u ? hi[j] - c[j] : l ? c[j] - lo[j] : Real(0));
       }
-      phase_change_level(coarser[f], here[f], Real(0.5), m);
+      phase_change_level<D>(coarser[f], here[f], Real(0.5), m);
     } else {
       f = fluid(b);
       for (int j = 0; j < K; ++j) {
         m[j] = 0;
-        for (int c = 0; c < 4; ++c) m[j] += Real(0.25) * fine(e.m[c], j);
+        for (int c = 0; c < N; ++c) m[j] += Real(1.0 / N) * fine(e.m[c], j);
       }
-      phase_change_level(finer[f], here[f], Real(2), m);
+      phase_change_level<D>(finer[f], here[f], Real(2), m);
     }
     here[f].template collide_record<S>(m, [&](int i, Real v) { g(p, i, b) = v; });
     if (h.data() == nullptr) return;
-    const Real u[2] = {m[1] + Real(0.5) * here[f].a[0], m[2] + Real(0.5) * here[f].a[1]};
-    phase_of_one_fluid<S>(h, p, b, Real(f), u[0], u[1]);
+    Real u[3];
+    here[f].template velocity<D>(m, u);
+    phase_of_one_fluid<S>(h, p, b, Real(f), u);
     phi(p, b) = Real(f);
     if (phi_next.data() != nullptr) phi_next(p, b) = Real(f);
   }
@@ -428,12 +476,11 @@ struct PhaseStart {
   // p* and the acceleration in fluid f alone: a coarser block, or the records. The function phi of
   // set_phase() is not exactly 0 or 1 there.
   KOKKOS_FORCEINLINE_FUNCTION Real one_fluid(int p, int b, int f, Real* a) const {
-    for (int d = 0; d < 2; ++d) a[d] = bulk[f].a[d];
+    for (int d = 0; d < S::dim; ++d) a[d] = bulk[f].a[d];
     return Real(3) * pres(p, b) / bulk[f].rho;
   }
   // p* and force / rho_m of an interior cell, as in phase_cell().
-  KOKKOS_FORCEINLINE_FUNCTION Real state(int x, int y, int b, Real* a) const {
-    const int p = Shape::index(x, y, 0);
+  KOKKOS_FORCEINLINE_FUNCTION Real state(int p, int b, Real* a) const {
     if (!finest) return one_fluid(p, b, fluid(b), a);
     const Real here = phi(p, b);
     Real rho, nu, grad[3], lap;
@@ -441,13 +488,13 @@ struct PhaseStart {
     const Real ps = Real(3) * pres(p, b) / rho;
     phase_gradients<S>(
         [&](int i) {  // phi is set in the halo cells too
-          const auto at = [&](int dx, int dy, int) { return Real(phi(p - Shape::up(dx, dy, 0), b)); };
+          const auto at = [&](int dx, int dy, int dz) { return Real(phi(p - Shape::up(dx, dy, dz), b)); };
           return is_boundary(to.up(p, b, S::opp(i))) ? to.in_wall(pp, p, b, i, here, at)
-                                                     : at(S::cx(i), S::cy(i), 0);
+                                                     : at(S::cx(i), S::cy(i), S::cz(i));
         },
         here, grad, lap);
     const Real mu = chemical_potential(pp, here, lap), rho_m = mean_density(pp, here, lap);
-    for (int d = 0; d < 2; ++d)
+    for (int d = 0; d < S::dim; ++d)
       a[d] = (mu * grad[d] + rho_m * pp.g[d] + pp.f[d] - ps * (pp.rho_h - pp.rho_l) * grad[d] / Real(3)) / rho_m;
     return ps;
   }
@@ -457,11 +504,11 @@ struct PhaseStart {
     Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
     const bool wall = is_boundary(to.flags(p, b));
-    Real a[2] = {0, 0};
-    const Real ps = wall ? Real(0) : state(x, y, b, a);
+    Real a[3] = {0, 0, 0};
+    const Real ps = wall ? Real(0) : state(p, b, a);
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
-      const Real ca = Real(1.5) * (Real(S::cx(i)) * a[0] + Real(S::cy(i)) * a[1]);
+      const Real ca = Real(1.5) * (Real(S::cx(i)) * a[0] + Real(S::cy(i)) * a[1] + Real(S::cz(i)) * a[2]);
       to.g(p, i, b) = Real(S::w(i)) * (ps + ca);
       g_old(p, i, b) = Real(S::w(i)) * (ps - ca);
       if (finest && h_old.data() != nullptr)
@@ -477,16 +524,17 @@ struct PhaseStartRecords {
   typename T::MView out, out_old;
   KOKKOS_FUNCTION void operator()(const index_t k) const {
     const int p = cells(k, 0), b = cells(k, 1);
-    Real a[2] = {0, 0}, m[kMoments<2>] = {};
+    constexpr int D = S::dim, K = kMoments<D>, third = 1 + D + D * (D + 1) / 2;
+    Real a[3] = {0, 0, 0}, m[K] = {};
     if (!is_boundary(from.to.flags(p, b))) {
       m[0] = from.one_fluid(p, b, from.finest ? from.phi(p, b) > Real(0.5) : from.fluid(b), a);
-      m[3] = m[4] = m[0] / Real(3);
-      for (int d = 0; d < 2; ++d) {
+      for (int d = 0; d < D; ++d) {
         m[1 + d] = -Real(0.5) * a[d];
-        m[6 + d] = m[1 + d] / Real(3);
+        m[1 + D + d] = m[0] / Real(3);
+        for (int c = 0; c < D - 1; ++c) m[third + (D - 1) * d + c] = m[1 + d] / Real(3);
       }
     }
-    for (int j = 0; j < kMoments<2>; ++j) out(k, j) = out_old(k, j) = m[j];
+    for (int j = 0; j < K; ++j) out(k, j) = out_old(k, j) = m[j];
   }
 };
 
@@ -520,13 +568,14 @@ struct PhaseValues {
       const auto e = walls(id);
       c.u[0] = e.ux;
       c.u[1] = e.uy;
+      c.u[2] = e.uz;
     } else {
       f = finest ? Real(phi(p, b)) : Real(fluid(b));
       if (!fresh) {
         const auto wall = in_wall.links(idx, phi.data() != nullptr ? Real(phi(p, b)) : Real(0));
-        c = !finest       ? in.bulk_cell(bulk[fluid(b)], x, y, b, none)
-            : with_h      ? in.template interface_cell<false>(pp, model, phi, wall, x, y, b, none, none)
-                          : in.template interface_cell<true>(pp, model, phi, wall, x, y, b, none, none);
+        c = !finest       ? in.bulk_cell(bulk[fluid(b)], x, y, z, b, none)
+            : with_h      ? in.template interface_cell<false>(pp, model, phi, wall, x, y, z, b, none, none)
+                          : in.template interface_cell<true>(pp, model, phi, wall, x, y, z, b, none, none);
       } else {
         Real nu;
         phase_properties(pp, f, c.rho, nu);
@@ -582,9 +631,9 @@ struct PhaseShift {
 };
 
 // The largest difference between phi in the cells at the edge of the finest level and in the halo.
-template <int B, class T>
+template <int D, int B, class T>
 struct PhaseEdge {
-  using Shape = BlockShape<2, B, typename T::CView::non_const_value_type>;
+  using Shape = BlockShape<D, B, typename T::CView::non_const_value_type>;
   typename T::HaloView entries;
   typename T::FlagView flags;
   typename T::CView phi;
@@ -592,7 +641,8 @@ struct PhaseEdge {
     const HaloEntry& e = entries(k);
     int x, y, z;
     Shape::place(e.dst_cell, x, y, z);
-    const int p = Shape::index(Kokkos::clamp(x, 0, B - 1), Kokkos::clamp(y, 0, B - 1), 0), b = e.dst_block;
+    const int p = Shape::index(Kokkos::clamp(x, 0, B - 1), Kokkos::clamp(y, 0, B - 1), Kokkos::clamp(z, 0, B - 1)),
+              b = e.dst_block;
     if (is_boundary(flags(p, b)) || is_boundary(flags(e.dst_cell, b))) return;
     most = Kokkos::max(most, Kokkos::abs(double(phi(p, b)) - double(phi(e.dst_cell, b))));
   }
@@ -601,9 +651,6 @@ struct PhaseEdge {
 // ---- the solver ---------------------------------------------------------------------------------
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::add_phase_field(const PhaseField& p) {
-  if (D == 3)
-    throw std::invalid_argument("lattiflow::RefinedSolver::add_phase_field: two fluids on a refined "
-                                "grid are not available in 3D yet; use a uniform grid");
   if (first_order())  // as KokkosSolver::add_phase_field()
     throw std::invalid_argument("lattiflow::add_phase_field: two-phase flow does not support the "
                                 "first-order force term (Config::forcing); use the force term guo");
@@ -661,7 +708,7 @@ PhaseBulk<Real> RefinedKokkosSolver<S, Exec, Real, B>::phase_bulk(int L, int f, 
   q.rho = f ? pp.rho_h : pp.rho_l;
   q.omega = Real(1.0 / tau);
   q.lambda = Real(bounded_lambda(cfg_.trt_lambda, tau));
-  for (int a = 0; a < 2; ++a) q.a[a] = pp.g[a] + pp.f[a] / q.rho;
+  for (int a = 0; a < D; ++a) q.a[a] = pp.g[a] + pp.f[a] / q.rho;
   q.kind = cfg_.collision;
   return q;
 }
@@ -696,7 +743,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::check_two_fluids() const {
   if (*no)
     throw std::logic_error(std::string("lattiflow::RefinedSolver::run: ") + no +
                            " cannot be combined with a phase field");
-  const double most = std::ldexp(0.5, 1 - num_levels());  // as KokkosSolver::add_phase_field()
+  const double most = std::ldexp(D == 2 ? 0.5 : 0.375, 1 - num_levels());  // as KokkosSolver::add_phase_field()
   if (phase_volumes() && two_.fluids.mobility >= most)
     throw std::logic_error("lattiflow::RefinedSolver::run: scheme weno5 of the phase needs mobility < " +
                            std::to_string(most) + " with " + std::to_string(num_levels()) + " levels (got " +
@@ -707,96 +754,93 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_phase(const ScalarFn& phi, const ScalarFn& pressure) {
   require_built("set_phase");
   need_two_fluids("set_phase");
-  if constexpr (D == 2) {
-    using T = RefinedKokkosSolver;
-    const ScalarFn zero = [](std::size_t n, const double*, const double*, const double*, double* v) {
-      std::fill(v, v + n, 0.0);
-    };
-    if (follow_.rule.every > 0) phase_blocks(phi ? phi : zero);
-    const auto f = eval_cells(phi ? phi : zero), p = eval_cells(pressure ? pressure : zero);
-    const int M = num_levels() - 1;
-    std::vector<BlockInts> fluid;  // of every block; nothing is changed yet if one holds both
-    std::vector<std::vector<int>> of(M + 1);
-    for (int L = 0; L <= M; ++L) {
-      const Level& l = levels_[L];
-      const auto ids = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags);
-      fluid.push_back(BlockInts("lattiflow::phase_fluid", l.nblocks));
-      const auto host = Kokkos::create_mirror_view(fluid[L]);
-      for (int b = 0; b < l.nblocks; ++b) {
-        double lo = 1.0, hi = 0.0;
-        bool solid = true;  // no fluid cell inside: a block behind a wall, whatever its halo holds
-        for (int c = 0; c < Shape::cells; ++c) {  // with the halo: the neighbours hold the same fluid
-          if (is_boundary(ids(c, b))) continue;
-          lo = std::min(lo, f[L][std::size_t(b) * Shape::cells + c]);
-          hi = std::max(hi, f[L][std::size_t(b) * Shape::cells + c]);
-          int x, y, z;
-          Shape::place(c, x, y, z);
-          solid = solid && (std::min(x, y) < 0 || std::max(x, y) >= B);
-        }
-        if (solid) lo = hi = 0.0;
-        host(b) = lo + hi > 1.0;
-        of[L].push_back(host(b));
-        if (L < M && std::max(hi - host(b), host(b) - lo) > kPhaseEdge) {
-          const double size = std::ldexp(double(B), -L);
-          throw std::invalid_argument(
-              "lattiflow::set_phase: the interface between the two fluids reaches the block of level " +
-              std::to_string(L) + " at (" + std::to_string(l.coords[b][0] * size) + ", " +
-              std::to_string(l.coords[b][1] * size) + ") (level-0 cells). It must lie inside the "
-              "finest level, level " + std::to_string(M) +
-              ", with some cells to spare: refine there, or give set_adaptive_refinement() this "
-              "max_level");
-        }
+  using T = RefinedKokkosSolver;
+  const ScalarFn zero = [](std::size_t n, const double*, const double*, const double*, double* v) {
+    std::fill(v, v + n, 0.0);
+  };
+  if (follow_.rule.every > 0) phase_blocks(phi ? phi : zero);
+  const auto f = eval_cells(phi ? phi : zero), p = eval_cells(pressure ? pressure : zero);
+  const int M = num_levels() - 1;
+  std::vector<BlockInts> fluid;  // of every block; nothing is changed yet if one holds both
+  std::vector<std::vector<int>> of(M + 1);
+  for (int L = 0; L <= M; ++L) {
+    const Level& l = levels_[L];
+    const auto ids = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags);
+    fluid.push_back(BlockInts("lattiflow::phase_fluid", l.nblocks));
+    const auto host = Kokkos::create_mirror_view(fluid[L]);
+    for (int b = 0; b < l.nblocks; ++b) {
+      double lo = 1.0, hi = 0.0;
+      bool solid = true;  // no fluid cell inside: a block behind a wall, whatever its halo holds
+      for (int c = 0; c < Shape::cells; ++c) {  // with the halo: the neighbours hold the same fluid
+        if (is_boundary(ids(c, b))) continue;
+        lo = std::min(lo, f[L][std::size_t(b) * Shape::cells + c]);
+        hi = std::max(hi, f[L][std::size_t(b) * Shape::cells + c]);
+        int x, y, z;
+        Shape::place(c, x, y, z);
+        solid = solid && (std::min({x, y, z}) < 0 || std::max({x, y, z}) >= B);
       }
-      Kokkos::deep_copy(fluid[L], host);
-    }
-    keep_phase_inputs();
-    for (int L = 0; L <= M; ++L) {
-      Level& l = levels_[L];
-      l.phase = {};
-      l.phase.fluid = fluid[L];
-      l.phase.of = of[L];
-      const CView v = to_cells(L, f[L], 1.0, "lattiflow::refined_phase");
-      if (L == M) {
-        const auto alloc = [&](const char* name) {
-          return FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(name)),
-                       Shape::cells, S::Q, l.nblocks);
-        };
-        l.phase.phi = v;
-        if (phase_volumes()) {  // at rest, and s is known after the first step
-          l.phase.h = FView("lattiflow::refined_phase_kept", Shape::cells, kPhaseKept, l.nblocks);
-          l.phase.phi_next = CView("lattiflow::refined_phase_next", Shape::cells, l.nblocks);
-        } else {
-          l.phase.h = alloc("lattiflow::refined_phase_h");
-          l.phase.h_old = alloc("lattiflow::refined_phase_h_old");
-        }
+      if (solid) lo = hi = 0.0;
+      host(b) = lo + hi > 1.0;
+      of[L].push_back(host(b));
+      if (L < M && std::max(hi - host(b), host(b) - lo) > kPhaseEdge) {
+        const double size = std::ldexp(double(B), -L);
+        throw std::invalid_argument(
+            "lattiflow::set_phase: the interface between the two fluids reaches the block of level " +
+            std::to_string(L) + " at (" + std::to_string(l.coords[b][0] * size) + ", " +
+            std::to_string(l.coords[b][1] * size) +
+            (D == 3 ? ", " + std::to_string(l.coords[b][2] * size) : "") + ") (level-0 cells). It must lie inside the "
+            "finest level, level " + std::to_string(M) +
+            ", with some cells to spare: refine there, or give set_adaptive_refinement() this "
+            "max_level");
       }
-      const PhaseStart<S, Real, B, T> start{
-          {l.cur, l.phase.h, l.flags, table_, l.nbr}, l.old, l.phase.h_old, v,
-          to_cells(L, p[L], 1.0, "lattiflow::refined_pressure"), fluid[L], phase_params(L, 0),
-          {phase_bulk(L, 0, 0), phase_bulk(L, 1, 0)}, L == M};
-      Kokkos::parallel_for("lattiflow::phase_start", Policy(0, Shape::interior * index_t(l.nblocks)), start);
-      Kokkos::parallel_for("lattiflow::phase_start_records", Policy(0, l.mom_cells.extent(0)),
-                           PhaseStartRecords<S, Real, B, T>{start, l.mom_cells, l.mom_new, l.mom_old});
     }
-    Kokkos::fence();
-    time_step_ = 0;
-    mark_state();
-    two_.fresh = true;
-    two_.coarse = 0.0;
-    for (int L = 0; L < M; ++L) two_.coarse += std::ldexp(phase_sums(levels_[L])[0], D * (M - L));
-    two_.light = phase_sums(levels_[M])[0] + two_.coarse;
+    Kokkos::deep_copy(fluid[L], host);
   }
+  keep_phase_inputs();
+  for (int L = 0; L <= M; ++L) {
+    Level& l = levels_[L];
+    l.phase = {};
+    l.phase.fluid = fluid[L];
+    l.phase.of = of[L];
+    const CView v = to_cells(L, f[L], 1.0, "lattiflow::refined_phase");
+    if (L == M) {
+      const auto alloc = [&](const char* name) {
+        return FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(name)),
+                     Shape::cells, S::Q, l.nblocks);
+      };
+      l.phase.phi = v;
+      if (phase_volumes()) {  // at rest, and s is known after the first step
+        l.phase.h = FView("lattiflow::refined_phase_kept", Shape::cells, kPhaseKept, l.nblocks);
+        l.phase.phi_next = CView("lattiflow::refined_phase_next", Shape::cells, l.nblocks);
+      } else {
+        l.phase.h = alloc("lattiflow::refined_phase_h");
+        l.phase.h_old = alloc("lattiflow::refined_phase_h_old");
+      }
+    }
+    const PhaseStart<S, Real, B, T> start{
+        {l.cur, l.phase.h, l.flags, table_, l.nbr}, l.old, l.phase.h_old, v,
+        to_cells(L, p[L], 1.0, "lattiflow::refined_pressure"), fluid[L], phase_params(L, 0),
+        {phase_bulk(L, 0, 0), phase_bulk(L, 1, 0)}, L == M};
+    Kokkos::parallel_for("lattiflow::phase_start", Policy(0, Shape::interior * index_t(l.nblocks)), start);
+    Kokkos::parallel_for("lattiflow::phase_start_records", Policy(0, l.mom_cells.extent(0)),
+                         PhaseStartRecords<S, Real, B, T>{start, l.mom_cells, l.mom_new, l.mom_old});
+  }
+  Kokkos::fence();
+  time_step_ = 0;
+  mark_state();
+  two_.fresh = true;
+  two_.coarse = 0.0;
+  for (int L = 0; L < M; ++L) two_.coarse += std::ldexp(phase_sums(levels_[L])[0], D * (M - L));
+  two_.light = phase_sums(levels_[M])[0] + two_.coarse;
 }
 
 // The light fluid of a level and the weight of the interface there, in cells of the level.
 template <class S, class Exec, class Real, int B>
 std::array<double, 2> RefinedKokkosSolver<S, Exec, Real, B>::phase_sums(const Level& l) const {
   double light = 0, interface = 0;
-  if constexpr (D == 2) {
-    Kokkos::parallel_reduce(
-        "lattiflow::phase_sums", Policy(0, Shape::interior * index_t(l.nblocks)),
-        PhaseSums<S, Real, B, RefinedKokkosSolver>{l.flags, l.phase.phi, l.phase.fluid}, light, interface);
-  }
+  Kokkos::parallel_reduce(
+      "lattiflow::phase_sums", Policy(0, Shape::interior * index_t(l.nblocks)),
+      PhaseSums<S, Real, B, RefinedKokkosSolver>{l.flags, l.phase.phi, l.phase.fluid}, light, interface);
   return {light, interface};
 }
 
@@ -804,28 +848,26 @@ std::array<double, 2> RefinedKokkosSolver<S, Exec, Real, B>::phase_sums(const Le
 // moves by the same tiny distance everywhere, and checks that it is away from the edge.
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::keep_light() {
-  if constexpr (D == 2) {
-    using T = RefinedKokkosSolver;
-    const Level& l = levels_.back();
-    if (l.halo.extent(0) == 0 && follow_.rule.every == 0) return;  // one level: nothing is lost
-    const auto [light, interface] = phase_sums(l);
-    const double more = light + two_.coarse - two_.light;
-    if (interface > 0.0) {
-      Kokkos::parallel_for("lattiflow::phase_shift", Policy(0, Shape::interior * index_t(l.nblocks)),
-                           PhaseShift<S, Real, B, T>{l.flags, phase_volumes() ? FView() : l.phase.h,
-                                                     l.phase.phi, more / interface});
-      follow_.report.light -= std::ldexp(more, -D * (num_levels() - 1));
-    }
-    if (time_step_ % (4 * kKeepLight) != 0) return;
-    double most = 0;
-    Kokkos::parallel_reduce("lattiflow::phase_edge", Policy(0, l.halo.extent(0)),
-                            PhaseEdge<B, T>{l.halo, l.flags, l.phase.phi}, Kokkos::Max<double>(most));
-    if (!(most <= kPhaseEdge))
-      throw std::runtime_error(
-          "lattiflow::run: the interface between the two fluids is at the edge of the finest level "
-          "(time step " + std::to_string(time_step_) + "): refine a larger region around it. If it is "
-          "far away or the blocks follow it, the flow is too fast there: take a smaller time step");
+  using T = RefinedKokkosSolver;
+  const Level& l = levels_.back();
+  if (l.halo.extent(0) == 0 && follow_.rule.every == 0) return;  // one level: nothing is lost
+  const auto [light, interface] = phase_sums(l);
+  const double more = light + two_.coarse - two_.light;
+  if (interface > 0.0) {
+    Kokkos::parallel_for("lattiflow::phase_shift", Policy(0, Shape::interior * index_t(l.nblocks)),
+                         PhaseShift<S, Real, B, T>{l.flags, phase_volumes() ? FView() : l.phase.h,
+                                                   l.phase.phi, more / interface});
+    follow_.report.light -= std::ldexp(more, -D * (num_levels() - 1));
   }
+  if (time_step_ % (4 * kKeepLight) != 0) return;
+  double most = 0;
+  Kokkos::parallel_reduce("lattiflow::phase_edge", Policy(0, l.halo.extent(0)),
+                          PhaseEdge<D, B, T>{l.halo, l.flags, l.phase.phi}, Kokkos::Max<double>(most));
+  if (!(most <= kPhaseEdge))
+    throw std::runtime_error(
+        "lattiflow::run: the interface between the two fluids is at the edge of the finest level "
+        "(time step " + std::to_string(time_step_) + "): refine a larger region around it. If it is "
+        "far away or the blocks follow it, the flow is too fast there: take a smaller time step");
 }
 
 // Volume of the light fluid in level-0 cells.
@@ -839,122 +881,118 @@ double RefinedKokkosSolver<S, Exec, Real, B>::light_fluid() const {
 // its number of steps: the force is that of the time. The records and the halo belong to the time t.
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::phase_step(int L, Real w, double t) {
-  if constexpr (D == 2) {
-    using T = RefinedKokkosSolver;
-    Level& l = levels_[L];
-    const bool finest = L + 1 == num_levels();
-    const double end = t + std::ldexp(1.0, -L);
-    if (l.halo.extent(0) > 0) {
-      PhaseHalo<S, Real, B, T> fill;
-      fill.entries = l.halo;
-      fill.g = l.cur;
-      fill.h = l.phase.h;
-      fill.phi = l.phase.phi;
-      fill.phi_next = l.phase.phi_next;
-      fill.own = l.mom_new;
-      fill.fluid = l.phase.fluid;
-      fill.w = w;
-      if (L > 0) {
-        const Level& c = levels_[L - 1];
-        fill.coarse_old = c.mom_old;
-        fill.coarse_new = c.mom_new;
-        fill.coarse_cells = c.mom_cells;
-        fill.stencil = c.stencil;
-        fill.coarse_fluid = c.phase.fluid;
-      }
-      if (!finest) fill.fine = levels_[L + 1].mom_new;
-      for (int f = 0; f < 2; ++f) {
-        fill.here[f] = phase_bulk(L, f, t);
-        // The coarser records are the mean in time of j = u - a / 2, but with a force that changes u
-        // goes with the square of the time: with a at w^2 instead of w this gives u at w.
-        if (L > 0) fill.coarser[f] = phase_bulk(L - 1, f, t - std::ldexp(double(w * (1 - w)), 1 - L));
-        if (!finest) fill.finer[f] = phase_bulk(L + 1, f, t);
-      }
-      Kokkos::parallel_for("lattiflow::phase_halo", Policy(0, l.halo.extent(0)), fill);
+  using T = RefinedKokkosSolver;
+  Level& l = levels_[L];
+  const bool finest = L + 1 == num_levels();
+  const double end = t + std::ldexp(1.0, -L);
+  if (l.halo.extent(0) > 0) {
+    PhaseHalo<S, Real, B, T> fill;
+    fill.entries = l.halo;
+    fill.g = l.cur;
+    fill.h = l.phase.h;
+    fill.phi = l.phase.phi;
+    fill.phi_next = l.phase.phi_next;
+    fill.own = l.mom_new;
+    fill.fluid = l.phase.fluid;
+    fill.w = w;
+    if (L > 0) {
+      const Level& c = levels_[L - 1];
+      fill.coarse_old = c.mom_old;
+      fill.coarse_new = c.mom_new;
+      fill.coarse_cells = c.mom_cells;
+      fill.stencil = c.stencil;
+      fill.coarse_fluid = c.phase.fluid;
     }
-    const PhaseCells<S, Real, B, T> in{l.cur, l.phase.h, l.flags, table_, l.nbr};
-    const Policy cells(0, Shape::interior * index_t(l.nblocks));
-    if (finest) {
-      if (phase_volumes()) {
-        Kokkos::parallel_for("lattiflow::phase_move_blocks_by_volumes", cells,
-                             PhaseMoveBlocks<S, Real, B, T>{in, l.phase.phi, l.phase.phi_next,
-                                                            Real(std::ldexp(two_.fluids.mobility, L))});
-        std::swap(l.phase.phi, l.phase.phi_next);
-      } else {
-        Kokkos::parallel_for("lattiflow::phase_sum_blocks", cells,
-                             PhaseSumBlocks<S, Real, B, T>{in, l.phase.phi});
-      }
-      CellValues<Real, DeviceT> walls;
-      if (has_boundaries_) {
-        wall_phase(L, phase_params(L, end), in);
-        walls = l.wall_phi;
-      }
-      const auto step = [&](auto volumes, const FView& h) {
-        Kokkos::parallel_for("lattiflow::phase_interface_step", cells,
-                             PhaseInterfaceStep<S, Real, B, T, decltype(volumes)::value>{
-                                 in, l.old, h, l.phase.phi, phase_params(L, end), {phase_model()}, walls});
-      };
-      if (phase_volumes()) {
-        step(std::true_type{}, l.phase.h);
-      } else {
-        step(std::false_type{}, l.phase.h_old);
-        std::swap(l.phase.h, l.phase.h_old);
-      }
+    if (!finest) fill.fine = levels_[L + 1].mom_new;
+    for (int f = 0; f < 2; ++f) {
+      fill.here[f] = phase_bulk(L, f, t);
+      // The coarser records are the mean in time of j = u - a / 2, but with a force that changes u
+      // goes with the square of the time: with a at w^2 instead of w this gives u at w.
+      if (L > 0) fill.coarser[f] = phase_bulk(L - 1, f, t - std::ldexp(double(w * (1 - w)), 1 - L));
+      if (!finest) fill.finer[f] = phase_bulk(L + 1, f, t);
+    }
+    Kokkos::parallel_for("lattiflow::phase_halo", Policy(0, l.halo.extent(0)), fill);
+  }
+  const PhaseCells<S, Real, B, T> in{l.cur, l.phase.h, l.flags, table_, l.nbr};
+  const Policy cells(0, Shape::interior * index_t(l.nblocks));
+  if (finest) {
+    if (phase_volumes()) {
+      Kokkos::parallel_for("lattiflow::phase_move_blocks_by_volumes", cells,
+                           PhaseMoveBlocks<S, Real, B, T>{in, l.phase.phi, l.phase.phi_next,
+                                                          Real(std::ldexp(two_.fluids.mobility, L))});
+      std::swap(l.phase.phi, l.phase.phi_next);
     } else {
-      Kokkos::parallel_for("lattiflow::phase_bulk_step", cells,
-                           PhaseBulkStep<S, Real, B, T>{in, l.old, l.phase.fluid,
-                                                        {phase_bulk(L, 0, end), phase_bulk(L, 1, end)}});
+      Kokkos::parallel_for("lattiflow::phase_sum_blocks", cells,
+                           PhaseSumBlocks<S, Real, B, T>{in, l.phase.phi});
     }
-    std::swap(l.cur, l.old);
-    std::swap(l.mom_old, l.mom_new);
-    Kokkos::parallel_for("lattiflow::phase_records", Policy(0, l.mom_cells.extent(0)),
-                         PhaseRecords<S, Real, B, T>{in, l.mom_cells, l.mom_new, l.phase.phi,
-                                                     phase_params(L, end), 0});
-    if (!finest) {
-      phase_step(L + 1, Real(0), t);
-      phase_step(L + 1, Real(0.5), t + std::ldexp(0.5, -L));
+    CellValues<Real, DeviceT> walls;
+    if (has_boundaries_) {
+      wall_phase(L, phase_params(L, end), in);
+      walls = l.wall_phi;
     }
+    const auto step = [&](auto volumes, const FView& h) {
+      Kokkos::parallel_for("lattiflow::phase_interface_step", cells,
+                           PhaseInterfaceStep<S, Real, B, T, decltype(volumes)::value>{
+                               in, l.old, h, l.phase.phi, phase_params(L, end), {phase_model()}, walls});
+    };
+    if (phase_volumes()) {
+      step(std::true_type{}, l.phase.h);
+    } else {
+      step(std::false_type{}, l.phase.h_old);
+      std::swap(l.phase.h, l.phase.h_old);
+    }
+  } else {
+    Kokkos::parallel_for("lattiflow::phase_bulk_step", cells,
+                         PhaseBulkStep<S, Real, B, T>{in, l.old, l.phase.fluid,
+                                                      {phase_bulk(L, 0, end), phase_bulk(L, 1, end)}});
+  }
+  std::swap(l.cur, l.old);
+  std::swap(l.mom_old, l.mom_new);
+  Kokkos::parallel_for("lattiflow::phase_records", Policy(0, l.mom_cells.extent(0)),
+                       PhaseRecords<S, Real, B, T>{in, l.mom_cells, l.mom_new, l.phase.phi,
+                                                   phase_params(L, end), 0});
+  if (!finest) {
+    phase_step(L + 1, Real(0), t);
+    phase_step(L + 1, Real(0.5), t + std::ldexp(0.5, -L));
   }
 }
 
 template <class S, class Exec, class Real, int B>
 template <class Cells>
 void RefinedKokkosSolver<S, Exec, Real, B>::wall_phase(int L, const PhaseParams<Real>& pp, const Cells& in) const {
-  if constexpr (D == 2) {
-    const Level& l = levels_[L];
-    if (!l.wall_phi_known) {  // the fluid cells beside a boundary cell
-      l.wall_phi = list_cell_values<S::Q, Exec, Real, DeviceT>(
-          Shape::interior * index_t(l.nblocks), KOKKOS_LAMBDA(const index_t idx) {
-            const int b = idx / Shape::interior;
-            int x, y, z;
-            Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
-            const int p = Shape::index(x, y, z);
-            if (is_boundary(in.flags(p, b))) return false;
-            for (int i = 1; i < S::Q; ++i)
-              if (is_boundary(in.up(p, b, i))) return true;
-            return false;
-          });
-      l.wall_phi_known = true;
-    }
-    const auto cells = l.wall_phi.cells;
-    const auto value = l.wall_phi.value;
-    const CView phi = l.phase.phi;
-    Kokkos::parallel_for(
-        "lattiflow::wall_phase", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
-          const int b = cells(k) / Shape::interior;
+  const Level& l = levels_[L];
+  if (!l.wall_phi_known) {  // the fluid cells beside a boundary cell
+    l.wall_phi = list_cell_values<S::Q, Exec, Real, DeviceT>(
+        Shape::interior * index_t(l.nblocks), KOKKOS_LAMBDA(const index_t idx) {
+          const int b = idx / Shape::interior;
           int x, y, z;
-          Shape::coords(cells(k) - index_t(b) * Shape::interior, x, y, z);
+          Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
           const int p = Shape::index(x, y, z);
-          for (int i = 1; i < S::Q; ++i) {
-            if (!is_boundary(in.up(p, b, S::opp(i)))) continue;
-            value(k, i) = in.in_wall(pp, p, b, i, phi(p, b), [&](int dx, int dy, int) {
-              int c = 0;
-              while (S::cx(c) != -dx || S::cy(c) != -dy) ++c;
-              return in.phi_up(phi, x, y, b, c);
-            });
-          }
+          if (is_boundary(in.flags(p, b))) return false;
+          for (int i = 1; i < S::Q; ++i)
+            if (is_boundary(in.up(p, b, i))) return true;
+          return false;
         });
+    l.wall_phi_known = true;
   }
+  const auto cells = l.wall_phi.cells;
+  const auto value = l.wall_phi.value;
+  const CView phi = l.phase.phi;
+  Kokkos::parallel_for(
+      "lattiflow::wall_phase", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
+        const int b = cells(k) / Shape::interior;
+        int x, y, z;
+        Shape::coords(cells(k) - index_t(b) * Shape::interior, x, y, z);
+        const int p = Shape::index(x, y, z);
+        for (int i = 1; i < S::Q; ++i) {
+          if (!is_boundary(in.up(p, b, S::opp(i)))) continue;
+          value(k, i) = in.in_wall(pp, p, b, i, phi(p, b), [&](int dx, int dy, int dz) {
+            int c = 0;
+            while (S::cx(c) != -dx || S::cy(c) != -dy || S::cz(c) != -dz) ++c;
+            return in.phi_up(phi, x, y, z, b, c);
+          });
+        }
+      });
 }
 
 template <class S, class Exec, class Real, int B>
@@ -973,20 +1011,18 @@ void RefinedKokkosSolver<S, Exec, Real, B>::advance_two_fluids(int steps) {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::phase_values(int L, int what, const ValuesView& d) const {
-  if constexpr (D == 2) {
-    const Level& l = levels_[L];
-    const bool fresh = two_.fresh;
-    const double t = what == 0 ? 1.0 : 0.0;  // the density is that of the fluids set now
-    const bool finest = L + 1 == num_levels();
-    const PhaseCells<S, Real, B, RefinedKokkosSolver> in{
-        fresh ? l.cur : l.old, fresh ? l.phase.h : l.phase.h_old, l.flags, two_.table, l.nbr};
-    if (finest && !fresh) wall_phase(L, phase_params(L, t), in);
-    Kokkos::parallel_for(
-        "lattiflow::phase_values", Policy(0, Shape::interior * index_t(l.nblocks)),
-        PhaseValues<S, Real, B, RefinedKokkosSolver>{
-            in, l.phase.phi, l.phase.fluid, phase_params(L, t), {phase_bulk(L, 0, t), phase_bulk(L, 1, t)},
-            {phase_model()}, table_, finest, fresh, !phase_volumes(), what, d, l.wall_phi});
-  }
+  const Level& l = levels_[L];
+  const bool fresh = two_.fresh;
+  const double t = what == 0 ? 1.0 : 0.0;  // the density is that of the fluids set now
+  const bool finest = L + 1 == num_levels();
+  const PhaseCells<S, Real, B, RefinedKokkosSolver> in{
+      fresh ? l.cur : l.old, fresh ? l.phase.h : l.phase.h_old, l.flags, two_.table, l.nbr};
+  if (finest && !fresh) wall_phase(L, phase_params(L, t), in);
+  Kokkos::parallel_for(
+      "lattiflow::phase_values", Policy(0, Shape::interior * index_t(l.nblocks)),
+      PhaseValues<S, Real, B, RefinedKokkosSolver>{
+          in, l.phase.phi, l.phase.fluid, phase_params(L, t), {phase_bulk(L, 0, t), phase_bulk(L, 1, t)},
+          {phase_model()}, table_, finest, fresh, !phase_volumes(), what, d, l.wall_phi});
 }
 
 template <class S, class Exec, class Real, int B>

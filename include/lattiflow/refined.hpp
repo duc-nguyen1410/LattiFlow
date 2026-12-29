@@ -337,7 +337,7 @@ class RefinedSolver {
   void set_brinkman(const std::vector<double>& alpha);
   virtual std::vector<double> brinkman(int level) const = 0;  // zeros if never set
 
-  // ---- two fluids (phase field, docs/algorithms/refined_phase.md), 2D ------
+  // ---- two fluids (phase field, docs/algorithms/refined_phase.md) ----------
   // Solver::add_phase_field() with the width W in cells of the finest level (3 to 5) and the other
   // parameters in level-0 lattice units. The interface must lie inside the finest level, some cells
   // away from its edge: every block of a coarser level holds one fluid, so phi is 0 or 1 there.

@@ -617,9 +617,6 @@ def test_simulation_names_what_does_not_work():
                                ((body, two), NotImplementedError, "bodies")):
         with pytest.raises(error, match=text):
             sim(*calls)
-    cube = {**BUBBLE, "size": (1.0, 1.0, 1.0), "periodic": (True, True, True)}
-    with pytest.raises(ValueError, match="not available in 3D"):
-        two(lf.Simulation(**cube, refine=[]))
     s = sim(two, lambda s: s.set_adaptive_refinement(max_level=2))
     with pytest.raises(ValueError, match="cells of the finest level"):
         s.set_phase(phi=np.zeros(s.shape))
@@ -707,8 +704,6 @@ def test_what_does_not_work_is_named():
         solver([], smagorinsky=0.1)
     with pytest.raises(ValueError, match="first-order force term.*use forcing=.guo"):
         solver([], forcing="first_order")
-    with pytest.raises(ValueError, match="3D"):
-        lf.Solver((16, 16, 16), refine=[], device="cpu").add_phase_field(1.0, 10.0, 0.02, 0.02, 1e-3)
 
 
 def test_an_interface_at_the_edge_of_the_finest_level_stops_the_run():

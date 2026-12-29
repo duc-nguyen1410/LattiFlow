@@ -76,8 +76,11 @@ using React = typename SolverT<Exec>::SrcReactT;
                                           const SolverT<Exec>::Weno::Source&, double,            \
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::finish(int, const SolverT<Exec>::TableView&);
-// two fluids: the collision model is chosen in the kernels
+// two fluids: the collision model is chosen in the kernels. set_phase() changes the blocks with the
+// function of the unit src/refined_instance.cpp.in: compiled here again, it takes 20 min in 3D.
 #define LF_TWO_FLUIDS(Exec)                                                          \
+  extern template RefinedSolver::RebuildReport SolverT<Exec>::change_blocks(         \
+      BlockTree<@LF_LATTICE@::dim>&, bool);                                          \
   template void SolverT<Exec>::add_phase_field(const PhaseField&);                   \
   template void SolverT<Exec>::set_phase(const ScalarFn&, const ScalarFn&);          \
   template std::vector<double> SolverT<Exec>::phase(int) const;                      \

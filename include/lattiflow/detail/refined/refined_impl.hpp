@@ -247,7 +247,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void save_blocks(CheckpointWriter& w) const;
   void load_blocks(CheckpointReader& r);
 
-  // Two fluids (phase field), 2D: refined_phase.hpp, compiled in units of their own.
+  // Two fluids (phase field): refined_phase.hpp, compiled in units of their own.
   struct Level;
   void add_phase_field(const PhaseField& p) override;
   bool has_phase_field() const override { return two_.on; }
