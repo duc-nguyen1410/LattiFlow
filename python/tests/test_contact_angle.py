@@ -18,12 +18,16 @@ def on_a_wall(shape, angles, ratio=1.0, scheme="lattice", **options):
     return s
 
 
-def drop(shape, angle, radius, steps, ratio=1.0, scheme="lattice"):
-    """A drop that starts as a half disc (3D: half a ball) on the lower wall."""
+def drop(shape, angle, radius, steps, ratio=1.0, scheme="lattice", first=90):
+    """A drop on the lower wall, as large as half a disc (3D: half a ball) of this radius. It starts as the part
+    of a circle (ball) with the angle ``first``."""
     s = on_a_wall(shape, (angle, 90), ratio, scheme)
-    x = np.indices(shape) + 0.5
-    r = np.sqrt(sum((x[a] - shape[a] / 2) ** 2 for a in range(len(shape) - 1)) + (x[-1] - 1) ** 2)
-    s.set_phase(0.5 + 0.5 * np.tanh(2 * (radius - r) / W))
+    x, t = np.indices(shape) + 0.5, np.radians(first)
+    c = np.cos(t)
+    R = radius * (np.sqrt(np.pi / 2 / (t - np.sin(t) * c)) if len(shape) == 2 else
+                  np.cbrt(2 / ((2 + c) * (1 - c) ** 2)))
+    r = np.sqrt(sum((x[a] - shape[a] / 2) ** 2 for a in range(len(shape) - 1)) + (x[-1] - 1 + R * c) ** 2)
+    s.set_phase(0.5 + 0.5 * np.tanh(2 * (R - r) / W))
     start = s.phase().sum()
     s.run(steps)
     assert s.phase().sum() == pytest.approx(start, rel=1e-11)
@@ -47,21 +51,22 @@ def measured_angle(phi):
 @pytest.mark.parametrize("scheme", ["lattice", "weno5"])
 @pytest.mark.parametrize("angle", [30, 60, 90, 120, 150])
 def test_a_drop_takes_the_angle(angle, scheme):
-    s = drop((128, 44), angle, 18, 16000, scheme=scheme)
-    print(scheme, angle, measured_angle(s.phase()))
-    assert measured_angle(s.phase()) == pytest.approx(angle, abs=3)
+    """From both sides, so that no drop passes that is still on its way."""
+    for first in (angle - 3, angle + 3):
+        s = drop((128, 44), angle, 18, 16000, scheme=scheme, first=first)
+        assert measured_angle(s.phase()) == pytest.approx(angle, abs=2)
 
 
 @pytest.mark.parametrize("scheme", ["lattice", "weno5"])
 def test_a_drop_takes_the_angle_in_3d(scheme):
     s = drop((64, 64, 26), 60, 14, 6000, scheme=scheme)
-    assert measured_angle((s.phase()[:, 31] + s.phase()[:, 32]) / 2) == pytest.approx(60, abs=3)
+    assert measured_angle((s.phase()[:, 31] + s.phase()[:, 32]) / 2) == pytest.approx(60, abs=2)
 
 
 @pytest.mark.parametrize("scheme", ["lattice", "weno5"])
 def test_a_drop_a_thousand_times_heavier(scheme):
     s = drop((128, 44), 60, 18, 40000, ratio=1000.0, scheme=scheme)
-    assert measured_angle(s.phase()) == pytest.approx(60, abs=3)
+    assert measured_angle(s.phase()) == pytest.approx(60, abs=2)
 
 
 def test_90_degrees_is_the_wall_without_an_angle():
@@ -129,7 +134,7 @@ def test_a_refined_grid(angle):
         s.set_phase(start)
         s.run(8000)
         phases.append(s.phase())
-        assert measured_angle(phases[-1][:, 1:-1]) == pytest.approx(angle, abs=3)
+        assert measured_angle(phases[-1][:, 1:-1]) == pytest.approx(angle, abs=2)
     np.testing.assert_allclose(phases[1], phases[0], atol=0.01)
     np.testing.assert_allclose(phases[2], phases[0], atol=0.01)
 

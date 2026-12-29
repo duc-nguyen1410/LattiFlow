@@ -72,18 +72,16 @@ KOKKOS_FORCEINLINE_FUNCTION void phase_properties(const PhaseParams<Real>& pp, R
 }
 
 // The phase behind a wall whose contact angle has the cosine wet, for a fluid cell with the
-// phase phi beside it. Half way between them, at the wall, the profile of the interface tilted
-// by that angle has the slope d phi/dn = -4 / W wet phi_w (1 - phi_w), n into the fluid
-// (Fakhari & Bolster 2017; Liang et al. 2019, eq. 39). With phi - phi_w = 1/2 d phi/dn this is a
-// quadratic equation for phi_w; its root in [0, 1] is taken. wet = 0 (90 degrees) gives phi
-// itself, a zero normal gradient. Needs W > 2 |wet|.
+// phase phi beside it. The profile of an interface tilted by that angle has the slope
+// d phi/dn = -4 / W wet phi (1 - phi), n into the fluid (Fakhari & Bolster 2017; Liang et al.
+// 2019, eq. 39), so ln(phi / (1 - phi)) rises by 4 / W wet from the cell to the one behind the
+// wall. (The slope half way between them in place of this gives 26 degrees for 30 with W = 4.)
+// wet = 0 (90 degrees) gives phi itself, a zero normal gradient.
 template <class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real phase_behind_wall(const PhaseParams<Real>& pp, Real phi, Real wet) {
   if (wet == Real(0)) return phi;
   const Real c = phi < Real(0) ? Real(0) : (phi > Real(1) ? Real(1) : phi);
-  const Real k = pp.four_over_w * wet, q = Real(2) - k;
-  const Real wall = Real(4) * c / (q + Kokkos::sqrt(q * q + Real(8) * k * c));
-  return phi + Real(2) * (wall - c);
+  return phi + (c / (c + (Real(1) - c) * Kokkos::exp(-pp.four_over_w * wet)) - c);
 }
 
 // phi at x + c_i where that cell is a wall, for a cell with the phase phi. A diagonal link along a
