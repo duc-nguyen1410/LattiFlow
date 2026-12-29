@@ -6,7 +6,8 @@
 //  3. Poiseuille flow with level edges across and along the channel: second order.
 //  4. Double shear layer at low viscosity through level edges: BGK ends in NaN,
 //     HRR stays bounded and loses energy at every reading.
-//  5. A buoyant scalar on two levels: a run repeated gives the same numbers.
+//  5. A buoyant scalar on two levels: a run repeated gives the same numbers, and C + 1 with
+//     the reference 1 the same flow to round-off.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -249,9 +250,9 @@ void double_shear(Lattice l, Device d) {
         "HRR: energy decays (E / E0 = %.3f at the end)", h[3]);
 }
 
-// ---- 5. buoyant scalar: repeatable ---------------------------------------------------------
+// ---- 5. buoyant scalar: repeatable, reference value ----------------------------------------
 void buoyant_repeat(Device d) {
-  const auto run = [=] {
+  const auto run = [=](double shift) {
     auto s = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, 64, 64, 1, 0.51,
                                                    Collision::HRR));
     s->add_scalar(0.005);
@@ -259,22 +260,24 @@ void buoyant_repeat(Device d) {
     r.boxes = {{{16, 16, 0}, {48, 48, 0}, 1}};
     s->build({}, r);
     s->set_uniform(1.0, 0, 0, 0);
-    s->set_scalar([](std::size_t n, const double* x, const double* y, const double*, double* v) {
+    s->set_scalar([=](std::size_t n, const double* x, const double* y, const double*, double* v) {
       for (std::size_t i = 0; i < n; ++i)
-        v[i] = std::exp(-(std::pow(x[i] - 30, 2) + std::pow(y[i] - 18, 2)) / 30);
+        v[i] = shift + std::exp(-(std::pow(x[i] - 30, 2) + std::pow(y[i] - 18, 2)) / 30);
     });
     s->set_gravity(0, -1e-3, 0);
-    s->set_buoyancy(0, 1.0);
+    s->set_buoyancy(0, 1.0, shift);
     s->run(400);
     return s->velocity(1);
   };
-  const auto a = run();
+  const auto a = run(0);
   double umax = 0;
   for (double v : a) umax = worst(umax, std::abs(v));
   std::printf("HRR with a buoyant scalar on two levels (%s), u_max = %.3f\n", to_string(d).c_str(),
               umax);
-  check(std::isfinite(umax) && umax > 1e-3 && max_diff(a, run()) == 0.0,
-        "a repeated run differs by %g", max_diff(a, run()));
+  check(std::isfinite(umax) && umax > 1e-3 && max_diff(a, run(0)) == 0.0,
+        "a repeated run differs by %g", max_diff(a, run(0)));
+  const double shifted = max_diff(a, run(1));
+  check(shifted < 1e-10, "C + 1 with the reference 1: the velocity differs by %.1e", shifted);
 }
 
 }  // namespace

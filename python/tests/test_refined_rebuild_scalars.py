@@ -105,7 +105,7 @@ def largest_changes(s, levels, rebuilds):
     flow, shown, total = worst[:1 + s.dim], worst[1 + s.dim::2], worst[2 + s.dim::2]
     print(f"largest change in one rebuild: mass and momentum over the mass {flow}, sum of scalar() over itself "
           f"{shown}, total_scalar() {total} (it is {apart:.1e} from the sum of scalar() in one state)")
-    return max(flow.max(), shown.max()), total.max()
+    return np.maximum(flow.max(), shown.max()), total.max()
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
@@ -161,14 +161,14 @@ def test_values_of_new_blocks(device, jump, source):
     for a, b in zip(before, fields()):
         for _ in range(jump):
             a = finer(a)
-        worst[0] = max(worst[0], np.abs(a - b)[inside].max())
+        worst[0] = np.maximum(worst[0], np.abs(a - b)[inside].max())
     s.run(1)
     before = fields()
     rebuild(s, [])
     for a, b in zip(before, fields()):
-        worst[1] = max(worst[1], np.abs(a.reshape(N[2], n, N[2], n).mean(axis=(1, 3)) - b).max())
+        worst[1] = np.maximum(worst[1], np.abs(a.reshape(N[2], n, N[2], n).mean(axis=(1, 3)) - b).max())
     print(f"largest difference: finer blocks {worst[0]:.1e}, coarser blocks {worst[1]:.1e}")
-    assert max(worst) < 2e-15  # measured on a CPU: 1.1e-15 and 6.7e-16
+    assert np.max(worst) < 2e-15  # measured on a CPU: 1.1e-15 and 6.7e-16
 
 
 def layers(dim, boxes, device, gradient, expansion=0.5, reference=0.0, scheme="lattice", **kw):
@@ -240,7 +240,7 @@ def test_layers_at_rest_stay_at_rest(device, lattice, dim, options, gradient):
         speed.append(np.abs(s.velocity()).max())
     print(f"largest velocity, blocks that stay {speed[0]:.1e}, blocks that change {speed[1]:.1e}")
     if gradient == 0.0:
-        assert max(speed) < 1e-14  # measured on a CPU: 1.9e-15 at most
+        assert np.max(speed) < 1e-14  # measured on a CPU: 1.9e-15 at most
     else:  # measured on a CPU: 3.9e-8 and 6.4e-8 to 7.0e-8 in 2D, 3.2e-9 and 8.7e-9 in 3D
         assert speed[1] < 3 * speed[0]
 
@@ -393,7 +393,7 @@ def test_simulation(device, units):
           f"{difference[1]:.2e} of the largest")
     assert report["changes"] > 0 and sim.solver.level_map().max() == 1
     # measured on a CPU: Nusselt numbers 2.20742 and 2.20741 (SI), 1.23849 and 1.23834; T 3.6e-5, velocity 8.0e-5
-    assert abs(numbers[0] - numbers[1]) < 1e-3 * numbers[1] and max(difference) < 5e-4
+    assert abs(numbers[0] - numbers[1]) < 1e-3 * numbers[1] and np.max(difference) < 5e-4
 
 
 @pytest.mark.parametrize("device", DEVICES)

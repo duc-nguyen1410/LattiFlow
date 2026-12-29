@@ -134,7 +134,7 @@ def test_every_direction_is_treated_alike():
         fields.append(s.velocity()[order].transpose(0, *(1 + k for k in order)))
         levels.append(s.level_map().transpose(order))
     assert np.array_equal(levels[0], levels[1]) and np.array_equal(levels[0], levels[2])
-    assert max(np.abs(fields[0] - f).max() for f in fields[1:]) < 1e-14
+    assert np.max([np.abs(fields[0] - f).max() for f in fields[1:]]) < 1e-14
 
 
 @pytest.mark.parametrize("device", DEVICES)

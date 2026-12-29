@@ -174,6 +174,34 @@ def test_forced_3d():
     run_case("forced", (12, 8, 6), "trt", ["nusselt", "mean_T"])
 
 
+@pytest.mark.parametrize("what", ["diffusivity", "wall value"])
+def test_tangent_step_by_the_diffusivity_and_the_wall_value(what):
+    """The change of one step, against central differences of the step."""
+    case = Case("forced", (16, 10))
+    s = case.solve()
+    flow, scalar = s.populations(), s.populations(0)
+    if what == "diffusivity":
+        d = np.random.default_rng(2).random(case.shape)
+        given, changed = {"ddiffusivity": d[None]}, lambda h: {"diff": case.diff + h * d}
+    else:
+        d = np.zeros((256, 4))
+        d[case.heater, 0] = 1.0
+        given, changed = {"dscalar_boundary": d}, lambda h: {"t_hot": case.t_hot + h}
+
+    def step(h):
+        t = case.solve(**changed(h))
+        t.set_populations(flow)
+        t.set_populations(scalar, 0)
+        t.run(1)
+        return t.populations(), t.populations(0)
+
+    (a, sa), (b, sb) = step(1e-4), step(-1e-4)
+    dflow, dscalar = s.tangent_step(np.zeros(flow.shape), **given)
+    assert abs(dscalar).max() > 1e-4
+    np.testing.assert_allclose(dscalar[0], (sa - sb) / 2e-4, rtol=0, atol=1e-6 * abs(dscalar).max())
+    np.testing.assert_allclose(dflow, (a - b) / 2e-4, rtol=0, atol=1e-10)     # no buoyancy: the flow does not feel it
+
+
 def test_api_shapes():
     case = Case("forced", (16, 10))
     s = case.solve()

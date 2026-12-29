@@ -143,7 +143,7 @@ def test_finite_volume_scalar_drives_the_flow(device, force, refined):
         s.set_uniform(1.0, (0.0, 0.01))
         s.set_scalar(0.0)
         s.run(5 * steps // 4)
-        errors.append(max(np.abs(s.velocity()).max(), np.abs(s.scalar() + 0.01).max()) / 0.01)
+        errors.append(np.maximum(np.abs(s.velocity()).max(), np.abs(s.scalar() + 0.01).max()) / 0.01)
     assert errors[2] < (4e-3 if refined else 0.04)  # 0.0027 and 0.034; the windows of a refined grid are shorter
     assert math.log2(errors[0] / errors[1]) > 1.9 and math.log2(errors[1] / errors[2]) > 1.9
 

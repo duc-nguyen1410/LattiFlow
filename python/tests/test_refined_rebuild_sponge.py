@@ -183,7 +183,7 @@ def test_a_uniform_flow_in_a_sponge_layer_stays(device, dim):
           f"{off[0]}, blocks that change {off[1]}")
     # measured on a CPU, 2D: blocks that stay 1.8e-15, 9.3e-15 and 1.6e-14, blocks that change 1.3e-15,
     # 8.3e-15 and 1.1e-14
-    assert max(off[0]) < 1e-13 and max(off[1]) < 1e-13
+    assert np.max(off) < 1e-13
 
 
 def test_what_was_set_after_the_last_step():
@@ -274,7 +274,7 @@ def test_a_force_per_cell_with_a_moving_body(device, scalar):
     assert out[1][2] > 0
     # measured on a CPU: velocity 1.0e-2 (box) and 1.9e-2 (adaptive) of the speed of the body, force on the body
     # 1.9e-2 and 2.3e-2 of its largest value; the regular grid 0.23 and 2.6
-    assert max(out[0][0], out[1][0]) < 0.2 * coarse[0] and max(out[0][1], out[1][1]) < 0.1
+    assert np.maximum(out[0][0], out[1][0]) < 0.2 * coarse[0] and np.maximum(out[0][1], out[1][1]) < 0.1
 
 
 @pytest.mark.parametrize("scalar", [None, "lattice"])

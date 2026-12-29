@@ -61,10 +61,11 @@ def test_a_uniform_pressure_is_the_same_in_both_fluids(ratio, scheme):
 
 
 @both_schemes
-def test_layered_poiseuille(scheme):
+@pytest.mark.parametrize("device", ["cpu"] + (["gpu"] if lattiflow.gpu_available() else []))
+def test_layered_poiseuille(scheme, device):
     # two layers between walls, viscosity ratio 4: analytic two-fluid profile
     h, nuA, nuB = 16, 0.4, 0.1
-    s = lattiflow.Solver((4, 2 * h + 2), device="cpu", precision="double")
+    s = lattiflow.Solver((4, 2 * h + 2), device=device, precision="double")
     wall = s.add_boundary("wall")
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0] = ids[:, -1] = wall

@@ -103,7 +103,7 @@ def decay(cells, levels=None, method="auto", steps_per=0.05):
                 own |= (x > lo[0]) & (x < lo[0] + size) & (y > lo[1]) & (y < lo[1] + size)
         u = s.velocity() if levels is None else s.velocity(level=level)
         e = np.hypot(*(u - decayed * flow(x, y)))
-        worst = max(worst, e[own & (np.hypot(x - n / 2 - 0.3, y - n / 2 + 0.2) < R)].max())
+        worst = np.maximum(worst, e[own & (np.hypot(x - n / 2 - 0.3, y - n / 2 + 0.2) < R)].max())
     return worst / (peak * decayed), s, id
 
 

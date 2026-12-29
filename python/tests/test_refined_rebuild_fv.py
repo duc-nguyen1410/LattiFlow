@@ -71,13 +71,13 @@ def largest_changes(s, levels, rebuilds, steps=4):
         scale = np.concatenate([np.full(1 + s.dim, before[0]), np.abs(before[1 + s.dim:])])
         worst = np.maximum(worst, np.abs(sums(s) - before) / scale)
         for i, (lo, hi) in enumerate(ends):
-            beyond = max(beyond, lo - s.scalar(i).min(), s.scalar(i).max() - hi)
+            beyond = np.max([beyond, lo - s.scalar(i).min(), s.scalar(i).max() - hi])
             low, high = min(low, lo), max(high, hi)
     flow, shown_, total = worst[:1 + s.dim], worst[1 + s.dim::2], worst[2 + s.dim::2]
     print(f"largest change in one rebuild: mass and momentum over the mass {flow}, sum of density() * scalar() "
           f"over itself {shown_}, total_scalar() {total}; a rebuild takes a scalar {beyond:.1e} beyond its values "
           f"before; they stay in [1 {low - 1:+.2e}, 2 {high - 2:+.2e}]")
-    return max(flow.max(), shown_.max()), total.max(), beyond
+    return np.maximum(flow.max(), shown_.max()), total.max(), beyond
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
@@ -153,17 +153,17 @@ def test_values_of_new_blocks(device, jump):
     for a, b in zip(before, fields()):
         for _ in range(jump):
             a = finer(a)
-        worst[0] = max(worst[0], np.abs(a - b)[inside].max())
+        worst[0] = np.maximum(worst[0], np.abs(a - b)[inside].max())
     worst[2] = np.abs(s.scalar(1) - 1.25).max()
     s.run(1)
     before = fields()
     rebuild(s, [])
     for a, b in zip(before, fields()):
-        worst[1] = max(worst[1], np.abs(a.reshape(N[2], n, N[2], n).mean(axis=(1, 3)) - b).max())
-    worst[2] = max(worst[2], np.abs(s.scalar(1) - 1.25).max())
+        worst[1] = np.maximum(worst[1], np.abs(a.reshape(N[2], n, N[2], n).mean(axis=(1, 3)) - b).max())
+    worst[2] = np.maximum(worst[2], np.abs(s.scalar(1) - 1.25).max())
     print(f"largest difference: finer blocks {worst[0]:.1e}, coarser blocks {worst[1]:.1e}; "
           f"a uniform scalar changes by {worst[2]:.1e}")
-    assert max(worst) < 5e-15
+    assert np.max(worst) < 5e-15
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
@@ -289,4 +289,4 @@ def test_simulation(device, units):
           f"S in [{salt.min():.3e}, 1 {salt.max() - 1:+.1e}]")
     assert report["changes"] > 0 and sim.solver.level_map().max() == 1
     assert salt.min() >= 0.0 and salt.max() <= 1.0
-    assert max(difference) < 0.05
+    assert np.max(difference) < 0.05

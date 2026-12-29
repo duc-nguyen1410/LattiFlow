@@ -39,8 +39,8 @@ def convection(device, shift, refine=None, dim=2, rebuild=False, source=False, r
 
 
 def same(a, b, tol=2e-10):  # the round-off of 300 in 300 steps
-    fluid = np.isfinite(a[0]) & (np.abs(a[0]) < 2) & (np.abs(b[0]) < 2)
-    assert fluid.mean() > 0.8
+    wall = a[0].shape[1] // 16  # rows of cells of the finest level in each of the two walls
+    fluid = np.s_[:, wall:-wall]
     assert np.abs(a[0] - b[0])[fluid].max() < tol
     assert np.abs(a[1] - b[1])[fluid].max() < tol
     assert np.abs(a[2] - b[2]).max() < tol

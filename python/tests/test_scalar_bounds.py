@@ -40,7 +40,7 @@ def test_square_wave(grid, dim, diffusivity, scheme, device, precision):
     worst = without = 0.0
     for _ in range({2: 25, 3: 2}[dim]):
         s.run(20)
-        worst, without = max(worst, _outside(s, i)), max(without, _outside(s, free))
+        worst, without = np.maximum(worst, _outside(s, i)), np.maximum(without, _outside(s, free))
     drift = np.abs(_values(s, one) - 1).max() if precision == "single" else 0.0
     print(f"largest excursion {worst / EPS[precision]:.1f} eps, without bounds {without:.1e}, "
           f"a constant drifts by {drift / EPS[precision]:.1f} eps")
@@ -69,7 +69,7 @@ def test_random_squares_across_levels(dim, diffusivity, scheme, device):
             s.set_scalar(lambda *x, t=table, m=size: t[tuple(np.floor(c * fine / m).astype(int) for c in x)], i)
             for _ in range({2: 8, 3: 3}[dim]):
                 s.run(int(rng.integers(1, 6)))
-                worst = max(worst, _outside(s, i))
+                worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
     assert worst < 20 * EPS["double"]
 
@@ -99,7 +99,7 @@ def test_walls_and_a_sponge(grid, dim, diffusivity, scheme, device, precision):
     worst = without = 0.0
     for _ in range({2: 50, 3: 6}[dim]):
         s.run(10)
-        worst, without = max(worst, _outside(s, i)), max(without, _outside(s, free))
+        worst, without = np.maximum(worst, _outside(s, i)), np.maximum(without, _outside(s, free))
     print(f"largest excursion {worst / EPS[precision]:.1f} eps, without bounds {without:.1e}")
     assert worst < 20 * EPS[precision]
     assert without > 1e-4 or diffusivity > 0.01
@@ -134,10 +134,10 @@ def test_walls_with_exchange_or_a_given_flux(grid, dim, diffusivity, scheme, dev
         s.run(10)
         for i in range(4):
             c = _values(s, i)
-            low[i], high[i] = min(low[i], c.min()), max(high[i], c.max())
+            low[i], high[i] = np.minimum(low[i], c.min()), np.maximum(high[i], c.max())
     print(f"robin {low[0]:.1e} and 1 + {high[0] - 1:.1e} (without bounds {low[3]:.1e} and 1 + {high[3] - 1:.1e}), "
           f"flux in {low[1]:.1e} to {high[1]:.2f}, flux out {low[2]:.2f} to 1 + {high[2] - 1:.1e}")
-    assert max(-low[0], -low[1], high[0] - 1, high[2] - 1) < 20 * EPS[precision]
+    assert np.max([-low[0], -low[1], high[0] - 1, high[2] - 1]) < 20 * EPS[precision]
     assert high[1] > 1.01 and low[2] < -0.01            # the fluxes have acted
     assert max(-low[3], high[3] - 1) > 1e-4 or diffusivity > 0.01
 
@@ -163,7 +163,7 @@ def test_a_stream_that_hits_a_wall(grid, dim, scheme, device):
         s.set_scalar(_on(s, lambda *x, t=table: t[tuple(np.floor(c * fine).astype(int) for c in x)]), i)
         for _ in range(3):
             s.run(4 // fine)
-            worst = max(worst, _outside(s, i))
+            worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
     assert worst < 20 * EPS["double"]
 
@@ -194,7 +194,7 @@ def test_a_flow_that_speeds_up(grid, dim, what, scheme, device):
     worst, windows = 0.0, {2: 100, 3: 40}[dim]
     for _ in range(windows):
         s.run(4)
-        worst = max(worst, _outside(s, i))
+        worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps, mean {_values(s, i).mean():.2f}")
     assert worst < 100 * EPS["double"]
     assert _values(s, i).mean() > 0.2

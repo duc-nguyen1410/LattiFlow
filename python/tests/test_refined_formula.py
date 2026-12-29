@@ -229,7 +229,7 @@ def test_finite_volume_scalar_goes_on_through_new_blocks(device):
         r.run(steps // 2)
         assert rebuild(r, [((0, 0), (32, 32), 1)])["changed"]
         r.run(3 * steps // 4)
-        errors.append(max(np.abs(r.velocity()).max(), np.abs(r.scalar() + 0.01).max()) / 0.01)
+        errors.append(np.maximum(np.abs(r.velocity()).max(), np.abs(r.scalar() + 0.01).max()) / 0.01)
     assert errors[1] < 0.015 and math.log2(errors[0] / errors[1]) > 1.9  # 0.012; 0.011 on a grid that stays
 
 

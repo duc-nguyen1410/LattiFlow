@@ -13,6 +13,8 @@
 
 #include "lattiflow/detail/cell/collision.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using namespace lattiflow::detail;
@@ -67,11 +69,11 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
   for (int n = 0; n < cells; ++n) {
     double m[2] = {0, 0};
     for (int i = 0; i < S::Q; ++i) {
-      most = std::fmax(most, std::fabs(double(a(n, i)) - double(b(n, i))));
+      most = worst(most, std::fabs(double(a(n, i)) - double(b(n, i))));
       m[0] += double(a(n, i)), m[1] += double(b(n, i));
     }
-    mass = std::fmax(mass, std::fabs(m[0] - m[1]));
-    most = std::fmax(most, std::fabs(double(nu(n, 0)) - double(nu(n, 1))));
+    mass = worst(mass, std::fabs(m[0] - m[1]));
+    most = worst(most, std::fabs(double(nu(n, 0)) - double(nu(n, 1))));
     seen = std::fmax(seen, double(nu(n, 1)));
   }
   const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7;

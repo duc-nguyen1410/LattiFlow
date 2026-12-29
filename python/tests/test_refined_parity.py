@@ -140,7 +140,7 @@ def test_salt_fingers(device):
     for ra, le, steps in ((4600, 4.0, 12000), (2700, 4.0, 12000), (4600, 1.0, 3000)):
         a, b = (_finger_rate(r, device, ra, le, steps) for r in (None, box))
         assert (b > 0) == (ra > 3415.5 and le > 1)
-        assert abs(b / a - 1) < 0.07, (ra, le, a, b)
+        assert abs(b / a - 1) < 0.06, (ra, le, a, b)    # measured +4.9 %, -4.1 % and +0.4 %
 
 
 # ---- finite-volume scalars ------------------------------------------------------------------------

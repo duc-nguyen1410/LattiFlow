@@ -26,6 +26,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Collision, lattiflow::Device, lattiflow::ForceTerm, lattiflow::Lattice;
@@ -143,8 +145,8 @@ void steady_flow(Lattice l, Device d) {
     const auto big = steady(l, d, 0.5, force), small = steady(l, d, 1.0 / 6, force);
     double e = 0, s = 0;
     for (std::size_t m = 0; m < big.size(); ++m) {
-      e = std::max(e, std::abs(big[m] - small[m]));
-      s = std::max(s, std::abs(small[m]));
+      e = worst(e, std::abs(big[m] - small[m]));
+      s = worst(s, std::abs(small[m]));
     }
     change[k] = 100 * e / s;
   }
@@ -169,7 +171,7 @@ void channel(Device d, ForceTerm force) {
   double e = 0;
   for (int y = 1; y < ny - 1; ++y) {
     const double s = (y - 0.5) / (ny - 2.0);
-    e = std::max(e, std::abs(u[y] - 4 * u_max * s * (1 - s)));
+    e = worst(e, std::abs(u[y] - 4 * u_max * s * (1 - s)));
   }
   std::printf("Poiseuille flow, TRT, tau = 2, %s on %s\n", lattiflow::to_string(force).c_str(),
               lattiflow::to_string(d).c_str());

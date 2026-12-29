@@ -61,13 +61,18 @@ def test_3d_body_from_file(tmp_path):
 
 
 def test_interpolated_differs_from_staircase():
-    forces = {}
+    """With the interpolated wall the force depends less on where the circle lies between the cells."""
+    change = {}
     for method in ("interpolated", "staircase"):
-        s = lattiflow.Solver((64, 32), device="cpu")
-        body = s.add_geometry(lattiflow.circle((32.3, 16.2), 5.3), method=method)
-        s.body_force = (1e-6, 0)
-        s.run(300)
-        forces[method] = s.boundary_force(body)[0][0]
-    assert forces["interpolated"] != forces["staircase"]
+        forces = []
+        for centre in ((32.0, 16.0), (32.5, 16.5)):
+            s = lattiflow.Solver((64, 32), device="cpu")
+            body = s.add_geometry(lattiflow.circle(centre, 5.3), method=method)
+            s.body_force = (1e-6, 0)
+            s.run(300)
+            forces.append(s.boundary_force(body)[0][0])
+        assert min(forces) > 0
+        change[method] = abs(forces[1] / forces[0] - 1)
+    assert change["interpolated"] < 0.5 * change["staircase"]  # measured 0.6 % and 2.2 %
     with pytest.raises(ValueError):
         lattiflow.Solver((16, 16), device="cpu").add_geometry(lattiflow.circle((8, 8), 3), method="x")

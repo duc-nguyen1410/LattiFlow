@@ -17,6 +17,8 @@
 
 #include "lattiflow/detail/uniform/weno_inner.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using namespace lattiflow::detail;
@@ -132,7 +134,7 @@ void same_values(const Faces& faces, const char* name, bool boundaries, int boun
     const auto a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, u);
     const auto b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, v);
     for (std::size_t i = 0; i < a.span(); ++i) {
-      most = std::fmax(most, std::fabs(double(a.data()[i]) - double(b.data()[i])));
+      most = worst(most, std::fabs(double(a.data()[i]) - double(b.data()[i])));
       differ += a.data()[i] != b.data()[i];
     }
   };

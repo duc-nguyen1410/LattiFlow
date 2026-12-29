@@ -158,11 +158,13 @@ def test_heat(grid):
     sim.set_velocity(lambda x, y: (0 * x, 0.1 * np.sin(np.pi * x)))
     np.testing.assert_allclose(sim.thermal_dissipation("T")[2:-2, 4:-4], k * 0.25, rtol=1e-6)
     np.testing.assert_allclose(sim.thermal_dissipation(T), sim.thermal_dissipation("T"))
-    work = (g * sim.velocity()[1] * sim.scalar("T")).mean()
+    assert abs(sim.buoyancy_flux()) < 1e-12      # as much warm fluid goes down as up
+    sim.set_scalar(lambda x, y: (1 - y) / 2 + 0.1 * np.sin(np.pi * x), "T")
+    assert sim.buoyancy_flux() == pytest.approx(g * 0.1 * 0.1 / 2, rel=5e-3)     # measured 0.997, 0.9996 refined
     sim.set_velocity(lambda x, y: (0 * x, 0.1 + 0 * x))
     assert sim.buoyancy_flux() == pytest.approx(g * 0.1 * 0.5, rel=1e-6)
-    assert abs(work) < 1e-6
     assert sim.sherwood("T") == sim.nusselt("T")
+    assert sim.sherwood("T", delta=2.0, height=1.0)["wall"] == pytest.approx(0.25, rel=1e-9)   # a slope of 1/2 per m
 
 
 # ---- statistics ----------------------------------------------------------------------

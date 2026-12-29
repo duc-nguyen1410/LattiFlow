@@ -5,6 +5,7 @@ import pytest
 
 import lattiflow
 
+DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
 DISC = lattiflow.circle((0.0, 0.0), 6.0)
 BOX = [((16, 8), (80, 56), 1)]
 
@@ -53,13 +54,14 @@ def test_a_force_per_cell_acts_in_the_pores_as_on_the_regular_grid():
     np.testing.assert_allclose(u1, u0, rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("eps", [1.0, 0.4])
-def test_on_level_one_the_two_frames_and_the_zone_at_rest(eps):
+def test_on_level_one_the_two_frames_and_the_zone_at_rest(eps, device):
     # level 1 around the shape: marked cells (at rest), velocity 0 in a stream, moving in fluid at rest
     U, out = 0.04, []
     for motion in ({}, {"velocity": (0.0, 0.0)}, {"velocity": (-U, 0.0)}):
         moving = "velocity" in motion and motion["velocity"][0] != 0
-        s = lattiflow.RefinedSolver((96, 64), tau=0.8, device="cpu")
+        s = lattiflow.RefinedSolver((96, 64), tau=0.8, device=device)
         z = s.add_geometry(DISC, offset=(56.3, 32.4), porosity=eps, permeability=5.0, forchheimer=0,
                            **motion)
         s.build(refine=BOX)

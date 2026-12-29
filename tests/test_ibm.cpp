@@ -293,8 +293,8 @@ void spring_in_fluid(Device d) {
   check(h.size() == steps, "one history record per step (%g)", double(h.size()));
   check(std::abs(sim->body_displacement(cyl)[0]) < 1e-12, "x is not free: |x| = %.2e",
         std::abs(sim->body_displacement(cyl)[0]));
-  // Without the inertia of the enclosed fluid C_A would be about 1 larger.
-  check(std::abs(CA - CA_ref) < 0.25, "|C_A - C_A,ref| = %.3f (C_A,ref: potential flow plus "
+  // Without the inertia of the enclosed fluid C_A would be about 1 larger. Measured 0.132.
+  check(std::abs(CA - CA_ref) < 0.16, "|C_A - C_A,ref| = %.3f (C_A,ref: potential flow plus "
         "4 / sqrt(pi beta))", std::abs(CA - CA_ref));
 }
 

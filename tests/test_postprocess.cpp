@@ -277,8 +277,7 @@ void poiseuille(Device dev, Precision p) {
   for (int x = 0; x < nx; ++x) {
     const double lo = tw.values[std::size_t(x) * ny + 1], hi = tw.values[std::size_t(x) * ny + H];
     const double r1 = rhof[std::size_t(x) * ny + 1];
-    etw = std::max({etw, std::abs(lo / r1 - F * H / 2) / (F * H / 2),
-                    std::abs(hi / r1 - F * H / 2) / (F * H / 2)});
+    for (double w : {lo, hi}) etw = worst(etw, std::abs(w / r1 - F * H / 2) / (F * H / 2));
   }
   check(etw < (p == Precision::Single ? 1e-2 : 1e-5), "wall shear stress vs F H / 2, rel err %.2e", etw);
   // strain rate: moments vs finite differences vs exact S_xy = (du/dy) / 2
@@ -605,8 +604,8 @@ void nusselt_conduction() {
   const auto nu = s->nusselt();
   std::printf("  wall %.8f (low %.8f, high %.8f), volume %.8f, eps_u %.8f, eps_T %.8f\n", nu.wall,
               nu.wall_low, nu.wall_high, nu.volume, nu.dissipation_u, nu.dissipation_t);
-  const double e = std::max({std::abs(nu.wall - 1), std::abs(nu.volume - 1),
-                             std::abs(nu.dissipation_u - 1), std::abs(nu.dissipation_t - 1)});
+  double e = 0;
+  for (double v : {nu.wall, nu.volume, nu.dissipation_u, nu.dissipation_t}) e = worst(e, std::abs(v - 1));
   // limited by the LBM conduction state (spurious currents of order 1e-7 under
   // gravity), not by the operators
   check(e < 3e-4, "all Nu forms = 1, max |Nu - 1| = %.2e (< 3e-4)", e);

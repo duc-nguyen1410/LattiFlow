@@ -44,7 +44,7 @@ def _values(s, i):
 def _outside(s, i):
     """How far the values leave [0, 1]."""
     c = _values(s, i)
-    return max(c.max() - 1, -c.min(), 0.0)
+    return np.max([c.max() - 1, -c.min(), 0.0])      # NaN stays NaN: max(0.0, nan) is 0.0
 
 
 def _waves(shape, seed, amplitude):
@@ -213,7 +213,7 @@ def test_square_wave_stays_in_bounds(grid, dim, diffusivity, device, precision):
     worst = 0.0
     for _ in range({2: 25, 3: 2}[dim]):
         s.run(20)
-        worst = max(worst, _outside(s, i))
+        worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS[precision]:.1f} eps")
     assert worst < 20 * EPS[precision]
 
@@ -239,7 +239,7 @@ def test_random_squares_stay_in_bounds_across_levels(dim, diffusivity, device):
             s.set_scalar(lambda *x: table[tuple(np.floor(c * fine / size).astype(int) for c in x)], i)
             for _ in range({2: 8, 3: 3}[dim]):
                 s.run(int(rng.integers(1, 6)))
-                worst = max(worst, _outside(s, i))
+                worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
     assert worst < 20 * EPS["double"]
 
@@ -312,7 +312,7 @@ def test_zalesak_disc_stays_in_bounds(grid, dim, diffusivity, device, precision)
     for _ in range(round(turn / {2: 20, 3: 160}[dim])):
         s.set_fields(_on(s, rho), _on(s, u))
         s.run(20)
-        worst = max(worst, _outside(s, i))
+        worst = np.maximum(worst, _outside(s, i))
     error = np.abs(s.scalar(i) - start).sum() / start.sum()
     print(f"largest excursion {worst / EPS[precision]:.1f} eps" +
           (f"; |C - C(0)| / C(0) after one turn {error:.3f}" if dim == 2 else ""))
@@ -339,7 +339,7 @@ def test_bounds_beside_walls_with_fixed_values(grid, dim, device, precision):
     worst = 0.0
     for _ in range({2: 50, 3: 6}[dim]):
         s.run(10)
-        worst = max(worst, _outside(s, i))
+        worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS[precision]:.1f} eps")
     assert worst < 20 * EPS[precision]
 
@@ -367,7 +367,7 @@ def test_bounds_where_a_stream_hits_a_wall(grid, dim, device):
         s.set_scalar(_on(s, lambda *x: table[tuple(np.floor(c * fine).astype(int) for c in x)]), i)
         for _ in range(3):
             s.run(4 // fine)
-            worst = max(worst, _outside(s, i))
+            worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
     assert worst < 20 * EPS["double"]
 
@@ -396,7 +396,7 @@ def test_bounds_in_a_flow_that_speeds_up(grid, dim, what, device):
     worst = 0.0
     for _ in range({2: 25, 3: 6}[dim]):
         s.run(16)                          # the longest window, so that each one is seen
-        worst = max(worst, _outside(s, i))
+        worst = np.maximum(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
     assert s.scalar(i)[2:6, 2:6].min() > 0.9    # the value 1 has come in
     assert worst < 20 * EPS["double"]
@@ -475,4 +475,4 @@ def test_straight_line_stays_where_a_level_face_crosses_the_walls(speed, dim, de
         c = np.moveaxis(s.scalar(i, level=1), 1, -1)[np.moveaxis(s.level_map(1), 1, -1)[..., 32] == 1]
         errors.append(np.abs(c - line)[:, fluid].max())
     print("largest difference", errors)
-    assert max(errors) < 1e-12
+    assert np.max(errors) < 1e-12

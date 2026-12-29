@@ -5,11 +5,12 @@ import pytest
 import lattiflow
 from lattiflow.shape import D2Q9_C
 
+DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
 DISC = lattiflow.circle((0.0, 0.0), 8.0)
 
 
-def box(shape=(96, 64), u=(0.0, 0.0), **options):
-    s = lattiflow.Solver(shape, tau=0.8, device="cpu", **options)
+def box(shape=(96, 64), u=(0.0, 0.0), device="cpu", **options):
+    s = lattiflow.Solver(shape, tau=0.8, device=device, **options)
     s.set_uniform(1.0, u)
     return s
 
@@ -40,10 +41,11 @@ def test_calls_of_a_body():
         s.body_history(z)
 
 
-def test_momentum_balance_while_the_body_accelerates():
+@pytest.mark.parametrize("device", DEVICES)
+def test_momentum_balance_while_the_body_accelerates(device):
     # no walls, no body force: what the fluid gains in a step is minus the force on the medium
     # (porosity 1), to round-off, while the speed of the body changes from step to step
-    s = box()
+    s = box(device=device)
     z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=1.0, permeability=2.0, forchheimer=0.3,
                        velocity=(0.0, 0.0))
     worst = 0.0
@@ -54,7 +56,7 @@ def test_momentum_balance_while_the_body_accelerates():
         s.run(1)
         gain = momentum(s) - before
         force = s.boundary_force(z)[0]
-        worst = max(worst, abs(gain + force).max())
+        worst = np.maximum(worst, abs(gain + force).max())
         assert abs(force).max() > 1e-6
     assert worst < 1e-10  # 7e-12 measured
 

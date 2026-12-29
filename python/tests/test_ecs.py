@@ -44,6 +44,24 @@ def test_gmres_hookstep_solves_linear_system(xp):
     assert np.linalg.norm(A @ dx - b) < 1e-6 * np.linalg.norm(b)
 
 
+def test_hookstep_and_linear_residual_against_a_direct_solve():
+    rng = np.random.default_rng(1)
+    A, b = np.eye(12) + 0.3 * rng.standard_normal((12, 12)), rng.standard_normal(12)
+    Q, H, k, beta, _, _ = ecs.gmres_hookstep(lambda v: A @ v, b, 12, radius=1e3)
+    F = A @ Q[:6].T                                    # the first 6 directions
+    left = np.linalg.norm(F @ np.linalg.lstsq(F, b, rcond=None)[0] - b) / np.linalg.norm(b)
+    assert ecs.linear_residual(H, beta, 6) == pytest.approx(left, rel=1e-9)
+    free = np.linalg.lstsq(F, b, rcond=None)[0]
+    radius = 0.5 * np.linalg.norm(free)
+    w, res_sq = ecs.hookstep(H, beta, 6, radius)
+    assert np.linalg.norm(w) == pytest.approx(radius, rel=1e-6)
+    assert res_sq == pytest.approx(np.linalg.norm(F @ w - b) ** 2, rel=1e-6)
+    pull = F.T @ (b - F @ w)                           # the smallest residual at this length: along w
+    assert pull @ w / np.linalg.norm(pull) / np.linalg.norm(w) == pytest.approx(1, abs=1e-6)
+    enough = 1.001 * (left * beta) ** 2
+    assert [ecs.gmres_hookstep(lambda v: A @ v, b, 12, 1e3, kmin=n, min_error=enough)[2] for n in (1, 8)] == [6, 8]
+
+
 @pytest.mark.parametrize("xp", ["numpy", "cupy"])
 def test_krylov_reuse_needs_fewer_vectors(xp):
     """Flexible GMRES with the directions of the earlier solves: the same answer

@@ -56,13 +56,13 @@ def test_same_vector_in_every_plane_is_set_rotation(collision):
     # and additions differently: equal bit for bit or in the last bits
     # (measured: at most 2.8e-16 on CPU builds, 0 on a GPU build).
     differences, velocity = same_vector(collision)
-    assert max(differences) < 2e-15 and velocity > 0.01
+    assert np.max(differences) < 2e-15 and velocity > 0.01
 
 
 @pytest.mark.parametrize("collision", ["bgk", "trt", "hrr", "mrt"])
 def test_same_vector_in_every_plane_with_the_corrected_equilibrium(collision):
     differences, velocity = same_vector(collision, equilibrium="corrected")
-    assert max(differences) < 2e-15 and velocity > 0.01
+    assert np.max(differences) < 2e-15 and velocity > 0.01
 
 
 def test_rotation_per_plane_errors():
@@ -186,7 +186,7 @@ def test_wind_stress_alone(dim):
     top, below = stress_alone(dim, grids)
     # The linear profile is exact in every cell, also in those next to the surface (a body
     # force there would leave them off by 6 nu^2 - 1/4 cells of the gradient, 0.19 at NU_L).
-    assert max(top + below) < 3e-11
+    assert np.max(top + below) < 3e-11
 
 
 def test_wind_stress_errors_and_other_forces_add():
@@ -281,7 +281,7 @@ def test_wind_stress_in_single_precision():
     if not lf._core.single_precision_available():
         pytest.skip("built without single precision")
     top, below = stress_alone(3, (16,), precision="single")
-    assert max(top + below) < 1e-3                       # measured 3.3e-4
+    assert np.max(top + below) < 1e-3                       # measured 3.3e-4
 
 
 # ---- e, f. Ekman layer under a wind stress, without and with the drift ---------------------
@@ -634,7 +634,7 @@ def sponge_rotation(planes, sponge_first=True, device="cpu", steps=(1, 40, 4000)
         errors.append(np.abs(u[0] + 1j * u[1] - w_inf - g**n * start).max() / abs(start))
         vertical.append(np.abs(u[2] - gz**n * u0[2]).max() / u0[2])
     final = np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf)
-    return max(errors), max(vertical), final, s.populations()
+    return np.max(errors), np.max(vertical), final, s.populations()
 
 
 def test_sponge_with_rotation_is_crank_nicolson():
@@ -684,7 +684,7 @@ def drift_in_a_sponge(sheared, device="cpu", n=8, steps=(1, 40, 4000)):
         count += more
         e = sim.velocity() - drift
         errors.append(np.abs(e[0] + 1j * e[1] - w_inf - g**count * start).max() / abs(start))
-    return max(errors), np.abs(e[0] + 1j * e[1] - w_inf).max() / abs(w_inf), np.abs(e[2]).max() / U
+    return np.max(errors), np.abs(e[0] + 1j * e[1] - w_inf).max() / abs(w_inf), np.abs(e[2]).max() / U
 
 
 def test_sponge_relaxes_the_eulerian_mean_with_a_drift():

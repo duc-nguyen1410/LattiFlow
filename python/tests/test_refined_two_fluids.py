@@ -327,7 +327,7 @@ def test_a_force_that_changes_acts_at_the_same_time_on_every_level(scheme, what,
         whole = whole * 0 + sum_
     error = [np.abs(refined - on_blocks_of(runs[1], whole))[levels == L].max() / G for L in range(3)]
     print(what, follow, "velocity", sum_, "error on each level over the force", error)
-    assert max(error) < most
+    assert np.max(error) < most
 
 
 @both_schemes
@@ -412,8 +412,8 @@ def test_the_start_is_as_quiet_as_on_the_uniform_grid(scheme, case, device):
     for k, (sim, up) in enumerate(zip(sims, (4, 1))):
         for _ in range(50):
             sim.run(steps=2 * up)
-            speed[k] = max(speed[k], np.abs(sim.velocity()).max())
-            change[k] = max(change[k], np.abs(sim.pressure() - start[k]).max() / size)
+            speed[k] = np.maximum(speed[k], np.abs(sim.velocity()).max())
+            change[k] = np.maximum(change[k], np.abs(sim.pressure() - start[k]).max() / size)
     print(case, "largest speed", speed, "largest change of the pressure", change, "blocks",
           np.bincount([l for l, _, _ in sims[1].blocks]))
     assert set(np.unique(sims[1].level_map())) == {0, 1, 2}

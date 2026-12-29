@@ -119,7 +119,7 @@ def test_scalar_with_the_diffusivity_of_the_flow_follows_the_velocity(dim, schem
     order = np.log2(np.array(errors[:-1]) / errors[1:])
     print(f"r.m.s. difference of C and u_x {np.array(errors)}, order {order}")
     if scheme == "lattice" and dim == 2:
-        assert max(errors) < 1e-11
+        assert np.max(errors) < 1e-11
     else:
         assert order.min() > 1.8
         assert errors[-1] < 0.01
@@ -205,7 +205,7 @@ def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False, forci
 def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, forcing, scheme, device):
     # On a refined grid an eddy diffusivity shortens the windows of a finite-volume scalar, so make them short in both.
     plain, none = (_mixed(grid, dim, scheme, device, p, short=grid == "refined", forcing=forcing) for p in (None, 1e30))
-    assert max(np.abs(a - b).max() for a, b in zip(plain, none)) < 1e-12
+    assert np.max([np.abs(a - b).max() for a, b in zip(plain, none)]) < 1e-12
     # scalars without buoyancy leave the flow as it is
     plain, eddies = (_mixed(grid, dim, scheme, device, p, expansion=0.0, forcing=forcing) for p in (None, 0.5))
     assert np.abs(plain[0] - eddies[0]).max() < 1e-13
@@ -232,7 +232,7 @@ def test_constant_and_bounds_in_vortices(grid, dim, scheme, prandtl, device):
     for _ in range(20 if dim == 2 else 5):
         s.run(10)
         c = s.scalar(front)
-        outside = max(outside, -c.min(), c.max() - 1)
+        outside = np.max([outside, -c.min(), c.max() - 1])
     print(f"values from {c.min():.3f} to {c.max():.3f}, at most {outside:.1e} outside, std {c.std():.3f}")
     assert scheme == "weno5" or outside < 1e-13
     assert np.isfinite(c).all() and c.std() < 0.8 * patches.std()          # it was mixed

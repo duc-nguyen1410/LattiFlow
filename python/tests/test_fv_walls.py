@@ -54,7 +54,7 @@ def _levels(s, i=0):
 
 def _error(s, f, i=0):
     """Largest difference to the function f(x, y[, z])."""
-    return max(np.abs(c - f(*x)).max() for x, c in _levels(s, i))
+    return np.max([np.abs(c - f(*x)).max() for x, c in _levels(s, i)])
 
 
 def _stir(s, speed=0.08):
@@ -134,7 +134,7 @@ def test_linear_field_stays_across_level_faces(scheme, levels, dim, device):
     s.run({2: 60, 3: 20}[dim])
     errors = [_error(s, line, i) for i in range(4)]
     print("largest change", errors)
-    assert max(errors) < 1e-12
+    assert np.max(errors) < 1e-12
 
 
 @every_grid
@@ -281,10 +281,10 @@ def test_bounds(scheme, diffusivity, dim, grid, precision, device):
         s.run(10)
         for i in range(3):
             c = [c for _, c in _levels(s, i)]
-            low[i], high[i] = min(low[i], *map(np.min, c)), max(high[i], *map(np.max, c))
+            low[i], high[i] = np.min([low[i], *map(np.min, c)]), np.max([high[i], *map(np.max, c)])
     print(f"robin {low[0]:.1e} and 1 + {high[0] - 1:.1e}, flux in {low[1]:.1e} to {high[1]:.2f}, "
           f"flux out {low[2]:.2f} to 1 + {high[2] - 1:.1e}")
-    assert max(-low[0], -low[1], high[0] - 1, high[2] - 1) < 20 * EPS[precision]
+    assert np.max([-low[0], -low[1], high[0] - 1, high[2] - 1]) < 20 * EPS[precision]
     assert high[1] > 1.01 and low[2] < -0.01            # the fluxes have acted
 
 

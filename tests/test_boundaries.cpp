@@ -360,8 +360,8 @@ void couette_stratified(Device device) {
   const double y0 = 0.5, y1 = H + 0.5;
   double max_err = 0;
   for (int y = 1; y <= H; ++y)
-    max_err = std::max(max_err,
-                       std::abs(u[gd.at(0, y, 0)] - U * (F(y) - F(y0)) / (F(y1) - F(y0))) / U);
+    max_err = worst(max_err,
+                    std::abs(u[gd.at(0, y, 0)] - U * (F(y) - F(y0)) / (F(y1) - F(y0))) / U);
   std::printf("Couette with density %.3f .. %.3f across the gap, D2Q9 on %s\n", a + b * y0,
               a + b * y1, lattiflow::to_string(device).c_str());
   check(max_err < 2e-3, "max |u - u_exact| / U %.2e (< 2e-3)", max_err);

@@ -72,7 +72,8 @@ void schafer_turek(Device d, WallMethod method, double tol_cd) {
                                                  : "interpolated bounce-back",
               cd, cl);
   check(std::abs(cd / 5.5795 - 1) < tol_cd, "|C_D / 5.5795 - 1| = %.2e", std::abs(cd / 5.5795 - 1));
-  check(std::abs(cl - 0.0106) < 0.01, "|C_L - 0.0106| = %.2e", std::abs(cl - 0.0106));
+  // measured 1.75e-3 (interpolated) and 3.22e-3 (staircase)
+  check(std::abs(cl - 0.0106) < 5e-3, "|C_L - 0.0106| = %.2e", std::abs(cl - 0.0106));
 }
 
 // ---------------------------------------------------------------------------
@@ -133,7 +134,7 @@ int main(int argc, char** argv) {
   lattiflow::ScopeGuard kokkos(argc, argv);
   const Device fast = lattiflow::gpu_available() ? Device::GPU : Device::CPU;
   schafer_turek(fast, WallMethod::Auto, 1e-2);
-  schafer_turek(fast, WallMethod::Staircase, 1.0);  // reported for comparison only
+  schafer_turek(fast, WallMethod::Staircase, 3e-2);  // measured 1.70e-2
   sphere_array(fast, Lattice::D3Q19);
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;

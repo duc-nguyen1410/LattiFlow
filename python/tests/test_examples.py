@@ -64,6 +64,7 @@ def test_cavity(tmp_path):
     (deviation,) = numbers(rf"max \|u - u_Ghia\| / U = {NUM}", out)
     assert deviation < 0.03                                # measured 0.0098 (0.0054 with 64 cells)
     picture(tmp_path / "cavity.png")
+    run(tmp_path, "cavity.py", "--cells", "16", "--time", "0.5")   # shorter than the time between two checks
 
 
 def test_rayleigh_benard(tmp_path):
@@ -125,7 +126,7 @@ def test_stokes_ekman(tmp_path):
 def test_lee_waves(tmp_path):
     out = run(tmp_path, "lee_waves.py", "--cells", "8", "--time", "20")
     (ratio,) = numbers(rf"ratio {NUM}\)", out)
-    assert 0.8 < ratio < 1.6                               # measured 1.162
+    assert 1.0 < ratio < 1.35                              # measured 1.162
 
 
 def test_double_diffusive_wake(tmp_path):
@@ -154,6 +155,9 @@ def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)
     assert bubble > 0.1 and spike < -0.1                   # measured +0.381 and -0.497
+    out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "7")   # up to the lower wall
+    bubble, spike = numbers(rf"bubble {NUM} L, spike {NUM} L", out)
+    assert bubble > 1.0 and spike < -1.9                   # measured +1.317 and -1.984
 
 
 def test_drop_on_a_wall(tmp_path):
@@ -206,7 +210,7 @@ def test_adjoint_shape(tmp_path):
     adjoint, difference = numbers(rf"adjoint {NUM}, finite difference {NUM}", out)
     assert adjoint == pytest.approx(difference, rel=1e-4)  # measured -8.559727 and -8.559745
     before, after = numbers(rf"C_D {NUM} -> {NUM}", out)
-    assert after <= before                                 # measured 5.2893 and 3.4214
+    assert after < 0.8 * before                            # measured 5.2893 and 3.4214
     area_before, area_after = numbers(rf"area {NUM} -> {NUM}", out)
     assert area_after == pytest.approx(area_before, rel=1e-6)
 
@@ -243,7 +247,7 @@ def test_ecs_rbc_validation(tmp_path):
 def test_viv_cylinder(tmp_path):
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", timeout=400)
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
-    assert 0.05 < amplitude < 0.6                          # measured 0.210
+    assert 0.17 < amplitude < 0.25                         # measured 0.210
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine", timeout=400)
     (refined,) = numbers(rf"A/D = {NUM}", out)
     assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.211
@@ -266,7 +270,9 @@ def test_cylinder_refined_follow(tmp_path):
 
 
 def test_cylinder_refined_ibm(tmp_path):
-    run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
+    out = run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
+    (drag,) = numbers(rf"mean C_D \(second half\) = {NUM}", out)
+    assert 1.6 < drag < 1.9                                # measured 1.7467 (start of the run)
 
 
 def test_cylinder_refined_si(tmp_path):
@@ -297,6 +303,7 @@ def test_oscillating_cylinder(tmp_path):
     added, added_exact = numbers(rf"added mass C_a = {NUM} \(Stokes {NUM}\)", out)
     friction, friction_exact = numbers(rf"friction C_v = {NUM} \(Stokes {NUM}\)", out)
     assert abs(added - added_exact) < 0.3                  # measured 1.752 and 1.506
+    assert abs(added - 1.752) < 0.05                       # so that a change is seen
     assert abs(friction - friction_exact) < 0.2            # measured 0.528 and 0.566
 
 
@@ -450,7 +457,10 @@ def test_planet_core(tmp_path):
 
 def test_wake2d(tmp_path):
     pytest.importorskip("matplotlib")
-    run(tmp_path, "wake2d.py", "--cells", "10", "--warmup", "2", "--frames", "2")
+    out = run(tmp_path, "wake2d.py", "--cells", "10", "--warmup", "2", "--frames", "2")
+    assert "2 frames;" in out
+    first, second = ((tmp_path / f"build/media/wake2d/frame_{k:03d}.png").read_bytes() for k in range(2))
+    assert first != second                                 # values that are not finite are left blank in both
 
 
 def test_gif(tmp_path):

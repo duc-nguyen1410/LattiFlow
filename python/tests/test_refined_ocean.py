@@ -119,9 +119,9 @@ def test_wind_stress_alone_across_a_level_edge(device, dim, kind):
     # (the error of an edge that crosses the face grows slowly: after 4 H^2 / nu it is half of this)
     sim.run(time=12 * 2.0**2 / 0.02)
     errors = profile_errors(sim, exact)
-    assert max(errors) / 0.05 < bound
+    assert np.max(errors) / 0.05 < bound
     if dim == 3:
-        assert max(profile_errors(sim, lambda z: -0.3 * exact(z), 1)) / 0.05 < bound
+        assert np.max(profile_errors(sim, lambda z: -0.3 * exact(z), 1)) / 0.05 < bound
 
 
 @pytest.mark.skipif(not lf.gpu_available(), reason="needs a GPU")
@@ -312,7 +312,7 @@ def test_wind_stress_in_single_precision():
     assert np.abs(runs[1] - runs[0]).max() < 1e-7
     sim, exact = wind(2, "side", precision="single", wide=(32,))
     sim.run(time=12 * 2.0**2 / 0.02)
-    assert max(profile_errors(sim, exact)) / 0.05 < 1e-3
+    assert np.max(profile_errors(sim, exact)) / 0.05 < 1e-3
 
 
 # ---- 2. a rotation that differs from plane to plane of z ------------------------------------
@@ -448,7 +448,7 @@ def sponge_rotation(refine, device="cpu", planes=False, sponge_first=True, steps
         n += more
         u = s.velocity()
         errors.append(np.abs(u[0] + 1j * u[1] - w_inf - g**n * start).max() / abs(start))
-    return (max(errors), np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf), np.abs(u[2]).max(),
+    return (np.max(errors), np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf), np.abs(u[2]).max(),
             u)
 
 
@@ -495,8 +495,8 @@ def own_cells(sim, level):
 
 def eulerian_mean_error(sim, U=0.1):
     """Largest |u - u_s| / U, every level in its own cells."""
-    return max(np.abs((sim.velocity(level=level) - sim.stokes_drift(level=level))[:, own_cells(sim, level)]
-                      ).max() for level in range(sim.levels)) / U
+    return np.max([np.abs((sim.velocity(level=level) - sim.stokes_drift(level=level))[:, own_cells(sim, level)]
+                          ).max() for level in range(sim.levels)]) / U
 
 
 def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, nu_l=0.2, wide=(16, 16), exact=False):
@@ -527,7 +527,7 @@ def ekman_error(sim):
                         EKMAN["tau_rho"], EKMAN["U"], EKMAN["k"])[0]
         e = np.abs(mean[0] + 1j * mean[1] - W) / np.abs(W).max()
         out.append(e[own_cells(sim, level)].max())
-    return max(out)
+    return np.max(out)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -649,7 +649,7 @@ def fixed_point_through_a_change(kind, device="cpu"):
 # the fixed point 8.5e-15 (top) and 2.1e-14 (side) of |W|, 2.3 away from it at the start.
 @pytest.mark.parametrize("device", DEVICES)
 def test_steady_states_stay_when_the_blocks_change(device):
-    assert max(steady_stress_through_a_change(device)) < 1e-10
+    assert np.max(steady_stress_through_a_change(device)) < 1e-10
     for kind in ("top", "side"):
         before, after, vertical = fixed_point_through_a_change(kind, device)
         assert before > 0.1 and after < 1e-12 and vertical < 1e-14
@@ -737,4 +737,4 @@ def test_wind_stress_with_adaptive_refinement_reaches_the_linear_profile():
     sim.set_adaptive_refinement(vorticity=0.02, max_level=1, every=200 * sim.units.dt)
     sim.run(time=12 * 2.0**2 / 0.02)
     assert sim.solver._c.adaptive_report()["changes"] > 0 and sim.levels == 2
-    assert max(profile_errors(sim, exact)) / 0.05 < 1e-10      # measured 7.9e-12, 2 changes
+    assert np.max(profile_errors(sim, exact)) / 0.05 < 1e-10      # measured 7.9e-12, 2 changes

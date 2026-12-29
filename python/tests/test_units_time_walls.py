@@ -44,7 +44,7 @@ def test_oscillating_wall_and_wall_temperature_are_second_order():
 
 
 def test_oscillating_wall_on_a_refined_grid():
-    assert max(_wall_errors(32, BELOW)) < 5e-3
+    assert np.max(_wall_errors(32, BELOW)) < 5e-3
 
 
 def test_scalar_flux_that_depends_on_time():

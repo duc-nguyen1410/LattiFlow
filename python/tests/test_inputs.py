@@ -79,6 +79,39 @@ def test_error_in_a_geometry_function_is_reported():
         s.num_levels
 
 
+# ---- a boundary changed between two runs --------------------------------------------------
+@pytest.mark.parametrize("refine", [None, [((8, 4), (16, 12), 1)]])
+@pytest.mark.parametrize("kind, first, then", [
+    ("pressure", {"density": 1.001}, {"density": 0.995}),
+    ("partial_slip", {"slip_length": 0.5}, {"slip_length": 3.0}),
+    ("pressure", {"density": 0.995}, {}),            # what is not given goes back to its default
+    ("partial_slip", {"slip_length": 3.0}, {})])
+def test_update_boundary_equals_a_new_solver(refine, kind, first, then):
+    def make(values):
+        s = lf.Solver((32, 16), tau=0.8, refine=refine)
+        side, wall = s.add_boundary(kind, **values), s.add_boundary("wall")
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, 0] = wall
+        ids[(-1, slice(1, None)) if kind == "pressure" else (slice(None), -1)] = side
+        if kind == "pressure":
+            ids[:, -1] = wall
+        s.geometry = ids
+        s.set_uniform(1.0, (0.0, 0.0))
+        s.body_force = (1e-5, 0.0)
+        return s, side
+
+    (a, side), (old, _), (new, _) = make(first), make(first), make(then)
+    a.run(20)
+    a.update_boundary(side, kind, **then)
+    f = a.populations()
+    for s in (a, old, new):                          # also a: on a refined grid this starts the level edges anew
+        s.set_populations(f)
+    for s in (a, old, new):
+        s.run(50)
+    np.testing.assert_allclose(a.velocity(), new.velocity(), rtol=0, atol=1e-13)
+    assert abs(a.velocity() - old.velocity()).max() > 1e-5
+
+
 # ---- profiles of an inlet ------------------------------------------------------------
 @pytest.mark.parametrize("refine", [None, [((8, 4), (16, 12), 1)]])
 def test_profile_layout(refine):
@@ -93,6 +126,11 @@ def test_profile_component_may_be_a_number(profile):
     inlet = s.add_boundary("velocity", velocity=profile)
     s.geometry = np.where(np.indices(s.shape)[0] == 0, inlet, 0)
     s.run(1)
+    u = s.velocity()
+    exact = profile(0.5, np.arange(16) + 0.5)[0]
+    np.testing.assert_allclose(u[0, 0], exact, rtol=1e-12)
+    np.testing.assert_allclose(u[0, 1, 1:-1], np.broadcast_to(exact, 16)[1:-1], rtol=0.1)  # measured 0.92 to 0.99 of it
+    assert (u[1, 0] == 0).all()
 
 
 def test_profile_needs_every_component():
@@ -224,7 +262,8 @@ def test_boundary_changed_between_runs_on_a_refined_grid():
     sim.set_boundary("x+", "pressure")
     sim.solver.run(5)
     sim.set_boundary("x-", "velocity", velocity=(0.25, 0.0))
-    sim.solver.run(5)
+    sim.solver.run(500)
+    assert sim.velocity()[0][0].mean() == pytest.approx(0.25, abs=0.01)  # measured 0.244; 0.485 with the first inlet
 
 
 def test_print_names_the_sources_on_a_refined_grid():

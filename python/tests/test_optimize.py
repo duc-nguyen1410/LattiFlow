@@ -1,5 +1,6 @@
 """The optimizers' loop (continuation, warnings, limits) on a stand-in solver,
-and sums of objectives. The adjoint itself is tested in test_adjoint.py."""
+the derivative by the design with a real one, and sums of objectives. The adjoint itself
+is tested in test_adjoint.py."""
 
 import numpy as np
 import pytest
@@ -79,6 +80,46 @@ def test_steady_returns_the_steps_it_ran(steady):
 
     sim = Unsteady()
     assert steady(sim, chunk=500, max_steps=750) == sim.steps == 500
+
+
+@pytest.mark.parametrize("optimizer", ["flow", "heat"])
+def test_derivative_by_the_design(optimizer, monkeypatch):
+    """dJ/d(design) as the optimizer gives it to the MMA, so with the filter, the projection and the interpolation
+    of the drag and of the conductivity, against central differences of J, for two cells."""
+    seen, update = [], optimize.MMA.update
+    monkeypatch.setattr(optimize.MMA, "update",
+                        lambda self, x, f, df, *a: seen.append(df) or update(self, x, f, df, *a))
+    shape, heated = (16, 10), optimizer == "heat"
+    design = np.zeros(shape, bool)
+    design[5:11, 2:8] = True
+    weight = np.random.default_rng(3).random(shape)
+
+    def run(x0):
+        s = lattiflow.Solver(shape, tau=0.8, precision="double")
+        wall, hot = s.add_boundary("wall", scalar=0.0), s.add_boundary("wall", scalar=1.0)
+        ids = np.zeros(shape, np.uint8)
+        ids[:, 0], ids[:, -1] = hot, wall
+        ids[0, 1:-1] = s.add_boundary("velocity", velocity=(0.02, 0.0), scalar=0.0)
+        ids[-1, 1:-1] = s.add_boundary("pressure")
+        s.geometry = ids
+        kw = dict(filter_radius=1.8, beta=2.0, iterations=1, x0=x0, steady_tol=1e-13, adjoint_tol=1e-12, verbose=False)
+        if heated:
+            s.add_scalar(0.05)
+            r = heat.heat_topology_optimize(s, adj.Objective(scalar=weight[None]), design, 0.5, 0.2, d_fluid=0.05,
+                                            d_solid=0.15, **kw)
+        else:
+            r = optimize.topology_optimize(s, adj.dissipation(), design, 0.5, 0.2, **kw)
+        return r.history[0]["J"]
+
+    x = 0.3 + 0.5 * np.random.default_rng(5).random(shape)
+    J = run(x)
+    dJ = np.zeros(shape)
+    dJ[design] = seen[0] * abs(J)                        # the optimizer divides by the first |J|
+    for cell in ((5, 2), (7, 4)):                        # a corner of the design cells, and one inside
+        h = np.zeros(shape)
+        h[cell] = 1e-3
+        exact = (run(x + h) - run(x - h)) / 2e-3
+        assert dJ[cell] == pytest.approx(exact, rel=1e-4)
 
 
 def test_sum_with_one_velocity_target():

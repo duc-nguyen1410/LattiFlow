@@ -252,7 +252,7 @@ def slab_error(bc, layout):
         mine = (owner == level) & ((y > Y0) & (y < Y1))[None, :]
         assert mine.any()
         exact = np.broadcast_to(C1 + q / D * (Y1 - y), c.shape)
-        worst = max(worst, np.abs(c - exact)[mine].max() / (q * H / D))
+        worst = np.maximum(worst, np.abs(c - exact)[mine].max() / (q * H / D))
     return worst
 
 

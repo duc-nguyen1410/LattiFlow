@@ -26,7 +26,8 @@ def restart(make, tmp_path, n, m, state=flow_state, tol=0.0):
     """Largest difference between the restarted and the uninterrupted run."""
     path = tmp_path / "state.chk"
     a = make()
-    a.run(n)
+    if n:                                        # run(0) already works out the shear rate of the state
+        a.run(n)
     a.save_checkpoint(path)
     saved = state(a)
     b = make()
@@ -42,8 +43,8 @@ def restart(make, tmp_path, n, m, state=flow_state, tol=0.0):
     ref = state(a)
     assert any(np.shape(x) != np.shape(y) or np.any(np.asarray(x) != np.asarray(y))
                for x, y in zip(saved, ref))      # the m steps changed the state
-    diff = max(float(np.abs(np.asarray(x, float) - np.asarray(y, float)).max(initial=0.0))
-               for x, y in zip(ref, state(b), strict=True))
+    diff = np.max([np.abs(np.asarray(x, float) - np.asarray(y, float)).max(initial=0.0)
+                   for x, y in zip(ref, state(b), strict=True)])
     assert diff <= tol
     return a, b
 
@@ -65,6 +66,36 @@ def test_body_force(tmp_path, device, lattice, shape):
         return s
 
     restart(make, tmp_path, 40, 30)
+
+
+def wavy(shape):
+    """An uneven number per cell between 0 and 1."""
+    x, y = np.indices(shape)
+    return 0.5 + 0.5 * np.sin(2 * np.pi * x / shape[0]) * np.cos(0.4 * y)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("n", [0, 20])
+@pytest.mark.parametrize("options, use", [
+    ({}, lambda s: s.add_geometry(lattiflow.circle((12.3, 7.2), 3.0), porosity=0.5, permeability=1.0,
+                                  forchheimer=0.3)),
+    ({"smagorinsky": 0.17}, lambda s: None),
+    ({}, lambda s: s.set_brinkman(0.05 * wavy(s.shape))),
+    ({}, lambda s: s.set_body_force_field(1e-5 * np.stack([wavy(s.shape), -wavy(s.shape)]))),
+    ({"collision": "mrt"}, lambda s: None),
+    ({}, lambda s: s.set_viscosity(lambda shear_rate: 0.02 + 0.1 / (1 + 2000 * shear_rate)))],
+    ids=["porous", "smagorinsky", "brinkman", "force_field", "mrt", "viscosity"])
+def test_one_model(tmp_path, device, n, options, use):
+    # n = 0: the state as set_fields() gives it
+    def make():
+        s = lattiflow.Solver((24, 14), tau=0.6, device=device, precision="double", **options)
+        s.geometry = walls(s)
+        use(s)
+        s.body_force = (1e-5, 0)
+        s.set_fields(1.0 + 1e-3 * wavy(s.shape), 0.03 * np.stack([wavy(s.shape), 0.5 - wavy(s.shape)]))
+        return s
+
+    restart(make, tmp_path, n, 10)
 
 
 @pytest.mark.parametrize("device", DEVICES)
