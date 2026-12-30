@@ -229,6 +229,33 @@ double KokkosSolver<S, Exec, Real>::fine_split() {
   return most;
 }
 
+// The source per cell in the window: the scalar's own or a reaction; with a wall with flux_by_area also what that
+// gives beside its faces (AreaFlux::more), in the fine cells at the face only: r times as much in each.
+template <class S, class Exec, class Real>
+CoarseOf<typename KokkosSolver<S, Exec, Real>::CView> KokkosSolver<S, Exec, Real>::fine_source(int s) {
+  ScalarField& sc = scalars_[s];
+  const CView q = sc.reaction.op.empty() ? sc.q : sc.q_react;
+  const int r = fine_.r;
+  bool more = false;
+  for (int id = 1; id < next_id_; ++id)
+    more = more || (table_host_(id).by_area && table_host_(id).scalar_type[s] == kScFlux);
+  if (!more) return {q, r / 2};
+  if (!sc.q_wall.data()) sc.q_wall = CView("lattiflow::fine_wall_source", sc.fine.extent(0), sc.fine.extent(1), sc.fine.extent(2));
+  if (q.data()) fine_fill(sc.q_wall, q);
+  else Kokkos::deep_copy(sc.q_wall, Real(0));
+  const auto a = area_flux_;
+  const FineCells<S::dim, CView> cells{sc.q_wall, r};
+  const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+  Kokkos::parallel_for(
+      "lattiflow::fine_area_flux", FvRange(0, index_t(a.cells.extent(0))), KOKKOS_LAMBDA(const index_t j) {
+        int x, y, z;
+        cell_coords<Layout>(a.cells(j), nx, ny, nz, x, y, z);
+        for (int i = 1; i < SS::Q; ++i)
+          cells.side(x, y, z, {-SS::cx(i), -SS::cy(i), -SS::cz(i)}, [&](Real& value) { value += r * a.more(j, s, i); });
+      });
+  return {sc.q_wall, 0};
+}
+
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::fine_update(int s, int m) {
   ScalarField& sc = scalars_[s];
@@ -249,7 +276,7 @@ void KokkosSolver<S, Exec, Real>::fine_update(int s, int m) {
   st.ex = {fv_ex_, lg};
   st.flags = {flags_, lg};
   st.table = table_;
-  st.q = {fv_source(s), lg};
+  st.q = fine_source(s);
   if (sc.relax) st.sig = {sponge_sig_, lg};
   st.tf = {sc.target_field, lg};
   st.target = Real(sc.target);
