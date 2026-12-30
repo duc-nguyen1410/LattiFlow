@@ -302,7 +302,7 @@ def test_what_flat_ice_does_not_take():
         sim.add_ice("y+", **ice)
     sim = water()
     sim.add_ice(lambda x, y: y > 0.8, **ice)
-    with pytest.raises((ValueError, RuntimeError), match="region"):
+    with pytest.raises((ValueError, RuntimeError), match="flat ice"):
         sim.add_ice("y-", **ice)
     sim = water(refine=[((0.0, 0.0), (1.0, 1.0), 1)])  # the refined solver has its own list
     sim.add_ice("y+", **ice)

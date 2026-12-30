@@ -161,8 +161,8 @@ def test_every_pair(device, dim, grid, key, monkeypatch):
         if (grid == "regular" and "adaptive" in (key, other)) or (
                 (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):  # not there at all
             continue
-        if "ice" in (key, other) and {key, other} & ({"scalars", "fv", "finer"} | ({"source", "reaction"} if grid == "refined" else set())):
-            continue  # no scalars but the temperature and the salt (test_ice.py)
+        if "ice" in (key, other) and {key, other} & ({"scalars", "fv", "finer"} | ({"source", "reaction", "flat_ice"} if grid == "refined" else set())):
+            continue  # no scalars but the temperature and the salt (test_ice.py, test_flat_ice.py)
         no = row(grid, key, other, dim)
         for keys in ([key, other], [other, key]):
             try:
