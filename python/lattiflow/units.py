@@ -2317,8 +2317,12 @@ class Simulation:
             through the surface into the fluid, in the scalar's unit times
             m/s, positive into the fluid, as in :meth:`set_boundary`. It is
             per area of the shape itself, although the cell faces of a slanted
-            surface have more: the heat of a circle was right to 1 per cent
-            from a radius of 7 cells on. "flux" needs ``method="auto"``.
+            surface have more. The heat of a circle was up to 3 per cent too
+            large with a radius of 7 to 10 cells and up to 1.2 per cent from
+            12 cells on, but 4 to 7 per cent where the centres of cells lay
+            exactly on the circle: move it by a small part of a cell then.
+            :meth:`scalar_flux` gives the heat of the run. "flux" needs
+            ``method="auto"``.
         """
         if max_level is not None and not self._refined:
             raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
