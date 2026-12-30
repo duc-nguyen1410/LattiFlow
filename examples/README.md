@@ -56,6 +56,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Scalars and buoyancy** | | | | |
 | One scalar with buoyancy: Rayleigh-Bénard convection | [rayleigh_benard.py](rayleigh_benard.py) | `Simulation`, dimensionless | 30 s | Nusselt number; 2.6462 at Ra = 10⁴ as in the units guide |
 | Two scalars: salt fingers | [salt_fingers.py](salt_fingers.py) | `Simulation`, dimensionless | 40 s | Nusselt and Sherwood numbers, flux ratio below 1 (measured values) |
+| Heat that leaves a body: a warm cylinder in a cool stream, on a refined grid | [heated_cylinder.py](heated_cylinder.py) | `Simulation`, dimensionless | a few min | Nusselt number 5.26 at Re = 100 (5.15 with `--cells 48`), published 5.02 and 5.09 |
 | Particles that follow the flow: dye in convection rolls | [dye_in_convection.py](dye_in_convection.py) | `Simulation`, dimensionless | 1 min | steady flow: each particle stays on its streamline, mean error 2·10⁻⁴ of the largest stream function |
 | Grains that settle: sand and silt in convection rolls | [settling_grains.py](settling_grains.py) | `Simulation`, SI | 15 s | share of the silt that never sinks against the share of the water inside closed lines: 43.8 % and 42.9 % |
 | Convection in 3D, volume rendering | [convection3d.py](convection3d.py), [render3d.py](render3d.py) | `Simulation`, dimensionless | GPU | |
@@ -177,7 +178,7 @@ an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`, `dam_break.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
 `gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`,
-`branching_vessel.py`, `cold_water.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`branching_vessel.py`, `cold_water.py`, `cylinder_refined.py`, `cylinder_refined_si.py` and `heated_cylinder.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

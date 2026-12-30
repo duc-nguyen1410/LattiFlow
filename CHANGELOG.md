@@ -39,7 +39,9 @@ All notable changes to LattiFlow are listed here. The format follows
   `method="staircase"`.
 - `Simulation.scalar_flux(body, "T")`: the heat, or amount of a scalar, that a shape or wall at rest gives to the fluid per unit time,
   positive into the fluid (`Solver.scalar_flux`, `RefinedSolver.scalar_flux` in lattice units; C++ `Solver::scalar_flux`). It is what the
-  time step itself exchanges with the wall. A run that does not ask for it has no extra cost.
+  time step itself exchanges with the wall. A run that does not ask for it has no extra cost. The mean Nusselt number of a warm cylinder
+  (Pr 0.7) is within 0.4 % of published values at Re 20 and 40 from 48 cells per diameter on, and 1 to 4 % above them at Re 100.
+- Example `heated_cylinder.py`: the heat that a stream carries away from a warm cylinder, on a refined grid, against published values.
 - Bodies that the flow turns, in 2D: `add_geometry(shape, spring=dict(inertia=, torsion=))` with the moment of inertia and the spring
   against turning (default 0: it turns freely), alone or together with a shift (`mass=`, `stiffness=`, `dof=`). `body_history()` has
   `angle`, `angular_velocity` and `torque` too. Regular and refined grids, adaptive refinement and checkpoints included; not for porous
