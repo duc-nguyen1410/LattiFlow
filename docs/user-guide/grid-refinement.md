@@ -446,12 +446,12 @@ The same bubble in 3D, with 32 cells per diameter at the interface:
 import numpy as np
 import lattiflow as lf
 
-sim = lf.Simulation(size=(1.0, 1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7,
-                    viscosity=0.01, lattice_velocity=0.02, periodic=(True, True, False),
-                    collision="trt", refine=[])
+sim = lf.Simulation(size=(1.0, 1.0, 2.0), ref_length=0.5, cells=16,
+                    ref_velocity=0.7, viscosity=0.01, lattice_velocity=0.02,
+                    periodic=(True, True, False), collision="trt", refine=[])
 sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
 sim.set_gravity((0, 0, -0.98))
-sim.set_adaptive_refinement(max_level=1)                # interface: 2 * 16 cells per diameter
+sim.set_adaptive_refinement(max_level=1)   # interface: 2 * 16 cells
 sim.set_phase(distance=lambda x, y, z:
               np.sqrt((x - 0.5)**2 + (y - 0.5)**2 + (z - 0.5)**2) - 0.25)
 sim.run(time=0.5)

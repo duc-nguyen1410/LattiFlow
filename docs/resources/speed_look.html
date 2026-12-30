@@ -1,0 +1,31 @@
+<style>
+.lf-speed { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin: 1rem 0 1.5rem; }
+.lf-speed > div { border: 1px solid var(--lf-line); border-radius: 8px; padding: 12px; }
+.lf-speed small { display: block; color: var(--lf-mute); margin-bottom: 6px; }
+.lf-speed svg { width: 100%; height: auto; display: block; background: none; }
+.lf-speed text { font-size: 11px; fill: var(--lf-mute); }
+.lf-speed .link { text-decoration: underline; }
+.lf-speed .grid { stroke: var(--lf-line); }
+.lf-speed polyline { fill: none; stroke: var(--lf-blue); stroke-width: 2; }
+.lf-speed circle { fill: var(--lf-blue); stroke: var(--lf-bg); stroke-width: 1.5; }
+.lf-speed .range { stroke: var(--lf-blue); stroke-width: 2; opacity: .55; }
+.lf-speed .hit { fill: transparent; }
+#lf-speed-tip { position: fixed; display: none; z-index: 2000; pointer-events: none; padding: 7px 10px; border-radius: 6px;
+  background: var(--lf-ink); color: var(--lf-bg); font-size: 13px; }
+</style>
+<div id="lf-speed-tip"></div>
+<script>
+const tip = document.getElementById("lf-speed-tip");
+document.querySelectorAll(".lf-speed .hit").forEach((point) => {
+  const show = () => {
+    tip.replaceChildren(...point.dataset.tip.split("|").map((line) =>
+      Object.assign(document.createElement("div"), { textContent: line })));
+    tip.style.display = "block";
+    const box = point.getBoundingClientRect();
+    tip.style.left = Math.max(6, Math.min(box.left, innerWidth - tip.offsetWidth - 6)) + "px";
+    tip.style.top = Math.max(6, box.top - tip.offsetHeight - 4) + "px";
+  };
+  point.onmouseenter = point.onfocus = show;
+  point.onmouseleave = point.onblur = () => { tip.style.display = "none"; };
+});
+</script>

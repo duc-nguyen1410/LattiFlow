@@ -17,7 +17,7 @@ host.
   $B + 4$ places in double and $B + 8$ in single precision, a few of them unused, so that its
   interior cells start at a 32-byte place of the memory. With $B$ = 16 the populations take 11 % or 33 %
   more memory, and a 3D grid of blocks runs 1.36 or 1.60 times as fast
-  ([performance](../resources/performance.md)). On a CPU a row has $B + 2$ places: longer
+  ([performance](../resources/performance-details.md)). On a CPU a row has $B + 2$ places: longer
   rows took 7 % (double) and 16 % (single) more time there in 3D.
 - `index(x, y, z)`: padded index of block-local cell (x, y, z), each in
   −1 … B (−1 and B are halo cells). `up(cx, cy, cz)`: index offset of the

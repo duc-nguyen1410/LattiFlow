@@ -16,7 +16,8 @@ Results:
 
 - [Validation](validation.md): every validation case with its reference and
   result.
-- [Performance](performance.md): measured speed on GPUs and CPUs.
+- [Performance](performance.md): speed of the releases on a GPU and a CPU.
+- [More speed measurements](performance-details.md): single features and other computers.
 
 Also:
 
@@ -37,6 +38,7 @@ Baseline <../baseline>
 Feature catalogue <../feature-catalogue>
 validation
 performance
+performance-details
 roadmap
 logo
 ```
