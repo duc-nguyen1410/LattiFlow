@@ -869,6 +869,19 @@ def test_arclength_continuation_with_a_krylov_reuse_object():
     assert len(branch) == 6
 
 
+def test_newton_when_the_directions_run_out():
+    # x2 stays 0: two directions span all, and round-off decides whether a third one seems to be left
+    class Noisy(FoldMap):
+        def __call__(self, x, steps):
+            return super().__call__(x, steps) * (1 + rng.integers(-1, 2, 3) * 2.2e-16)
+
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        for reuse in (0, 10):
+            r = ecs.newton(Noisy(), np.array([4.1, 4.2, 0.0]), 5, tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3, krylov_reuse=reuse)
+            assert r.success and r.x[:2] == pytest.approx([4.0, 4.0], abs=1e-9)
+
+
 def test_arclength_continuation_along_the_state_0():
     # the base flow, when it is the reference state
     class Decay(FoldMap):
