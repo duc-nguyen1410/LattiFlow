@@ -2194,8 +2194,22 @@ class Simulation:
             - ``damping``, the ratio ``c / (2 sqrt(k m))`` (no unit), or
               ``damping_coefficient`` c (3D: kg/s; 2D: kg/(m s)), which needs
               ``mass`` and ``stiffness``. Default: no damping;
-            - ``dof``: the free axes, "y" (default), "x", "xy", ...
+            - ``dof``: the free axes, "y" (default), "x", "xy", ...;
+            - ``inertia`` I (2D: kg m² per metre of depth = kg m): the flow
+              turns the body about its centre too, ``I a'' + c_t a' + k_t a =
+              T`` with the angle ``a`` (rad) since it was added and the torque
+              T of the fluid; ``c_t = 2 damping sqrt(k_t I)``. For now in 2D;
+            - ``torsion`` k_t (2D: N m per rad and metre of depth = N): the
+              spring against turning. Default 0, nothing holds it back.
 
+            A flap that only turns (none of the keys for a shift)::
+
+                flap = sim.add_geometry(shape, spring=dict(inertia=0.5, torsion=2.0))
+                sim.run(time=5.0)
+                angle = sim.body_history(flap)["angle"]
+
+            It turns about the centre of its surface; ``angular_velocity`` is
+            the value at the start.
             The motion is returned by :meth:`body_history`. Checked in 2D
             for a mass ratio of 0.5 and above: docs/methods.md section 13.1.
         porosity : float, optional
@@ -2492,7 +2506,8 @@ class Simulation:
                                  "(both > 0) and takes the place of 'damping', the ratio")
             sp["damping"] = float(c) / (2 * _math.sqrt(sp["mass"] * sp["stiffness"]))
         for key, unit in (("mass", mass), ("stiffness", mass / u.dt**2),
-                          ("U", u.factor("velocity")), ("D", u.dx)):
+                          ("U", u.factor("velocity")), ("D", u.dx),
+                          ("inertia", mass * u.dx**2), ("torsion", mass * (u.dx / u.dt) ** 2)):
             if key in sp:
                 sp[key] = float(sp[key]) / unit
         return sp
@@ -2575,17 +2590,23 @@ class Simulation:
         - ``displacement`` (m) from where the body was added and
           ``velocity`` (m/s) at that time, shape ``(steps, dim)``;
         - ``force`` of the fluid on the body during the step, in N (3D) or
-          N per metre of depth (2D), the unit of :meth:`force`.
+          N per metre of depth (2D), the unit of :meth:`force`;
+        - ``angle`` (rad) turned since the body was added, ``angular_velocity``
+          (rad/s), and ``torque`` of the fluid about the centre of the body
+          during the step (3D: N m; 2D: N m per metre of depth). 2D: shape
+          ``(steps,)``, 3D: ``(steps, 3)``.
 
-        On a refined grid a time step is that of the coarsest level and the
-        force is its mean over the step.
+        On a refined grid a time step is that of the coarsest level, and force
+        and torque are the mean over the step.
         """
         h, u = self.solver.body_history(id, clear), self.units
         n = len(h["force"])
         return {"time": (self.solver.time_step - n + 1 + _np.arange(n)) * u.dt,
                 "displacement": u.to_physical(h["displacement"], "length"),
                 "velocity": u.to_physical(h["velocity"], "velocity"),
-                "force": u.to_physical(h["force"], self._force_unit)}
+                "force": u.to_physical(h["force"], self._force_unit),
+                "angle": h["angle"], "angular_velocity": h["angular_velocity"] / u.dt,
+                "torque": u.to_physical(h["torque"], self._force_unit) * u.dx}
 
     # ---- scalars -----------------------------------------------------------------
     def add_scalar(self, diffusivity: float, initial: float = 0.0,

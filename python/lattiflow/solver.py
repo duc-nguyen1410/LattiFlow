@@ -305,13 +305,28 @@ def _forchheimer(value) -> float:
 
 
 def _spring_args(spring, volume, dim):
-    """(mass, stiffness, damping, 0) and the free axes from a ``spring`` dict."""
+    """(mass, stiffness, damping, inertia, torsion) and the free axes from a ``spring`` dict."""
     if spring is None:
-        return [0.0] * 4, [False, True, False]
+        return [0.0] * 5, [False, True, False]
     sp = dict(spring)
-    known = {"mass", "mass_ratio", "stiffness", "reduced_velocity", "U", "D", "damping", "dof"}
+    shift = {"mass", "mass_ratio", "stiffness", "reduced_velocity", "U", "D", "dof"}
+    known = shift | {"damping", "inertia", "torsion"}
     if set(sp) - known:
         raise ValueError(f"unknown spring keys {sorted(set(sp) - known)} (use {sorted(known)})")
+    c = float(sp.get("damping", 0.0))
+    if "torsion" in sp and "inertia" not in sp:
+        raise ValueError("spring: 'torsion', the spring against turning, needs 'inertia', the moment of inertia")
+    turn = [0.0, 0.0]
+    if "inertia" in sp:
+        if dim == 3:
+            raise NotImplementedError("spring: 'inertia', a body that the flow turns, is for 2D so far")
+        turn = [float(sp["inertia"]), float(sp.get("torsion", 0.0))]
+        if not 0 < turn[0] < _np.inf:
+            raise ValueError(f"spring: the moment of inertia must be > 0, got {turn[0]:g}")
+        if not (0 <= turn[1] < _np.inf and 0 <= c < _np.inf):
+            raise ValueError(f"spring: torsion and damping must be >= 0, got {turn[1]:g} and {c:g}")
+        if not shift & set(sp):  # it only turns
+            return [0.0, 0.0, c, *turn], [False] * 3
     if ("mass" in sp) == ("mass_ratio" in sp):
         raise ValueError("spring: give exactly one of 'mass' or 'mass_ratio'")
     m = float(sp["mass"]) if "mass" in sp else float(sp["mass_ratio"]) * volume
@@ -324,7 +339,6 @@ def _spring_args(spring, volume, dim):
             raise ValueError("spring: 'reduced_velocity' needs the flow speed 'U' and size 'D'")
         fn = float(sp["U"]) / (float(sp["reduced_velocity"]) * float(sp["D"]))
         k = m * (2 * _np.pi * fn) ** 2
-    c = float(sp.get("damping", 0.0))
     if not 0 < m < _np.inf:
         raise ValueError(f"spring: the mass must be > 0, got {m:g}")
     if not (0 <= k < _np.inf and 0 <= c < _np.inf):
@@ -333,7 +347,7 @@ def _spring_args(spring, volume, dim):
     if not dof or set(dof) - set("xyz"[:dim]):
         raise ValueError(f"spring: 'dof' is a string of free axes ({', '.join('xyz'[:dim])}), "
                          f"e.g. 'y' or 'xy', got {dof!r}")
-    return [m, k, c, 0.0], [a in dof for a in "xyz"]
+    return [m, k, c, *turn], [a in dof for a in "xyz"]
 
 
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
@@ -979,10 +993,17 @@ class Solver:
             - ``stiffness`` k, or ``reduced_velocity`` U* = U / (f_n D) with
               the flow speed ``U`` and body size ``D`` (f_n = sqrt(k/m) / 2 pi),
             - ``damping``: damping ratio zeta (default 0),
-            - ``dof``: free axes, e.g. "y" (default, transverse) or "xy".
+            - ``dof``: free axes, e.g. "y" (default, transverse) or "xy";
+            - ``inertia`` I (2D): the flow turns the body about its centre too,
+              ``I a'' + c_t a' + k_t a = T`` with the angle ``a`` since it was
+              added, the torque ``T`` and ``c_t = 2 zeta sqrt(k_t I)``;
+            - ``torsion`` k_t, the torque per radian (default 0: nothing holds
+              it back). With ``inertia`` and none of the keys for a shift the
+              body only turns.
 
-            On the free axes ``velocity`` is the initial velocity. See
-            :meth:`body_displacement`, :meth:`body_velocity`, :meth:`body_history`.
+            On the free axes ``velocity`` (and ``angular_velocity``) is the
+            value at the start. See :meth:`body_displacement`,
+            :meth:`body_velocity`, :meth:`body_history`.
         porosity, permeability, forchheimer: with ``porosity`` the shape is
             not a solid body: the cells whose centre is inside it (the rule
             of ``method="staircase"`` and of :mod:`lattiflow.geometry`) become
@@ -1205,10 +1226,15 @@ class Solver:
         added (or since the last ``clear=True``): a dict of arrays of shape
         (steps, dim), ``displacement`` and ``velocity`` at the end of each
         step and ``force``, the hydrodynamic force during the step (minus the
-        marker forces plus the inertia of the fluid inside the body)."""
-        h = _np.asarray(self._c.body_history(int(id), bool(clear))).reshape(-1, 3, 3)
+        marker forces plus the inertia of the fluid inside the body); and, in
+        2D one number per step, in 3D three: ``angle`` (radians, turned since
+        it was added), ``angular_velocity`` and ``torque``, that of the fluid
+        about the centre of the body during the step."""
+        h = _np.asarray(self._c.body_history(int(id), bool(clear))).reshape(-1, 6, 3)
         d = self.dim
-        return {"displacement": h[:, 0, :d], "velocity": h[:, 1, :d], "force": h[:, 2, :d]}
+        turn = 2 if d == 2 else slice(None)
+        return {"displacement": h[:, 0, :d], "velocity": h[:, 1, :d], "force": h[:, 2, :d],
+                "angle": h[:, 3, turn], "angular_velocity": h[:, 4, turn], "torque": h[:, 5, turn]}
 
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
         """Hydrodynamic force and torque (about ``centre``) on the cells of

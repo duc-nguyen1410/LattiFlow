@@ -9,7 +9,9 @@
 // (IbmMoments::change). F_ibm and S are linear in the velocity of the body:
 //   F_h(v') = F_h(v) - (R - S_R) (v' - v),
 // R and S_R: the marker force and its part inside for the velocity 1 in a fluid at
-// rest. So, one kernel or loop per line:
+// rest. The same holds for the torque and the angular momentum about the centre when the
+// flow turns the body: v is then (velocity, angular velocity), R and S_R are matrices.
+// So, one kernel or loop per line (2. and 3. for each way to move):
 //   1. IbmBodyForce, IbmInnerSum    F_h(v), v = velocity before the step
 //   2. IbmInterpolate, IbmSpread    the marker forces for the velocity 1
 //   3. IbmBodyForce, IbmInnerSum    R, S_R
@@ -43,6 +45,8 @@ struct IbmAtRest {
 // points move with the body: the momentum j* that a cell had after the step before is
 // taken at the points of that step. With all of it at the points of today, a stream
 // through the smooth edge would count as a force on the body.
+// Moments as in IbmBodyForce, all about the centre of today: so the angular momentum of body
+// and fluid about a fixed point is kept.
 template <int Dim, class MomView, class CView, class MView>
 struct IbmInnerSum {
   using value_type = double[];
@@ -52,7 +56,7 @@ struct IbmInnerSum {
   BodyState s;  // c: centre, R: rotation since then; V, W: the last step of the body
   bool change;
   int nx, ny, nz;
-  unsigned value_count = 3;
+  unsigned value_count = 12;
 
   KOKKOS_FUNCTION void operator()(const int p, value_type sum) const {
     double X[3];
@@ -79,35 +83,55 @@ struct IbmInnerSum {
           if (change)  // j* = rho u0 - change, but for a constant (half of the other forces)
             for (int a = 0; a < Dim; ++a) {
               const double gain = mom(x, y, z, 4 + a), j = double(mom(x, y, z, 0)) * mom(x, y, z, 1 + a);
-              sum[a] += d * (before ? gain - j : j);
+              put(a, d * (before ? gain - j : j), X, sum);
             }
           if (before) continue;
-          sum[0] += d * fx(x, y, z);
-          sum[1] += d * fy(x, y, z);
-          if constexpr (Dim == 3) sum[2] += d * fz(x, y, z);
+          put(0, d * fx(x, y, z), X, sum);
+          put(1, d * fy(x, y, z), X, sum);
+          if constexpr (Dim == 3) put(2, d * fz(x, y, z), X, sum);
         }
   }
+  KOKKOS_FUNCTION void put(const int a, const double F, const double* X, value_type sum) const {
+    sum[a] += F;
+    for (int k = 0; k < Dim; ++k) sum[3 + 3 * a + k] += F * (X[k] - s.c[k]);
+  }
   KOKKOS_FUNCTION void init(value_type sum) const {
-    for (int a = 0; a < 3; ++a) sum[a] = 0;
+    for (int a = 0; a < 12; ++a) sum[a] = 0;
   }
   KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
-    for (int a = 0; a < 3; ++a) dst[a] += src[a];
+    for (int a = 0; a < 12; ++a) dst[a] += src[a];
   }
 };
 
-// F_m += dV times the marker force for the velocity 1 (state: V = dV of each body).
+// F_m += dV times the marker force for the velocity 1 and dW times that for the angular
+// velocity 1 (state: V = dV and W = dW of each body).
 template <class MView, class IView, class BView>
 struct IbmAddResponse {
-  MView unit, force, dforce;
+  Kokkos::Array<MView, 4> unit;  // velocity, then angular velocity about x, y, z
+  MView force, dforce;
   IView body;
   BView state;
   KOKKOS_FUNCTION void operator()(const int m) const {
+    const BodyState& s = state(body(m));
     for (int a = 0; a < 3; ++a) {
-      dforce(m, a) = state(body(m)).V[a] * unit(m, a);
+      dforce(m, a) = s.V[a] != 0 ? s.V[a] * unit[0](m, a) : 0.0;
+      for (int k = 0; k < 3; ++k)
+        if (s.W[k] != 0) dforce(m, a) += s.W[k] * unit[1 + k](m, a);
       force(m, a) += dforce(m, a);
     }
   }
 };
+
+// The force and the torque (F, T) from the 12 sums of IbmBodyForce or IbmInnerSum; with
+// `only` >= 0 those of the component `only` of the force alone.
+inline void force_torque(const double (&sum)[12], double (&out)[6], int only = -1) {
+  const auto G = [&](int a, int b) { return only < 0 || a == only ? sum[3 + 3 * a + b] : 0.0; };
+  for (int a = 0; a < 3; ++a) {
+    out[a] = only < 0 || a == only ? sum[a] : 0.0;
+    const int i = (a + 1) % 3, j = (a + 2) % 3;
+    out[3 + a] = G(j, i) - G(i, j);  // T = r x F
+  }
+}
 
 // One spring-mounted body in the call below.
 template <class MView>
@@ -116,15 +140,19 @@ struct SpringInStep {
   SpringBody* dyn;
   BodyState now;  // centre and velocity
   MView inside;   // the points inside, from the centre
-  double F[3] = {0, 0, 0}, dx[3] = {0, 0, 0}, inertia[3] = {0, 0, 0};  // results: F_ibm, displacement, S + J
+  // results, forces and then torques about the centre: F_ibm, displacement and angle, S + J
+  double F[6] = {}, dx[6] = {}, inertia[6] = {};
+  double R[6][6] = {}, SR[6][6] = {};  // [i][j]: the force i for the velocity 1 along j
 };
 
 // Fields f and unit (force of the markers and that for the velocity 1): callable (x, y, z);
-// mom: (x, y, z, 7) from IbmMoments. unit and unit_force come in as zeros. state: overwritten.
-template <int Dim, class Exec, class Real, class MomView, class CView, class MView, class WView,
+// mom: (x, y, z, 7) from IbmMoments. clear_unit() sets unit to 0. unit_force: made here when it
+// is needed. state: overwritten.
+template <int Dim, class Exec, class Real, class MomView, class CView, class Clear, class MView, class WView,
           class IView, class BView>
-void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit)[3], const MView& pos,
-                     const MView& force, const MView& dforce, const MView& unit_force, const WView& w,
+void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit)[3], const Clear& clear_unit,
+                     const MView& pos, const MView& force, const MView& dforce,
+                     Kokkos::Array<MView, 4>& unit_force, const WView& w,
                      const IView& body, const BView& state,
                      const typename BView::host_mirror_type& state_host, const int (&n)[3],
                      std::vector<SpringInStep<MView>>& bodies) {
@@ -133,43 +161,86 @@ void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit
   using Inner = IbmInnerSum<Dim, MomView, CView, MView>;
   using Spread = IbmSpread<Dim, Real, MView, WView, CView>;
   const Kokkos::RangePolicy<Exec> markers(0, int(pos.extent(0)));
-  for (std::size_t b = 0; b < state_host.extent(0); ++b) state_host(b) = BodyState{};
-  for (const auto& s : bodies)
-    for (int a = 0; a < 3; ++a) state_host(s.body).V[a] = s.dyn->free[a];
-  Kokkos::deep_copy(state, state_host);
-  for (int it = 0; it < kIbmIterations; ++it) {
-    Kokkos::parallel_for("lattiflow::spring_interpolate", markers,
-                         IbmInterpolate<Dim, Rest, CView, MView, IView, BView>{
-                             Rest{mom}, unit[0], unit[1], unit[2], pos, body, state, unit_force, dforce,
-                             n[0], n[1], n[2]});
-    Kokkos::parallel_for("lattiflow::spring_spread", markers,
-                         Spread{pos, dforce, w, unit[0], unit[1], unit[2], n[0], n[1], n[2]});
-  }
-  for (auto& s : bodies) {
+  // The sums over the markers of body s and over the fluid inside it, for the forces F_m with the field g.
+  const auto sums = [&](const SpringInStep<MView>& s, const MView& F_m, const CView (&g)[3], bool change,
+                        double (&F)[12], double (&S)[12]) {
     BodyState frame = s.now;
     for (int a = 0; a < 3; ++a) frame.W[a] = s.dyn->turn[a];
     step_rotation(frame);
     for (int a = 0; a < 3; ++a) frame.W[a] = s.now.W[a];
-    const Kokkos::RangePolicy<Exec> points(0, int(s.inside.extent(0)));
-    double R[3] = {0, 0, 0}, SR[3] = {0, 0, 0}, F[3], Fh[3], r[3];
-    Kokkos::parallel_reduce("lattiflow::spring_force", markers, Force{force, w, body, s.body}, s.F);
-    Kokkos::parallel_reduce("lattiflow::spring_force", markers, Force{unit_force, w, body, s.body}, R);
-    Kokkos::parallel_reduce("lattiflow::spring_inside", points,
-                            Inner{mom, f[0], f[1], f[2], s.inside, frame, true, n[0], n[1], n[2]}, s.inertia);
-    Kokkos::parallel_reduce("lattiflow::spring_inside", points,
-                            Inner{mom, unit[0], unit[1], unit[2], s.inside, frame, false, n[0], n[1], n[2]}, SR);
-    for (int a = 0; a < 3; ++a) {
-      F[a] = s.F[a] + s.inertia[a];
-      r[a] = -R[a] - SR[a];
+    Kokkos::parallel_reduce("lattiflow::spring_force", markers,
+                            Force{F_m, pos, w, body, s.body, {s.now.c[0], s.now.c[1], s.now.c[2]}}, F);
+    Kokkos::parallel_reduce("lattiflow::spring_inside", Kokkos::RangePolicy<Exec>(0, int(s.inside.extent(0))),
+                            Inner{mom, g[0], g[1], g[2], s.inside, frame, change, n[0], n[1], n[2]}, S);
+  };
+  double F[12], S[12];
+  for (auto& s : bodies) {
+    sums(s, force, f, true, F, S);
+    force_torque(F, s.F);
+    force_torque(S, s.inertia);
+  }
+  // Way 0: the velocity 1 along every free axis; the components of the marker force do not act on
+  // one another, so one pass gives the response to each. Ways 1 to 3: turning about x, y, z.
+  for (int way = 0; way < 4; ++way) {
+    const auto moves = [&](const SpringInStep<MView>& s) {
+      return way == 0 ? s.dyn->free[0] || s.dyn->free[1] || s.dyn->free[2] : s.dyn->free[2 + way];
+    };
+    bool any = false;
+    for (std::size_t b = 0; b < state_host.extent(0); ++b) state_host(b) = BodyState{};
+    for (const auto& s : bodies) {
+      if (!moves(s)) continue;
+      any = true;
+      BodyState& one = state_host(s.body);
+      for (int a = 0; a < 3; ++a) {
+        one.c[a] = s.now.c[a];
+        one.V[a] = way == 0 && s.dyn->free[a];
+        one.W[a] = way == a + 1;
+      }
     }
-    s.dyn->step(F, 1.0, s.dx, Fh, r);
-    for (int a = 0; a < 3; ++a) {
-      const double dv = s.dyn->free[a] ? s.dyn->v[a] - s.now.V[a] : 0.0;
-      s.F[a] += R[a] * dv;
-      s.inertia[a] += SR[a] * dv;
-      state_host(s.body).V[a] = dv;
-      s.dyn->turn[a] += s.now.W[a];
+    if (!any) continue;
+    MView& F_m = unit_force[way];
+    if (F_m.extent(0) != pos.extent(0)) F_m = MView("lattiflow::spring_unit_force", pos.extent(0));
+    Kokkos::deep_copy(F_m, 0.0);
+    clear_unit();
+    Kokkos::deep_copy(state, state_host);
+    for (int it = 0; it < kIbmIterations; ++it) {
+      Kokkos::parallel_for("lattiflow::spring_interpolate", markers,
+                           IbmInterpolate<Dim, Rest, CView, MView, IView, BView>{
+                               Rest{mom}, unit[0], unit[1], unit[2], pos, body, state, F_m, dforce,
+                               n[0], n[1], n[2]});
+      Kokkos::parallel_for("lattiflow::spring_spread", markers,
+                           Spread{pos, dforce, w, unit[0], unit[1], unit[2], n[0], n[1], n[2]});
     }
+    for (auto& s : bodies) {
+      if (!moves(s)) continue;
+      sums(s, F_m, unit, false, F, S);
+      for (int j = way == 0 ? 0 : 2 + way; j < (way == 0 ? 3 : 3 + way); ++j) {
+        double r[6], sr[6];
+        force_torque(F, r, way == 0 ? j : -1);
+        force_torque(S, sr, way == 0 ? j : -1);
+        for (int i = 0; i < 6; ++i) s.R[i][j] = r[i], s.SR[i][j] = sr[i];
+      }
+    }
+  }
+  for (std::size_t b = 0; b < state_host.extent(0); ++b) state_host(b) = BodyState{};
+  for (auto& s : bodies) {
+    double Fh[6], A[6][6];
+    for (int i = 0; i < 6; ++i) {
+      Fh[i] = s.F[i] + s.inertia[i];
+      for (int j = 0; j < 6; ++j) A[i][j] = -s.R[i][j] - s.SR[i][j];
+    }
+    s.dyn->step(Fh, 1.0, s.dx, A);
+    for (int j = 0; j < 6; ++j) {
+      if (!s.dyn->free[j]) continue;
+      const double dq = j < 3 ? s.dyn->v[j] - s.now.V[j] : s.dyn->w[j - 3] - s.now.W[j - 3];
+      for (int i = 0; i < 6; ++i) {
+        s.F[i] += s.R[i][j] * dq;
+        s.inertia[i] += s.SR[i][j] * dq;
+      }
+      (j < 3 ? state_host(s.body).V[j] : state_host(s.body).W[j - 3]) = dq;
+    }
+    for (int a = 0; a < 3; ++a)
+      if (!s.dyn->free[3 + a]) s.dyn->turn[a] += s.now.W[a];
   }
   Kokkos::deep_copy(state, state_host);
   Kokkos::parallel_for("lattiflow::spring_response", markers,

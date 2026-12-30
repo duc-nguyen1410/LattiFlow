@@ -247,12 +247,17 @@ enum class WallMethod {
 // x = displacement of the centre from where the body was added. Lattice units
 // (fluid density 1; 2D: per unit length), so the mass ratio is
 // m* = mass / body volume (2D: area). Checked in 2D for m* = 0.5 and above
-// (docs/methods.md §13.1). Rotation stays prescribed.
+// (docs/methods.md §13.1). With `inertia` the flow turns the body about its centre too (2D),
+//   I a'' + c_t a' + k_t a = T,   c_t = 2 zeta sqrt(k_t I),
+// a = angle since the body was added. Either or both; the motion that is not free is prescribed.
 struct SpringMount {
-  double mass = 0.0;       // m; 0 = no spring mount (prescribed motion only)
+  double mass = 0.0;       // m; 0 = no motion along the axes but the prescribed one
   double stiffness = 0.0;  // k, the same on every free axis
   double damping = 0.0;    // damping ratio zeta
   std::array<bool, 3> dof{false, true, false};  // free axes (default: y, transverse)
+  double inertia = 0.0;    // I about the centre; 0 = turns only as prescribed
+  double torsion = 0.0;    // k_t, torque per radian
+  bool used() const { return mass > 0 || inertia > 0; }
 };
 
 struct GeometryOptions {
@@ -261,19 +266,29 @@ struct GeometryOptions {
   // Prescribed rigid motion (lattice units) of an IBM body; change it later
   // with set_body_motion(). Rotation is about the body centre (the centroid
   // of its surface), which moves with `velocity`. 2D: angular_velocity[2].
-  // On the free axes of a spring-mounted body, `velocity` is the initial velocity.
+  // On the free axes of a spring-mounted body, `velocity` is the initial velocity (a body
+  // that the flow turns: also `angular_velocity`).
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
-  SpringMount spring;  // mass > 0: spring-mounted body (IBM)
+  SpringMount spring;  // mass or inertia > 0: spring-mounted body (IBM)
   // The shape is a vessel: the fluid is inside it and every cell outside it is solid. The surface must
   // be closed. Only at rest, with Interpolated (Auto) or Staircase walls.
   bool fluid_inside = false;
 };
 
+// The spring mount as the solvers take it.
+inline void check_spring(const SpringMount& sp, int dim) {
+  if (sp.stiffness < 0 || sp.damping < 0 || sp.torsion < 0)
+    throw std::invalid_argument("lattiflow::add_geometry: spring stiffness, torsion and damping must be >= 0");
+  if (sp.inertia > 0 && dim == 3)
+    throw std::invalid_argument("lattiflow::add_geometry: a body on a spring that the flow turns (inertia) is "
+                                "for 2D");
+}
+
 // Whether a vessel is given together with what only a body in the flow can have.
 inline void check_vessel(const GeometryOptions& o) {
   if (!o.fluid_inside) return;
-  bool moves = o.method == WallMethod::IBM || o.spring.mass > 0;
+  bool moves = o.method == WallMethod::IBM || o.spring.used();
   for (int a = 0; a < 3; ++a) moves = moves || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
   if (moves)
     throw std::invalid_argument("lattiflow::add_geometry: a shape with the fluid inside does not move: no velocity, "
@@ -296,6 +311,9 @@ struct BodyRecord {
   std::array<double, 3> displacement;  // centre - initial centre, end of the step
   std::array<double, 3> velocity;      // end of the step
   std::array<double, 3> force;         // hydrodynamic force during the step
+  std::array<double, 3> angle;             // turned since the body was added (radians), end of the step
+  std::array<double, 3> angular_velocity;  // end of the step
+  std::array<double, 3> torque;            // hydrodynamic torque about the centre during the step
 };
 
 using CellId = std::uint8_t;
@@ -713,7 +731,7 @@ class Solver {
   virtual double scalar_flux(CellId id, int s) = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
   // moves by `velocity` every time step and turns about its centre. The free
-  // axes of a spring-mounted body ignore `velocity`.
+  // axes of a spring-mounted body ignore `velocity` (and `angular_velocity`, if the flow turns it).
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   // Current centre of an IBM body (centroid of its surface, lattice units).

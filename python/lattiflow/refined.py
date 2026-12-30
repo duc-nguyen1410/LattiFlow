@@ -731,8 +731,9 @@ class RefinedSolver:
     def body_history(self, id: int, clear: bool = False) -> dict:
         """Time history of a spring-mounted body, as :meth:`Solver.body_history`:
         one row per level-0 step (a step of :meth:`run`), level-0 units.
-        ``displacement`` and ``velocity`` are at the end of the step, ``force``
-        is the mean over the 2^L steps of the body's level in it (the value of
+        ``displacement``, ``velocity``, ``angle`` and ``angular_velocity`` are
+        at the end of the step, ``force`` and ``torque`` are the mean over the
+        2^L steps of the body's level in it (``force``: the value of
         :meth:`boundary_force` after that step). ``id`` is the body id of
         :meth:`add_geometry`; ``clear=True`` empties the record after reading."""
         return Solver.body_history(self, id, clear)

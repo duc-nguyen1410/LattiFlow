@@ -194,26 +194,32 @@ struct IbmMove {
   }
 };
 
-// Force of the markers of body b on the body, -sum_m F_m w_m (an array
-// reduction over the markers; spring-mounted bodies).
+// Force of the markers of body b on the body, -sum_m F_m w_m, and its moments (an array
+// reduction over the markers; spring-mounted bodies): F_a at a, F_a r_b at 3 + 3 a + b, with
+// r from the centre c. The torque of the component a alone is needed too: spring_coupling.hpp.
 template <class MView, class WView, class IView>
 struct IbmBodyForce {
   using value_type = double[];
-  MView force;
+  MView force, pos;
   WView weight;
   IView body;
   int b;
-  unsigned value_count = 3;
+  double c[3];
+  unsigned value_count = 12;
 
   KOKKOS_FUNCTION void operator()(const int m, value_type sum) const {
     if (body(m) != b) return;
-    for (int a = 0; a < 3; ++a) sum[a] -= force(m, a) * weight(m);
+    for (int a = 0; a < 3; ++a) {
+      const double F = -force(m, a) * weight(m);
+      sum[a] += F;
+      for (int k = 0; k < 3; ++k) sum[3 + 3 * a + k] += F * (pos(m, k) - c[k]);
+    }
   }
   KOKKOS_FUNCTION void init(value_type sum) const {
-    for (int a = 0; a < 3; ++a) sum[a] = 0;
+    for (int a = 0; a < 12; ++a) sum[a] = 0;
   }
   KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
-    for (int a = 0; a < 3; ++a) dst[a] += src[a];
+    for (int a = 0; a < 12; ++a) dst[a] += src[a];
   }
 };
 

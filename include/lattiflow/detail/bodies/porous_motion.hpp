@@ -418,9 +418,8 @@ class PorousMotion {
     set_zone(b, zone);
     set_motion(b, o.velocity, o.angular_velocity);
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
-    if (o.spring.mass > 0) {
-      if (o.spring.stiffness < 0 || o.spring.damping < 0)
-        throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
+    if (o.spring.used()) {
+      check_porous_spring(o.spring, S::dim);
       b.spring = true;
       b.dyn.m = o.spring.mass;  // the solid matrix; the pore fluid acts through the drag
       b.dyn.k = o.spring.stiffness;
@@ -560,6 +559,9 @@ class PorousMotion {
           rec.displacement[a] = b.s.c[a] + b.s.V[a] - b.c0[a];
           rec.velocity[a] = b.dyn.free[a] ? b.dyn.v[a] : b.s.V[a];
           rec.force[a] = sum[a];
+          rec.angle[a] = b.dyn.turn[a] += b.s.W[a];
+          rec.angular_velocity[a] = b.s.W[a];
+          rec.torque[a] = sum[3 + a];
         }
         b.history.push_back(rec);
       }

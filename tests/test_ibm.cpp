@@ -221,9 +221,9 @@ void spring_free_decay() {
       std::vector<double> x;
       double err = 0;
       for (int n = 1; n <= int(20 * Tn); ++n) {
-        const double F[3] = {0, 0, 0};
-        double dx[3], Fh[3];
-        b.step(F, 1.0, dx, Fh);
+        const double F[6] = {0, 0, 0, 0, 0, 0};
+        double dx[6];
+        b.step(F, 1.0, dx);
         x.push_back(b.x[1]);
         err = worst(err, std::abs(b.x[1] - A * std::exp(-zeta * w * n) * std::sin(wd * n)));
       }

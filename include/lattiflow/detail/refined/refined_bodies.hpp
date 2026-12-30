@@ -233,7 +233,7 @@ std::array<double, 6> RefinedKokkosSolver<S, Exec, Real, B>::porous_force(CellId
 
 template <class S, class Exec, class Real, int B>
 bool RefinedKokkosSolver<S, Exec, Real, B>::is_wall_body(const GeometryOptions& o) {
-  bool moving = o.spring.mass > 0;
+  bool moving = o.spring.used();
   for (int a = 0; a < 3; ++a)
     moving = moving || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
   if (o.method == WallMethod::Interpolated && moving)
