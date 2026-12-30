@@ -1206,7 +1206,7 @@ class KokkosSolver final
     bool rules_known = false;
   } fine_;
   void fine_setup(ScalarField& sc);
-  void fine_fill(const ScalarField& sc);
+  void fine_fill(const CView& fine, const CView& c);
   void fine_mean(const CView& fine, const CView& c);
   template <int R>
   double fine_split();

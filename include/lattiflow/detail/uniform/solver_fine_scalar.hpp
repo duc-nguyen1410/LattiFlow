@@ -96,9 +96,8 @@ void KokkosSolver<S, Exec, Real>::fine_setup(ScalarField& sc) {
 }
 
 template <class S, class Exec, class Real>
-void KokkosSolver<S, Exec, Real>::fine_fill(const ScalarField& sc) {
-  if (!sc.fine.data()) return;
-  const CView fine = sc.fine, c = sc.c;
+void KokkosSolver<S, Exec, Real>::fine_fill(const CView& fine, const CView& c) {
+  if (!fine.data()) return;
   const int lg = fine_.r / 2;
   Kokkos::parallel_for(
       "lattiflow::fine_fill", fine_cells(),

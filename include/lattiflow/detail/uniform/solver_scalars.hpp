@@ -110,7 +110,7 @@ void KokkosSolver<S, Exec, Real>::set_scalar_uniform(double value, int s) {
   }
   if (sc.fv) {
     Kokkos::deep_copy(sc.c, Real(value));
-    fine_fill(sc);
+    fine_fill(sc.fine, sc.c);
     fv_reset_midpoint(sc);
     sc.have_prev = false;
     if (is_ice_salt(s)) fill_heat(true);
@@ -143,7 +143,7 @@ void KokkosSolver<S, Exec, Real>::set_scalar(const std::vector<double>& values, 
   if (sc.fv) {
     Kokkos::deep_copy(sc.c, cells_from<Real, CView, Exec>(dv, cfg_.nx, cfg_.ny, cfg_.nz,
                                                           "lattiflow::scalar_values"));
-    fine_fill(sc);
+    fine_fill(sc.fine, sc.c);
     fv_reset_midpoint(sc);
     sc.have_prev = false;
     if (is_ice_salt(s)) fill_heat(true);
