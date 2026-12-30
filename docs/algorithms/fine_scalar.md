@@ -35,8 +35,9 @@ densities $\rho_0$, $\rho_1$ at the start and the end. Then:
    and the diffusion in the fine cells need.
 3. **Take the mean** over the $r^d$ fine cells. The buoyancy, reactions and the output use it.
 
-Sources, a sponge layer, a reaction and the flux that a shape gives (`scalar_bc="flux"` of `add_geometry`) have one value per
-coarse cell. Walls and bodies keep the shape that they have on the coarse cells.
+Sources, a sponge layer and a reaction have one value per coarse cell. Walls and bodies keep the steps that they have on the
+coarse cells. What a shape gives off per area (`scalar_bc="flux"` of `add_geometry`) enters only the fine cells that touch it
+(`fine_source()`). The amount fits the area of the shape, not the larger area of its cell faces.
 
 ## With ice
 
@@ -62,6 +63,15 @@ A wave with 16 and 8 cells per wavelength in a uniform flow, 2D, largest error a
 | 32 for everything | 0.00078 |
 | 16, the scalar 4 times finer | 0.000041 |
 | 64 for everything | 0.000041 |
+
+A wall or shape that gives off salt (`scalar_bc="flux"`) into water at rest, box of side 1 with 32 cells: beside a flat wall and
+a square the largest salinity is the same as on a grid this fine for everything. A rod of radius 0.25 keeps the steps of the
+coarse cells. Its largest salinity against that grid:
+
+| Layer $\sqrt{Dt}$ in coarse cells | 0.1 | 1 |
+|---|---|---|
+| 2 times finer | −0.7 % | +8 % |
+| 4 times finer | +0.8 % | +15 % |
 
 Freezing of salt water, salt 100 times slower than heat: front minus exact front, in % of the unit length, while the front goes
 through the last four cells of 0.8 lengths
@@ -99,16 +109,5 @@ repeats them and draws the picture; with `64:4 128:1 128:2 256:2` it prints the 
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
 `turbulent_prandtl`. All scalars on finer cells have the same $r$. No restart file, as for every finite-volume scalar, and not in
-`lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.
-
-A round or slanted shape that gives off this scalar itself (`scalar_bc="flux"`): the amount is right, but values below 0
-appear beside the shape while the layer is thinner than half a cell of the flow. The cell faces of such a shape have more
-area than the shape. What they give too much is taken back with one value per coarse cell, so also from fine cells that
-do not touch the shape. A rod 16 cells across in water at rest, lowest value in % of the largest one:
-
-| Layer $\sqrt{Dt}$ in cells of the flow | 0.1 | 0.3 | 1 |
-|---|---|---|---|
-| 2 times finer | −19 | −2 | 0 |
-| 4 times finer | −10 | −5 | 0 |
-
-Shapes whose faces lie along the grid need no correction and have no such values.
+`lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values per cell of the flow for each such scalar, $r^d$ more if a shape gives it off as a flux, and
+$(1 + d)\,r^d$ once.
