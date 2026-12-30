@@ -110,6 +110,10 @@ jobs:
     if: inputs.from_run == ''
     needs: wheels-windows
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0, 1]  # every other test file: all in one job take almost the 6 h that a job may run
     defaults:
       run:
         shell: bash
@@ -124,7 +128,7 @@ jobs:
           path: dist/
       - run: pip install dist/*.whl pytest scipy matplotlib h5py vtk pillow
       - run: python -c "import lattiflow; assert lattiflow._core.single_precision_available()"
-      - run: cd "$RUNNER_TEMP" && python -m pytest -q -rs -p no:cacheprovider "$GITHUB_WORKSPACE/python/tests"
+      - run: cd "$RUNNER_TEMP" && python -m pytest -q -rs -p no:cacheprovider $(ls "$GITHUB_WORKSPACE"/python/tests/test_*.py | awk "NR % 2 == ${{ matrix.half }}")
 
   # The source package is what pip compiles on Windows with Python 3.10 and 3.11, which have no wheel.
   sdist-windows:
