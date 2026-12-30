@@ -39,12 +39,14 @@ It prints
 
 ```text
 the Smagorinsky model (LES) cannot be combined with a viscosity per cell
-(set_viscosity): both set the viscosity of a cell. Way out: put the eddy viscosity
-into the formula.
+(set_viscosity): both set the viscosity of a cell. Way out: put the eddy
+viscosity into the formula.
 ```
 
-`print(lf.combinations.table())` prints the whole table, and
-[`lf.check(sim)`](preflight.md) reads it too.
+On a refined grid the message may come only at the first `run()`, because the grid is built then.
+To see it before a run, call [`lf.check(sim)`](preflight.md).
+
+`print(lf.combinations.table())` prints the whole table.
 
 ## Reasons and ways out
 
