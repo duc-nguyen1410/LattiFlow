@@ -54,6 +54,7 @@
 #include "lattiflow/detail/adjoint/shape_adjoint.hpp"
 #include "lattiflow/detail/adjoint/unsteady_adjoint.hpp"
 #include "lattiflow/detail/cell/fine_scalar.hpp"
+#include "lattiflow/detail/cell/flat_ice.hpp"
 #include "lattiflow/detail/cell/boundary.hpp"
 #include "lattiflow/detail/cell/boundary_table.hpp"
 #include "lattiflow/detail/output/checkpoint.hpp"
@@ -309,6 +310,9 @@ class KokkosSolver final
   // Ice (solver_ice.hpp), advanced after each flow step by advance_ice().
   void add_ice(const Ice& ice, const std::vector<double>& share) override;
   std::vector<double> liquid_fraction() const override;
+  // Flat ice at a wall (solver_flat_ice.hpp), part of every flow step and of the windows of the salt.
+  void add_ice(const Ice& ice, CellId wall) override;
+  std::vector<double> melting_rate(CellId wall) override;
   double ice_needles() const override;
 
   int num_scalars() const override { return int(scalars_.size()); }
@@ -892,6 +896,8 @@ class KokkosSolver final
       if constexpr (Scalars)
         for (int s = 0; area_flux_.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
           if (!scalars_[s].fv) add_area_flux(s, scalars_[s].h, CView());
+      if constexpr (Scalars)
+        if (!flat_ice_.empty()) flat_ice_heat();
       if constexpr (Sources && S::dim == 3) {
         if (rot_.data() != nullptr)  // a rotation per plane: its own kernels
           stream_collide<General, Scalars, Sources>(ForcingRotT(F, rot_), model);
@@ -938,6 +944,7 @@ class KokkosSolver final
   void advance(int steps) {
     if (steps > 0 && tracers_.any()) start_tracers();
     if (steps > 0) find_area_flux();
+    if (steps > 0 && !flat_ice_.empty()) check_flat_ice("run"), flat_ice_start();
     if (ice_.on)
       advance_ice(steps);
     else if (any_fv())
@@ -947,7 +954,7 @@ class KokkosSolver final
     if (steps == 0) return;
     fluxes_.start(false, 1, flow_step_);  // h_next: the populations that the last step started from
     fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) {
-      return lattice_wall_flux(e.id, e.s, scalars_[e.s].h_next) + area_flux_sum(e.id, e.s);
+      return lattice_wall_flux(e.id, e.s, scalars_[e.s].h_next) + area_flux_sum(e.id, e.s) + flat_ice_flux(e.id, e.s, false);
     });
   }
 
@@ -1216,7 +1223,7 @@ class KokkosSolver final
   void fine_mean(const CView& fine, const CView& c);
   template <int R>
   double fine_split();
-  CoarseOf<CView> fine_source(int s);
+  CoarseOf<CView> fine_source(int s, int m);
   void fine_update(int s, int m);
   std::vector<double> finer_scalar(int s) const override;
   int scalar_finer(int s) const override { return field(s, "scalar_finer").fine.data() ? fine_.r : 1; }
@@ -1244,6 +1251,21 @@ class KokkosSolver final
   void find_area_flux();
   void add_area_flux(int s, const FView& h, const CView& q) const;
   double area_flux_sum(CellId id, int s) const;
+
+  // ---- flat ice (solver_flat_ice.hpp) ----------------------------------------------
+  void check_flat_ice(const char* call) const;  // throws if a wall or a scalar of it does not fit
+  void find_flat_ice();                         // its links, after a change of the cell ids
+  bool flat_ice_gives(int s) const {  // salt
+    for (const auto& w : flat_ice_)
+      if (w.ice.salt == s) return true;
+    return false;
+  }
+  auto flat_ice_cell(const FlatIce<DeviceT>& w) const;
+  void flat_ice_start();                             // a window of m steps: S_b
+  void flat_ice_heat();                              // before every step: the heat, into the temperature
+  void flat_ice_salt(int s, const CView& q, int m) const;  // after them: into the source of the salt, per step
+  // What it gives to scalar s: in the last step (salt: the last window), or now: in the next one.
+  double flat_ice_flux(CellId id, int s, bool now) const;
 
  private:
   Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fv_cells() const {
@@ -1476,6 +1498,8 @@ class KokkosSolver final
   std::set<CellId> interpolated_;  // bodies whose walls are interpolated
   FluxRecord fluxes_;              // scalar_flux()
   AreaFlux<Real, DeviceT> area_flux_;
+  std::vector<FlatIce<DeviceT>> flat_ice_;
+  bool flat_ice_known_ = false;    // their links
   CellId vessel_ = kFluid;         // the wall of the shape with the fluid inside
   bool openings_ = false;          // mark_opening() was called
   FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
@@ -1555,6 +1579,7 @@ class KokkosSolver final
 #include "lattiflow/detail/uniform/solver_forcing.hpp"
 #include "lattiflow/detail/uniform/solver_particles.hpp"
 #include "lattiflow/detail/uniform/solver_fine_scalar.hpp"
+#include "lattiflow/detail/uniform/solver_flat_ice.hpp"
 #include "lattiflow/detail/uniform/solver_fv_scalars.hpp"
 #include "lattiflow/detail/uniform/solver_ice.hpp"
 #include "lattiflow/detail/uniform/solver_phase.hpp"

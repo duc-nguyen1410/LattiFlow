@@ -1535,6 +1535,20 @@ class Solver:
                         -1 if salt is None else int(salt), float(melting_slope))
         self._in_use.add("ice")
 
+    def add_flat_ice(self, id: int, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,
+                     conductivity: float = 1.0, heat_capacity: float = 1.0, salt: int | None = None,
+                     melting_slope: float = 0.0) -> None:
+        """Flat ice at the wall ``id`` of :meth:`add_boundary`, as :meth:`Simulation.add_ice` with the name of a
+        face, here in lattice units. The wall is at rest, with no value or flux for the two scalars; one call per
+        wall. The other arguments: as :meth:`add_ice`."""
+        self._c.add_flat_ice(int(id), int(temperature), float(latent_heat), float(melting_point), float(conductivity),
+                             float(heat_capacity), -1 if salt is None else int(salt), float(melting_slope))
+
+    def melting_rate(self, id: int) -> _np.ndarray:
+        """How fast the flat ice at wall ``id`` (:meth:`add_flat_ice`) melts now, in cells per step, negative
+        where water freezes: shape ``shape``, 0 in the cells that are not beside it."""
+        return self._c.melting_rate(int(id)).reshape(self.shape)
+
     def liquid_fraction(self) -> _np.ndarray:
         """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""
         return self._c.liquid_fraction().reshape(self.shape)
