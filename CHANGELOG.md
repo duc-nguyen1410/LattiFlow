@@ -24,6 +24,7 @@ All notable changes to LattiFlow are listed here. The format follows
   mass; the flow does not feel them. The time step can be much longer than their response time. They stay where they meet a wall.
   Regular and refined grids, adaptive refinement included; in checkpoints. A warning says when a grain is too large or too fast for the law. Not
   with two fluids, `set_viscosity`, `set_rotation` and `buoyancy=` of `add_scalar` (use `expansion=`). Example `settling_grains.py`.
+- Example `dam_break.py`: water and air as two fluids, the front against measurements; up to Re 4000 with 128 cells across the column.
 - Heat on shapes: `Simulation.add_geometry(shape, scalar={"T": 1.0})` holds a scalar at a value on the surface of a shape at rest, and
   `scalar_bc="flux"` with it gives a flux per area of the shape, in the units and with the sign of `set_boundary`. Lattice and
   finite-volume scalars, 2D and 3D, regular and refined grids. Moving and porous shapes raise an error, and so does a flux with

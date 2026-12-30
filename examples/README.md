@@ -73,6 +73,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Two-phase flow** | | | | |
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
 | Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--adaptive`: small cells only around the interface, on blocks that move with it |
+| Dam break: a column of water falls and runs along the floor, water and air | [dam_break.py](dam_break.py) | `Simulation`, SI | 20 s | front against the measurements of Martin & Moyce (1952): 4.9 % behind on average at Re 500, 3.5 % at Re 4000 with `--cells 128`; real water (Re 61000) is out of reach |
 | Contact angle of two fluids at a wall | [drop_on_a_wall.py](drop_on_a_wall.py) | `Simulation`, SI units | 27 s | drops at rest on plates of 60, 90 and 120 degrees: 58.8, 88.8 and 119.6 degrees measured (printed) |
 | **Refined grids** | | | | |
 | Refinement, 2 to 4 levels, in fixed boxes or (`--adaptive`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 10 s on 8 cores of a server | refined against uniform grid: wake velocity, Strouhal number |
@@ -173,7 +174,7 @@ python examples/adjoint_shape.py --cells 96 --iterations 12 --device gpu   # fin
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
-`kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`,
+`kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`, `dam_break.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
 `gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`,
 `branching_vessel.py`, `cold_water.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
