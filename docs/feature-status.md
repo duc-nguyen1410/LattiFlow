@@ -137,7 +137,7 @@ The C++ interface gives no notice.
 | Staircase bodies | uniform, refined | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
 | Immersed boundary, static body | uniform, refined | C++, Python | `test_ibm.cpp` | |
 | Immersed boundary, prescribed motion | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_ibm.cpp`, `test_ibm.py`, `test_units_bodies.py` | |
-| Spring-mounted body, 2D | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_ibm.cpp`, `test_ibm.py`, `test_refined_ibm.cpp`, `test_refined_ibm.py`, `test_units_bodies.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 2 or more. Refined: the whole path must lie inside one level (checked every step). |
+| Spring-mounted body, 2D | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_ibm.cpp`, `test_ibm.py`, `test_refined_ibm.cpp`, `test_refined_ibm.py`, `test_units_bodies.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 0.5 or more, checked without flow against the exact solution of the linear flow equations; 12 cells per diameter or more. Refined: the whole path must lie inside one level (checked every step). |
 
 ### Scalars, buoyancy and porous media
 

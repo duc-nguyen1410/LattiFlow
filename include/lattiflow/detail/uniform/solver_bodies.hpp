@@ -417,6 +417,22 @@ auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail
                                              S::dim == 3 ? p[2] - b.s.c[2] : 0.0));
   set_motion(b.s, o.velocity, o.angular_velocity);
   b.volume = double(r.inside.size());
+  if (o.spring.mass > 0) {  // the points of the fluid inside: spring_coupling.hpp
+    const std::int64_t nz = cfg_.nz, yz = cfg_.ny * nz;
+    std::vector<std::array<double, 3>> cells;
+    for (const std::int64_t i : r.inside)
+      cells.push_back({double(i / yz) + 0.5, double(i % yz / nz) + 0.5, double(i % nz) + 0.5});
+    b.inside = MView("lattiflow::ibm_inside", cells.size());
+    auto h = Kokkos::create_mirror_view(b.inside);
+    for (std::size_t p = 0; p < cells.size(); ++p)
+      for (int a = 0; a < 3; ++a) h(p, a) = a < S::dim ? cells[p][a] - b.s.c[a] : 0.0;
+    Kokkos::deep_copy(b.inside, h);
+    MarkerSet inner;
+    add_inner_markers(inner, cells, S::dim);
+    pos.insert(pos.end(), inner.pos.begin(), inner.pos.end());
+    w.insert(w.end(), inner.weight.begin(), inner.weight.end());
+    body.resize(pos.size(), int(ibm_.size()));
+  }
   for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
   for (int a = 0; a < 3; ++a) b.c0[a] = b.s.c[a];
   if (o.spring.mass > 0) set_spring(b, o.spring);
@@ -430,7 +446,6 @@ void KokkosSolver<S, Exec, Real>::set_spring(IbmBody& b, const SpringMount& sp) 
   b.spring = true;
   has_springs_ = true;
   b.dyn.m = sp.mass;
-  b.dyn.m_fluid = b.volume;
   b.dyn.k = sp.stiffness;
   b.dyn.c = 2 * sp.damping * std::sqrt(sp.stiffness * sp.mass);
   for (int a = 0; a < 3; ++a) {
@@ -471,8 +486,9 @@ void KokkosSolver<S, Exec, Real>::upload_markers(const std::vector<std::array<do
   Kokkos::deep_copy(ib_body_, hb);
   if (ib_field_[0].extent(0) == 0)  // else move_porous() has made it
     for (auto& f : ib_field_) f = CView("lattiflow::ibm_field", cfg_.nx, cfg_.ny, cfg_.nz);
-  if (ib_mom_.extent(0) == 0)
-    ib_mom_ = FView("lattiflow::ibm_moments", cfg_.nx, cfg_.ny, cfg_.nz, 4);
+  const int nmom = has_springs_ ? 7 : 4;
+  if (int(ib_mom_.extent(3)) != nmom)
+    ib_mom_ = FView("lattiflow::ibm_moments", cfg_.nx, cfg_.ny, cfg_.nz, nmom);
 }
 
 template <class S, class Exec, class Real>
@@ -503,7 +519,7 @@ void KokkosSolver<S, Exec, Real>::ibm_forcing(const ForcingT& F) {
     Kokkos::parallel_for("lattiflow::ibm_moments",
                          Kokkos::RangePolicy<Exec>(0, size[0] * size[1] * size[2]),
                          Moments{f_, flags_, other, ib_mom_, lo[0], lo[1], lo[2], size[0],
-                                 size[1], cfg_.nx, cfg_.ny, cfg_.nz});
+                                 size[1], cfg_.nx, cfg_.ny, cfg_.nz, has_springs_});
   }
   const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
   using Interp = IbmInterpolate<S::dim, FView, CView, MView, IView, BView>;
@@ -517,12 +533,12 @@ void KokkosSolver<S, Exec, Real>::ibm_forcing(const ForcingT& F) {
                          Spread{ib_pos_, ib_dforce_, ib_w_, ib_field_[0], ib_field_[1],
                                 ib_field_[2], cfg_.nx, cfg_.ny, cfg_.nz});
   }
+  if (has_springs_) spring_step();
 }
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::ibm_move() {
   Kokkos::deep_copy(ib_pos_used_, ib_pos_);
-  if (has_springs_) spring_step();
   Kokkos::parallel_for("lattiflow::ibm_move", Kokkos::RangePolicy<Exec>(0, int(ib_pos_.extent(0))),
                        IbmMove<MView, IView, BView>{ib_pos_, ib_body_, ib_state_});
   for (auto& b : ibm_)
@@ -535,27 +551,34 @@ void KokkosSolver<S, Exec, Real>::ibm_move() {
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::spring_step() {
-  const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
-  for (std::size_t b = 0; b < ibm_.size(); ++b) {
-    IbmBody& body = ibm_[b];
-    if (!body.spring) continue;
-    double F[3] = {0, 0, 0}, dx[3], Fh[3];
-    Kokkos::parallel_reduce("lattiflow::ibm_body_force", markers,
-                            IbmBodyForce<MView, WView, IView>{ib_force_, ib_w_, ib_body_, int(b)}, F);
-    body.dyn.step(F, 1.0, dx, Fh);
+  if (ib_unit_[0].extent(0) == 0)
+    for (auto& f : ib_unit_) f = CView("lattiflow::ibm_unit_field", cfg_.nx, cfg_.ny, cfg_.nz);
+  if (ib_unit_force_.extent(0) != ib_pos_.extent(0))
+    ib_unit_force_ = MView("lattiflow::ibm_unit_force", ib_pos_.extent(0));
+  for (auto& f : ib_unit_) Kokkos::deep_copy(f, Real(0));
+  Kokkos::deep_copy(ib_unit_force_, 0.0);
+  std::vector<SpringInStep<MView>> springs;
+  for (std::size_t b = 0; b < ibm_.size(); ++b)
+    if (ibm_[b].spring) springs.push_back({int(b), &ibm_[b].dyn, ibm_[b].s, ibm_[b].inside});
+  const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
+  spring_coupling<S::dim, Exec, Real>(ib_mom_, ib_field_, ib_unit_, ib_pos_, ib_force_, ib_dforce_,
+                                      ib_unit_force_, ib_w_, ib_body_, ib_state_, ib_state_host_, n,
+                                      springs);
+  for (const auto& s : springs) {
+    IbmBody& body = ibm_[s.body];
     BodyRecord rec;
     for (int a = 0; a < 3; ++a) {
       if (body.dyn.free[a]) {
-        body.s.V[a] = dx[a];
-        body.inertia[a] = Fh[a] - F[a];  // m_f times the previous acceleration
+        body.s.V[a] = s.dx[a];
+        body.inertia[a] = s.inertia[a];
       }
       rec.displacement[a] = body.s.c[a] + body.s.V[a] - body.c0[a];
       rec.velocity[a] = body.dyn.free[a] ? body.dyn.v[a] : body.s.V[a];
-      rec.force[a] = F[a] + body.inertia[a];
+      rec.force[a] = s.F[a] + body.inertia[a];
     }
     body.history.push_back(rec);
-    ib_state_host_(b) = body.s;
   }
+  for (std::size_t b = 0; b < ibm_.size(); ++b) ib_state_host_(b) = ibm_[b].s;
   Kokkos::deep_copy(ib_state_, ib_state_host_);
 }
 

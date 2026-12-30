@@ -43,9 +43,9 @@ every look at the flow
 | `RefinedIbm::box` | adaptive refinement: the box that the blocks of the body's level must cover until the next look at the flow |
 | `RefinedIbm::steps_inside` | for how many steps every body stays inside the cells that `check_region()` asks for |
 | `RefinedIbm::keep` | new blocks during a run: the bodies stay as they are, the force field goes with the blocks that stay |
-| `RefinedIbm::forcing` | per level-$L$ step: check, internal-mass sum, `BlockIbmMoments`, 4 × (`IbmInterpolate`, `IbmSpread`), `IbmAccumulate` |
-| `RefinedIbm::move` | `spring_step()`, `IbmMove`, centres $\mathbf c \mathrel{+}= \mathbf V$ |
-| `RefinedIbm::spring_step` | spring-mounted bodies: `IbmBodyForce`, `SpringBody::step()` over one level-$L$ step, the record of `body_history()` |
+| `RefinedIbm::forcing` | per level-$L$ step: check, internal-mass sum, `BlockIbmMoments`, 4 × (`IbmInterpolate`, `IbmSpread`), `spring_step()`, `IbmAccumulate` |
+| `RefinedIbm::move` | `IbmMove`, centres $\mathbf c \mathrel{+}= \mathbf V$ |
+| `RefinedIbm::spring_step` | spring-mounted bodies: `spring_coupling()` over one level-$L$ step, the record of `body_history()` |
 | `RefinedIbm::force` | sums the accumulators of the body, torque about the centre, adds the internal-mass term, divides by the number of substeps |
 
 ## Order inside `step_level(L)`
@@ -68,8 +68,8 @@ velocities are the same numbers on every level):
 $$m_L = 2^{dL} m,\qquad k_L = 2^{(d-2)L} k,\qquad c_L = 2\zeta\sqrt{k_L m_L} = 2^{(d-1)L} c .$$
 
 The natural period is then $2^L$ times as many level-$L$ steps as level-0
-steps, the same time. The inertia of the enclosed fluid uses the acceleration
-of the previous level-$L$ step, as on a uniform grid of that resolution.
+steps, the same time. The coupling (`spring_coupling.hpp`) is that of a uniform grid of
+that resolution.
 
 `body_history()` has one record per level-0 step, so `run(n)` adds $n$
 records as on `Solver`: displacement and velocity at the end of the step, and

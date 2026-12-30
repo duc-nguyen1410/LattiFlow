@@ -14,7 +14,8 @@
 //     regular solver on the fine grid (drag).
 //  5. Spring-mounted bodies: without refinement the same history as Solver
 //     (round-off); on level 1, free oscillation in fluid at rest against the
-//     uniform fine grid (period, decay and the history itself, 2D) and a
+//     uniform fine grid (period, decay and the history itself, 2D, mass
+//     ratios 2, 1 and 0.5) and a
 //     short run of a sphere (3D); a body that swings out of its level stops
 //     the run; errors.
 #include <algorithm>
@@ -431,13 +432,13 @@ double displacement_difference(const History& a, const History& b) {
   return diff / size;
 }
 
-void spring_release(Device d) {
+void spring_release(Device d, double mstar) {
   constexpr double Tn = 600;
   constexpr int steps = 4000;  // level-0 steps, about 5 periods
   History ref, uni;
   std::printf("Spring-mounted cylinder released in fluid at rest, level 1 (box 16..48 of 64) vs "
-              "uniform fine grid (D = 24 fine cells, m* = 2)\n");
-  release(Lattice::D2Q9, d, 64, 16, 48, 0.53, 6.0, 2.0, Tn, 0.01, steps, ref, uni);
+              "uniform fine grid (D = 24 fine cells, m* = %g)\n", mstar);
+  release(Lattice::D2Q9, d, 64, 16, 48, 0.53, 6.0, mstar, Tn, 0.01, steps, ref, uni);
   const auto measure = [](const History& h, double& T, double& delta) {
     std::vector<double> y;  // mean of 51 steps: without the jitter of the explicit coupling
     for (std::size_t n = 25; n + 25 < h.size(); ++n) {
@@ -452,10 +453,12 @@ void spring_release(Device d) {
   measure(uni, T2, d2);
   std::printf("  period / T_n: refined %.5f, uniform %.5f; decrement: refined %.5f, uniform %.5f\n",
               T1 / Tn, T2 / Tn, d1, d2);
-  check(T1 > 0 && std::abs(T1 / T2 - 1) < 0.01, "period, refined vs uniform: %.2e relative",
-        std::abs(T1 / T2 - 1));
-  check(d1 > 0 && std::abs(d1 / d2 - 1) < 0.02, "decrement, refined vs uniform: %.2e relative",
-        std::abs(d1 / d2 - 1));
+  if (mstar >= 1) {  // the lighter body has stopped long before the end
+    check(T1 > 0 && std::abs(T1 / T2 - 1) < 0.01, "period, refined vs uniform: %.2e relative",
+          std::abs(T1 / T2 - 1));
+    check(d1 > 0 && std::abs(d1 / d2 - 1) < 0.02, "decrement, refined vs uniform: %.2e relative",
+          std::abs(d1 / d2 - 1));
+  }
   const double diff = displacement_difference(ref, uni);
   check(diff < 0.02, "max |y_refined - y_uniform| / max |y| = %.2e", diff);
 }
@@ -506,7 +509,7 @@ int main(int argc, char** argv) {
   placement(fast);
   sphere(fast);
   springs_match_regular(fast);
-  spring_release(fast);
+  for (double mstar : {2.0, 1.0, 0.5}) spring_release(fast, mstar);
   spring_sphere(fast);
   spring_errors(fast);
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);

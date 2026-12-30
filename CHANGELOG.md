@@ -13,19 +13,6 @@ All notable changes to LattiFlow are listed here. The format follows
   conducts heat; its shape follows from the run, and the heat is kept to round-off. With `salt=` the melting
   point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. Regular grid, 2D
   and 3D, no other scalars. A run warns when strong freezing makes needles of ice that the grid does not resolve.
-
-### Fixed
-
-- Two fluids on refined grids with TRT or MRT: runs at a small relaxation time ended in NaN although the regular grid of the
-  finest cells runs, e.g. a dam break at a Reynolds number of 500 (known issue 65). The limit of Λ was too low. Results on refined grids with two
-  fluids change slightly where τ is below 0.6.
-- Two fluids on refined grids: `run()` stops with an error when the flow is not finite any more. Before, the results were NaN
-  without a message.
-
-## Unreleased (towards 0.5.0)
-
-### Added
-
 - Particles that follow the flow (tracers): `dye = sim.add_particles(start)` with the start points in metres, then `dye.positions()`
   and, for ParaView, `dye.write_vtk(path)` (`Solver.add_particles`, `Solver.particle_positions` in cells; C++ the same names). They move
   with the velocity between the cells, second order in time, on regular and refined grids, adaptive refinement included; they do not
@@ -38,6 +25,26 @@ All notable changes to LattiFlow are listed here. The format follows
 - `Simulation.scalar_flux(body, "T")`: the heat, or amount of a scalar, that a shape or wall at rest gives to the fluid per unit time,
   positive into the fluid (`Solver.scalar_flux`, `RefinedSolver.scalar_flux` in lattice units; C++ `Solver::scalar_flux`). It is what the
   time step itself exchanges with the wall. A run that does not ask for it has no extra cost.
+
+### Fixed
+
+- Two fluids on refined grids with TRT or MRT: runs at a small relaxation time ended in NaN although the regular grid of the
+  finest cells runs, e.g. a dam break at a Reynolds number of 500 (known issue 65). The limit of Λ was too low. Results on refined grids with two
+  fluids change slightly where τ is below 0.6.
+- Two fluids on refined grids: `run()` stops with an error when the flow is not finite any more. Before, the results were NaN
+  without a message.
+- Bodies on springs (`spring=`), regular and refined grid: light bodies are stable, checked in 2D for mass ratios down to 0.5. Before,
+  0.5 ended in NaN within a few steps and 1 after some hundred to thousand steps. The velocity of the body and the force of the fluid at that velocity are
+  now solved together, and the momentum of the fluid inside the body is summed instead of taken from the acceleration of the step before.
+  Results change: a body released with a velocity in fluid at rest swings by the right amount (before, too little by the
+  ratio of the displaced mass to its own mass: 50 % at mass ratio 2, 10 % at 10), and the amplitude of a cylinder in a stream
+  (Re = 100, mass ratio 2 and 10, reduced velocity 5) is 4 % larger at 16 cells per diameter and 1 % at 32. A checkpoint of a run with a body on
+  springs from an older version cannot be loaded, because such a body now has markers inside it as well.
+
+## Unreleased (towards 0.5.0)
+
+### Added
+
 - Reactions of scalars: `Simulation.set_reaction(name, f)` and `Solver.set_reaction(i, f)` (C++ `Solver::set_reaction` with a
   `Formula`). `f` is a Python function of the scalars and the position, e.g.
   `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,

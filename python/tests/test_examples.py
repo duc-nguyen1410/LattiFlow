@@ -245,12 +245,13 @@ def test_ecs_rbc_validation(tmp_path):
 
 
 def test_viv_cylinder(tmp_path):
-    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", timeout=400)
+    # at 40 time units the motion still grows, and the two grids start it at slightly different times
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "100", timeout=900)
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
-    assert 0.17 < amplitude < 0.25                         # measured 0.210
-    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine", timeout=400)
+    assert 0.45 < amplitude < 0.57                         # measured 0.509
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "100", "--refine", timeout=900)
     (refined,) = numbers(rf"A/D = {NUM}", out)
-    assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.211
+    assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.513
 
 
 def test_cylinder_refined(tmp_path):

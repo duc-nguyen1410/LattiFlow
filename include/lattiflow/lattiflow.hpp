@@ -246,8 +246,8 @@ enum class WallMethod {
 //   m x'' + c x' + k x = F,   c = 2 zeta sqrt(k m),
 // x = displacement of the centre from where the body was added. Lattice units
 // (fluid density 1; 2D: per unit length), so the mass ratio is
-// m* = mass / body volume (2D: area). The coupling is explicit: light bodies
-// can be unstable (docs/methods.md §13.1). Rotation stays prescribed.
+// m* = mass / body volume (2D: area). Checked in 2D for m* = 0.5 and above
+// (docs/methods.md §13.1). Rotation stays prescribed.
 struct SpringMount {
   double mass = 0.0;       // m; 0 = no spring mount (prescribed motion only)
   double stiffness = 0.0;  // k, the same on every free axis

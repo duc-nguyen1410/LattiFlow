@@ -1339,11 +1339,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Cells of a level whose centre is inside an immersed body: the volume of
   // the fluid that moves with it, counted as Solver does (no links: q = 1).
   template <class Body>
-  typename RefinedIbm<S, Exec, Real, B>::VolumeFn inside_cells(const Body& body,
+  typename RefinedIbm<S, Exec, Real, B>::InsideFn inside_cells(const Body& body,
                                                                const Placement& place) const;
 
   CellId add_ibm(typename RefinedIbm<S, Exec, Real, B>::MarkerFn markers,
-                 typename RefinedIbm<S, Exec, Real, B>::VolumeFn volume, const GeometryOptions& o);
+                 typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const GeometryOptions& o);
 
   // ---- output ----------------------------------------------------------------
   // Calls fn(block, interior cell, output index, weight) for every pair of a

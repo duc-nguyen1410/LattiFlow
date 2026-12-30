@@ -179,7 +179,7 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
     w.array(b.inertia, 3);
     w.array(b.dyn.x, 3);
     w.array(b.dyn.v, 3);
-    w.array(b.dyn.a, 3);
+    w.array(b.dyn.turn, 3);
     w.value(std::uint64_t(b.history.size()));
     w.array(b.history.data(), b.history.size());
   }
@@ -264,7 +264,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
     r.array(b.inertia, 3, "body inertia");
     r.array(b.dyn.x, 3, "spring displacement");
     r.array(b.dyn.v, 3, "spring velocity");
-    r.array(b.dyn.a, 3, "spring acceleration");
+    r.array(b.dyn.turn, 3, "body rotation");
     b.history.resize(std::size_t(r.value<std::uint64_t>()));
     r.array(b.history.data(), b.history.size(), "body history");
     ib_state_host_(k) = b.s;

@@ -37,6 +37,23 @@ def test_static_ibm_and_errors():
         s.add_geometry(lattiflow.sphere(), offset=24.0, method="staircase", velocity=(0.01, 0, 0))
 
 
+@pytest.mark.parametrize("mass_ratio", [2.0, 10.0])
+def test_body_and_fluid_keep_their_momentum(mass_ratio):
+    """A cylinder released with v0 in fluid at rest, a periodic box, next to no spring: its momentum
+    and that of the fluid outside it add up to m v0 at any time. The fluid inside moves with it."""
+    v0, volume, N = 0.05, np.pi * 8**2, 128
+    m = mass_ratio * volume
+    s = lattiflow.Solver((N, N), tau=0.52, device="cpu")
+    b = s.add_geometry(lattiflow.circle((64.2, 64.1), 8.0, 360), velocity=(0, v0),
+                       spring=dict(mass=m, stiffness=1e-12))
+    for _ in range(4):
+        s.run(1000)
+        v = s.body_history(b)["velocity"][-1, 1]
+        fluid = (s.density() * s.velocity()[1]).sum() - volume * v
+        assert m * v + fluid == pytest.approx(m * v0, rel=0.01)
+    assert v < 0.6 * v0  # the drag has moved momentum to the fluid
+
+
 def test_spring_mounted_cylinder():
     s = lattiflow.Solver((64, 64), device="cpu", tau=0.6)
     v0, Tn = 0.005, 200.0

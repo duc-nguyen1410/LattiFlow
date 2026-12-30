@@ -30,12 +30,12 @@ flowchart TD
     D --> E["IbmSpread: f(x) += ΔF_m w_m δ(x − X_m)"]
     E --> F{"4 iterations?"}
     F -- no --> D
-    F -- yes --> G["stream_collide() with f added to the force"]
+    F -- yes --> S{"spring-mounted<br/>bodies?"}
+    S -- yes --> T["spring_step(): the new velocity of the body<br/>and the force at it (spring_coupling.hpp)"]
+    S -- no --> G
+    T --> G["stream_collide() with f added to the force"]
     G --> H["swap_buffers()"]
-    H --> S{"spring-mounted<br/>bodies?"}
-    S -- yes --> T["spring_step(): IbmBodyForce, SpringBody::step()<br/>V = displacement of the step"]
-    S -- no --> I
-    T --> I["ibm_move(): IbmMove, exact rigid motion"]
+    H --> I["ibm_move(): IbmMove, exact rigid motion"]
 ```
 
 The iterations are needed because neighbouring markers' delta functions
@@ -90,24 +90,29 @@ With a body force $\mathbf{G}$, subtract $\mathbf{G}V_b$ to get the drag.
 ## Spring-mounted bodies: `spring.hpp`
 
 `SpringBody` holds the dynamics of one body along its free axes: mass $m$,
-enclosed fluid mass $m_f$, damping $c$, stiffness $k$, displacement $x$,
-velocity $v$ and the last acceleration $a$. `step(F, dt, dx, Fh)` advances
-them by Newmark's average-acceleration rule under
-$F_h = F_{ibm} + m_f a^{n-1}$ (the enclosed-fluid term lagged one step) and
+damping $c$, stiffness $k$, displacement $x$ and velocity $v$.
+`step(F, dt, dx, Fh, r)` advances them by Newmark's average-acceleration rule
+under the force $F_h = F - r\,(v' - v)$ at the new velocity $v'$ and
 returns the displacement of the step and $F_h$. It knows nothing about the grid,
 so the same code serves the [refined solver](refined_ibm.md#spring-mounted-bodies),
 where a body moves with the time step of its level.
 
-Per step, `spring_step()` (called first thing in `ibm_move()`, i.e. after
+`spring_coupling()` in `spring_coupling.hpp` finds $F$ and $r$ and is used by both
+solvers. Per step, `spring_step()` (called at the end of `ibm_forcing()`, before
 stream–collide):
 
 | Step | Code | |
 |---|---|---|
-| 1 | `IbmBodyForce` | $F_{ibm} = -\sum_m \mathbf{F}_m w_m$ of this step's forcing |
-| 2 | `SpringBody::step(F, 1, dx, Fh)` | $x, v$ at the end of the step |
-| 3 | `body.s.V = dx` (free axes), upload | `IbmMove` moves the markers by `dx` |
-| 4 | `body.s.V = v` (free axes) | the next forcing imposes $v$ on the markers |
-| 5 | `history.push_back()` | displacement, velocity, $F_h = F_{ibm} + m_f a^{n-1}$ |
+| 1 | 4 × (`IbmInterpolate`, `IbmSpread`) with `IbmAtRest` | the marker forces for the velocity 1 in a fluid at rest |
+| 2 | `IbmBodyForce`, twice | $F_{ibm} = -\sum_m \mathbf{F}_m w_m$ at the old velocity $v$, and $R$ for the velocity 1 |
+| 3 | `IbmInnerSum`, twice | $S + J$, the momentum that the fluid inside gains in the step ($J$: components 4 to 6 of `IbmMoments`), and $S_R$ for the velocity 1 |
+| 4 | `SpringBody::step(F, 1, dx, Fh, r)` | $F = F_{ibm} + S + J$, $r = R - S_R$; gives $x, v'$ |
+| 5 | `IbmAddResponse`, `IbmSpread` | the marker forces and the force field at $v'$ |
+| 6 | `body.s.V = dx` (free axes), upload | `IbmMove` moves the markers by `dx`; then `body.s.V = v'` |
+| 7 | `history.push_back()` | displacement, velocity, $F_h$ |
+
+A spring-mounted body also has markers of a small weight deep inside
+(`add_inner_markers()`), which damp the sound in the fluid there.
 
 Bodies without a spring take none of these steps (bit-identical results).
 Equations, stability and references:
@@ -122,5 +127,5 @@ Equations, stability and references:
 - A sudden start in a small periodic box makes the force oscillate (sound
   waves); average over time.
 - A spring-mounted body whose amplitude grows without bound: check
-  $m^* = m / V_b$ (explicit coupling) and that the mass is per unit length
+  $m^* = m / V_b$ (checked down to 0.5) and that the mass is per unit length
   in 2D (lattice units, density 1).

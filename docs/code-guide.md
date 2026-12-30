@@ -105,7 +105,7 @@ CUDA compiler.
    picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `bodies/ibm.hpp` (methods §13),
-   `bodies/spring.hpp` (spring-mounted bodies, methods §13.1),
+   `bodies/spring.hpp` and `bodies/spring_coupling.hpp` (spring-mounted bodies, methods §13.1),
    the refined solver (methods §14), `src/vtk.cpp` (methods §15).
 
    The refined solver has its own step files in the folder `refined/`, read in this order (start
@@ -137,11 +137,11 @@ CUDA compiler.
 
    ```cpp
    for (int step = 0; step < steps; ++step) {
-     if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
+     if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13), new
+                                           // velocity of bodies on springs (§13.1)
      stream_collide<General, Scalars, Sources>(F, model);  // StreamCollide over all cells
      swap_buffers();                       // f_ <-> f_next_
-     if (!ibm_.empty()) ibm_move();        // move the markers (spring-mounted
-                                           // bodies: dynamics first, §13.1)
+     if (!ibm_.empty()) ibm_move();        // move the markers
    }
    ```
 

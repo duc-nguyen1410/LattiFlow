@@ -118,6 +118,23 @@ def test_spring_mounted_cylinder():
         make([])[0].add_geometry(circle, spring=spring, method="interpolated")
 
 
+@pytest.mark.parametrize("mass_ratio", [0.5, 1.0])
+def test_light_spring_mounted_cylinder(mass_ratio):
+    """Bodies as light as the fluid and lighter: a swing in fluid at rest on level 1 and on the
+    uniform fine grid (12 cells per diameter, tau = 0.52; with an explicit coupling both run away)."""
+    v0, Tn, y = 0.005, 800.0, []
+    for h, tau, refine in ((1, 0.51, [((16, 16), (48, 48), 1)]), (2, 0.52, None)):
+        s = lattiflow.Solver((64 * h, 64 * h), tau=tau, device="cpu", refine=refine)
+        m = mass_ratio * np.pi * (3.0 * h) ** 2
+        b = s.add_geometry(lattiflow.circle((32.2 * h, 31.9 * h), 3.0 * h, 96), velocity=(0, v0),
+                           spring=dict(mass=m, stiffness=m * (2 * np.pi / (Tn * h)) ** 2))
+        s.run(1500 * h)
+        y.append(s.body_history(b)["displacement"][h - 1::h, 1] / h)
+    assert np.isfinite(y).all()
+    assert 0.02 * v0 * Tn < np.max(y[1]) < v0 * Tn / (2 * np.pi)  # the fluid slows it down
+    assert np.abs(y[0] - y[1]).max() < 0.02 * np.abs(y[1]).max()
+
+
 def test_spring_mounted_body_leaves_its_level():
     s = lattiflow.Solver((48, 48), tau=0.6, device="cpu", refine=[((16, 16), (32, 32), 1)])
     s.add_geometry(lattiflow.circle((24, 24), 3.0), velocity=(0, 0.05),

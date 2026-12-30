@@ -137,12 +137,10 @@ m x'' + c x' + k x = F, with c = 2 ζ √(k m) and F the hydrodynamic force of
 the step. `mass` or `mass_ratio` (m* = m / (ρ × body volume), 2D: area),
 `stiffness` or `reduced_velocity` (U* = U / (f_n D), f_n = √(k/m) / 2π in
 vacuum) and the damping ratio `damping` set the mount; `velocity` is the
-initial velocity on the free axes. The coupling is explicit: the force of a
-step moves the body for the next one (Newmark average acceleration,
-second order, no numerical damping). The fluid inside the body is taken to
-move with it (Uhlmann 2005); its inertia m_f a is added to F with the
-acceleration of the previous step. Light bodies are unstable: use
-**m\* ≥ 2** (m\* = 1 diverges in the added-mass test above).
+initial velocity on the free axes. The velocity of the body and the force of
+the fluid at that velocity are solved together in every step, so light bodies
+are stable: checked in 2D for **m\* = 0.5 and above** with 12 cells per diameter or
+more.
 `body_displacement()`,
 `body_velocity()` and `body_history(clear=False)` return the motion; C++:
 `GeometryOptions::spring` and `Solver::body_history()`. The same calls work on

@@ -975,8 +975,7 @@ class Solver:
             1; 2D: per unit length). A dict with keys
 
             - ``mass`` or ``mass_ratio`` (m* = m / body volume, 2D: area;
-              the coupling is explicit, see docs/methods.md §13.1 for the
-              lightest stable bodies),
+              checked in 2D for 0.5 and above, docs/methods.md §13.1),
             - ``stiffness`` k, or ``reduced_velocity`` U* = U / (f_n D) with
               the flow speed ``U`` and body size ``D`` (f_n = sqrt(k/m) / 2 pi),
             - ``damping``: damping ratio zeta (default 0),

@@ -1091,45 +1091,73 @@ $f_n = \sqrt{k/m}/2\pi$, so a reduced velocity $U^* = U/(f_n D)$ gives
 $k = m\,(2\pi U/(U^* D))^2$.
 
 **Hydrodynamic force and the fluid inside the body.** The markers force
-the fluid inside the body as well as outside, so (§13, Uhlmann 2005, eq. 13)
+the fluid inside the body as well as outside. So the force of the fluid
+around the body is that of the markers plus the change of the momentum of the
+fluid inside, which is summed,
 
 $$
-F_h = F_{ibm} + m_f\,\ddot x, \qquad F_{ibm} = -\sum_m F_m w_m,\quad m_f = \rho_f V_b,
+F_h = F_{ibm} + S + J, \qquad F_{ibm} = -\sum_m F_m w_m,\quad
+S = \sum_{\mathbf x} \chi\, f, \quad
+J = \sum_{\mathbf x} \left[\chi\,(j + F_{other}) - \chi^{n-1}\, j^*\right].
 $$
 
-where the second term is the momentum change of the enclosed fluid,
-assumed to move with the body (Uhlmann's rigid-body approximation; $V_b$ =
-number of cells inside the body). Without it the body would carry the
-enclosed fluid as extra mass. LattiFlow lags the term by one step,
+$S$ is what the marker forces $f$ give to the fluid inside in this step, $J$ what
+streaming and the other forces give it: $j$ is the momentum of a cell after
+streaming, $j^*$ that after the collision of the step before.
+$\chi(\mathbf x) = \sum_p \delta(\mathbf x - \mathbf X_p)$ is 1 inside and falls to 0
+over the surface; the points $\mathbf X_p$ are the centres of the cells inside the
+body when it was added, and move with it: $\chi^{n-1}$ is $\chi$ one step before, so $S + J$ is
+exactly the change of $\sum \chi\, j$. With $\chi$ in both places the stream through the smooth
+edge would count as a force. Without $S + J$ the body would carry the fluid inside as extra mass.
+
+A check that needs no reference: a body released with $v_0$ in a periodic box of fluid at rest,
+without a spring, keeps $m v$ plus the momentum of the fluid outside equal to $m v_0$ (better than 1 % for
+$m^* = 2$ and 10, `test_ibm.py`).
+
+**The force at the new velocity.** The markers react within the step to the
+velocity of the body, and linearly, so with $v$ and $v'$ the velocity before and
+after the step
 
 $$
-m\,\ddot x^{\,n} + c\,\dot x + k\,x = F^n_h = F^n_{ibm} + m_f\,a^{n-1},
-\qquad a^{n-1} = (v^n - v^{n-1})/\Delta t .
+F_h(v') = F_h(v) - r\,(v' - v), \qquad r = R - S_R > 0 ,
 $$
 
-Uhlmann instead moves it to the left side, $(m - m_f)\ddot x = F_{ibm}$.
-With multi-direct forcing that form is unstable for light bodies: the
-marker force reacts within the same step to a change of body velocity,
-$\delta F_{ibm} \approx -\mu\,\delta v$, with $\mu$ of the order of the
-enclosed fluid mass ($\mu \approx 1.45\,m_f$ measured at $D = 24$), so a
-velocity error is multiplied by about $\mu/(m - m_f)$ each step. In the
-lagged form the same error is multiplied by about $|m_f - \mu|/m$, which
-is far smaller. The coupling is still explicit (weak): $F_{ibm}$ of a step
-comes from the body position and velocity at the start of that step, and
-lighter bodies need sub-iterations or implicit coupling, which LattiFlow
-does not have. Measured limit (cylinder released in fluid at rest in a
-closed box as in test 6 below, $D = 12$ and 24, $\tau = 0.52$ and 0.6):
-$m^* = 0.5$ always diverges, $m^* = 1$ diverges at $\tau = 0.52$, $m^* = 2$
-is stable in every case. Use $m^* \ge 2$. (Uhlmann 2005, §4, reports his explicit scheme
-stable down to density ratios of about 1.05 for disks; his forcing is a
-single direct-forcing pass.)
+where $R$ is the force of the markers on a fluid at rest for a body velocity of 1,
+and $S_R$ the part of it that acts inside. $R$ and $S_R$ come from a second pass of
+the forcing. The equation of motion is solved for $v'$ with this force, and the
+markers then impose $v'$: $(v' - v)$ times the marker forces of the second pass
+are added to those of the first. Body and fluid see the same force, with no
+iteration.
+
+**Why both parts are needed.** Up to version 0.4 the force was that at the old
+velocity, and the fluid inside was taken as rigid, with the acceleration of the step
+before, $F_h = F_{ibm}(v) + m_f a^{n-1}$ (after Uhlmann 2005; $m_f = \rho_f V_b$).
+Light bodies were unstable for two reasons, which the response of the marker force to
+a sudden velocity of the body shows (`F_ibm` for the 3000 steps after it, put into the
+equation of motion):
+
+- The marker force of the first step is $g_0 m_f$ per unit of velocity, with
+  $g_0 \approx 17/D$ for a cylinder of $D$ cells (2.06, 1.39, 0.73 and 0.37 at
+  $D$ = 8, 12, 24 and 48): the forced layer is a few cells thick at any $D$. With the
+  force at the old velocity a small body then changes the sign of its acceleration in
+  every step, with a growing size.
+- The fluid inside does not follow at once: sound must cross the body first. A
+  rigid mass $m_f$ gives it momentum that it does not have yet. For $m < m_f$ this is
+  unstable with the force at the new velocity as well.
+
+The momentum of the fluid inside alone, with the force at the old velocity, does not
+help small bodies. With both parts the coupling is stable at $m^* = 0.5$ and 1 for
+$D$ = 8 to 48 and $\tau$ = 0.505 to 1; at $m^* = 0.1$ it is not for $D \le 12$ and
+$\tau = 0.505$, and at $D = 24$, $\tau = 0.52$ the sound inside (below) grows slowly. Without flow the old coupling also gave a wrong first swing: a body
+released with $v_0$ in fluid at rest moved as if it had the momentum
+$(m - m_f)\,v_0$.
 
 **Time integration.** Newmark's average-acceleration method
-($\beta = 1/4$, $\gamma = 1/2$; Newmark 1959) with the force held constant
-over the step. For a linear spring this is the trapezoidal rule:
+($\beta = 1/4$, $\gamma = 1/2$; Newmark 1959). For a linear spring this is the
+trapezoidal rule:
 
 $$
-m\,(v^{n+1} - v^n) = \Delta t\left[F^n_h - c\,\frac{v^n + v^{n+1}}{2} - k\,\frac{x^n + x^{n+1}}{2}\right],
+m\,(v^{n+1} - v^n) = \Delta t\left[F_h(v^{n+1}) - c\,\frac{v^n + v^{n+1}}{2} - k\,\frac{x^n + x^{n+1}}{2}\right],
 \qquad
 x^{n+1} = x^n + \Delta t\,\frac{v^n + v^{n+1}}{2},
 $$
@@ -1137,25 +1165,41 @@ $$
 solved for $v^{n+1}$ in closed form,
 
 $$
-v^{n+1} = \frac{(m - h)\,v^n + \Delta t\,(F^n_h - k x^n)}{m + h}, \qquad h = \tfrac12 c\,\Delta t + \tfrac14 k\,\Delta t^2 .
+v^{n+1} = \frac{(m - h + r\Delta t)\,v^n + \Delta t\,(F_h(v^n) - k x^n)}{m + h + r\Delta t}, \qquad h = \tfrac12 c\,\Delta t + \tfrac14 k\,\Delta t^2 .
 $$
 
-It is second order, unconditionally stable and adds no numerical damping
+Without fluid it is second order, unconditionally stable and adds no numerical damping
 (a free undamped spring keeps its amplitude exactly); the period is too
 long by $(\omega\Delta t)^2/12$ (for $\omega\Delta t \ll 1$). With
 $f_n \sim U/(5D)$ and $D \ge 20$ cells, $\omega\Delta t < 10^{-2}$, so the
-integrator error is below $10^{-5}$ and the fluid coupling dominates.
+integrator error is below $10^{-5}$ and the fluid dominates.
 
-**One time step** (after stream–collide, in `ibm_move()`):
+**Sound inside the body.** The fluid inside can slosh: sound runs to and fro in it, with
+a period of about $2\pi R / (1.84\,c_s)$ for a cylinder of radius $R$ (71 steps at
+$R = 12$). Through the smooth edge of $\chi$ the body feels a little of it, and a light body
+answers: such an oscillation grew by $2\cdot10^{-4}$ per step at $m^* = 0.5$, $D = 24$,
+$\tau = 0.52$ until the run was useless after 15 000 steps. So a spring-mounted body also has
+markers inside it (`add_inner_markers()`), one per $2^d$ cells in the middle of the body (about a
+quarter of its size away from the surface), with the small weight 0.0125 per cell. They hold the
+fluid there to the body. Their force is in
+$F_{ibm}$ and with the other sign in $S$, so it is not part of $F_h$.
+The damping is weak. After a release at $m^* = 0.5$ the oscillation decays for $\tau = 0.52$, but at
+$\tau = 0.505$ it stays at 10 to 20 % of the release velocity (runs of 10 000 to 18 000 steps, $D$ = 8 to 24).
 
-1. reduce $F_{ibm} = -\sum_m F_m w_m$ over the body's markers (kernel
-   `IbmBodyForce`);
-2. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
-   only needs the force and $\Delta t$, not the grid);
-3. move the markers rigidly by $x^{n+1} - x^n$ and set the body velocity
-   $V = v^{n+1}$, which the next step's forcing imposes on the markers.
+**One time step** (`spring_coupling()` in `spring_coupling.hpp`, at the end of the
+forcing, before stream–collide):
 
-`boundary_force()` and `body_history()` report $F_h = F_{ibm} + m_f a^{n-1}$.
+1. sum $F_{ibm}$, $S$ and $J$ for the velocity $v^n$ (`IbmBodyForce`, `IbmInnerSum`);
+2. a second pass of the forcing for the velocity 1 in a fluid at rest, which gives $R$
+   and $S_R$;
+3. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
+   does not know the grid);
+4. add $(v^{n+1} - v^n)$ times the forces of the second pass to the markers and the
+   force field;
+5. after stream–collide, move the markers rigidly by $x^{n+1} - x^n$.
+
+The second pass and the sums run only when there is a spring-mounted body.
+`boundary_force()` and `body_history()` report $F_h$.
 
 **Validation.** `tests/test_ibm.cpp` (5) checks the integrator alone against
 the exact damped oscillator: frequency, logarithmic decrement, energy and
