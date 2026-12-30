@@ -226,6 +226,19 @@ Quartz grains of three sizes in slowly turning water. The sand is on the floor w
 :::
 ::::
 
+::::{grid-item-card} Melting ice
+:link: melting_ice
+:link-type: doc
+:img-top: ../melting_ice.gif
+:img-alt: Ice above warm water. Cold plumes sink from the ice, warm water rises between them, and the surface of the ice becomes wavy
+:class-card: lf-short
+
+Ice lies on warm water. Cold plumes sink, warm water rises and melts more ice. Fresh or salty water; checked with two papers.
+:::{card-footer}
+`melting_ice.py` · 1 min
+:::
+::::
+
 ::::{grid-item-card} Cold water under ice
 :link: cold_water
 :link-type: doc
@@ -932,7 +945,7 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D), `branching_vessel.py` (flow inside a surface, 3D) | a body that rotates, that the flow turns, or that falls freely ([guide](../user-guide/bodies.md)) |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py`; the real density of water in `cold_water.py`; a warm shape and the heat that leaves it in `heated_cylinder.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)), a shape with a given heat flux ([guide](../user-guide/scalars.md#a-shape-that-is-warm-or-gives-heat)) |
 | Particles | dye in `dye_in_convection.py`, grains with a weight in `settling_grains.py` | in 3D and on refined grids ([guide](../user-guide/particles.md)) |
-| Ice that melts and freezes | | all of it (script in the [guide](../user-guide/ice.md)) |
+| Ice that melts and freezes | `melting_ice.py` (fresh water, or salty with `--salinity`) | freezing, SI units, small cells at the ice (scripts in the [guide](../user-guide/ice.md)); ice in 3D |
 | Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `branching_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py`, `room_air.py` and `river_outfall.py` (a source in one place) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
@@ -1018,6 +1031,7 @@ river_outfall
 dam_break
 plankton_bloom
 settling_grains
+melting_ice
 cold_water
 salt_fingers
 salt_fingers_gradient

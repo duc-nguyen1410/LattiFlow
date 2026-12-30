@@ -100,7 +100,24 @@ Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus 
 | salt water, freezing, $G$ = 0.05 | 16 | 0.06 | 0.03 to 0.11 |
 
 In salt water heat diffuses 10 times as fast as salt and the ice is as water else. The front moves in jerks within a cell, so compare it at many times. With another conductivity the error is a fixed
-part of a cell: first order. A steady layer of ice between two plates is exact to round-off (`test_steady_layer_of_ice`).
+part of a cell: first order.
+
+A flat surface at rest stands on an edge between two cells. If it belongs there, a steady layer of ice between two plates is
+exact to round-off (`test_steady_layer_of_ice`); else it is up to half a cell off. Runs without a flow, for an exact height
+of the water of 0.1:
+
+| Cells | 77 | 80 | 84 | 85 |
+|---|---|---|---|---|
+| Height of the water | 0.1039 | 0.1000 | 0.0952 | 0.1059 |
+
+These runs are in double precision. In single precision a slow or steady run loses some heat: with 80 cells the heat
+through the two plates differed by 1.5 %, in double precision by at most 0.03 %. With convection it matters less: in the
+first case below the Nusselt number is 0.2 % higher in double precision.
+
+Over water that convects the ice was compared with [two papers](../examples/melting_ice.md#against-two-papers). At a Rayleigh
+number of 10⁶ the heat flux is 2.5 % below the published one with 160 cells across the box and 1.1 % below it with 320. On
+blocks that follow the ice and the vorticity, with 32 % of the box in fine cells, the case with 160 cells gives the Nusselt
+number 15.74 in place of 15.87.
 
 On a refined grid, with fine cells around the ice only, compared with fine cells everywhere (warm water that melts ice above
 it, 64 fine cells across the height, `test_melting_above_convection_on_a_refined_grid`): the gain of water differs by

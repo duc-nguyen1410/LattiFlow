@@ -114,6 +114,6 @@ CPU and 12 s on a GPU (NVIDIA RTX 2000 Ada), the run with 128 cells 35 s on that
 - API: {py:func}`ocean.buoyancy <lattiflow.ocean.buoyancy>`,
   {py:func}`ocean.freshwater_density <lattiflow.ocean.freshwater_density>`,
   {py:meth}`set_body_force_field <lattiflow.units.Simulation.set_body_force_field>`.
-- Related: [Rayleigh–Bénard convection](rayleigh_benard.md), [the top of the sea](ocean_surface.md),
+- Related: [melting ice](melting_ice.md), [Rayleigh–Bénard convection](rayleigh_benard.md), [the top of the sea](ocean_surface.md),
   [salt fingers](salt_fingers.md).
 - Source: [examples/cold_water.py](../../examples/cold_water.py)

@@ -57,7 +57,8 @@ All notable changes to LattiFlow are listed here. The format follows
   bodies that fall freely, with complete scripts, pictures drawn from the scripts as printed (`docs/pictures/*_runs.py`), accuracy and limits.
 - User guide, grid refinement: section "Small cells where a scalar changes quickly" with a script, a picture and a table; the pages about ice and
   scalars say what works on refined grids, with a picture of the blocks around melting ice.
-- Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py`, `dam_break.py` and `heated_cylinder.py`.
+- Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py`, `dam_break.py`, `heated_cylinder.py` and `melting_ice.py`; the
+  last one with both published cases of melting ice, which `docs/ice/two_papers.py` runs again.
 - Validation list: rows for bodies that turn and fall, warm shapes, ice, the dam break and grains.
 - Porous media and GPU guide: how much longer a step with a porous zone takes on an NVIDIA A100.
 

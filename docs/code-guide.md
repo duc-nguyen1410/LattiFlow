@@ -237,7 +237,7 @@ feature is used.
 | core, all lattices/devices | `tests/test_taylor_green.cpp` | `python/tests/test_python.py` | `examples/run.cpp` |
 | boundaries | `tests/test_boundaries.cpp` | | `examples/cavity.cpp`, `examples/cylinder.py` |
 | scalars | `tests/test_scalar.cpp` | `test_scalar.py`; on finer cells than the flow: `test_finer_scalar.py`, `test_refined_finer.py` | |
-| ice that melts and freezes | | `test_ice.py` | |
+| ice that melts and freezes | | `test_ice.py` | `examples/melting_ice.py`, `docs/ice/` |
 | buoyancy | `tests/test_convection.cpp` | `test_buoyancy.py` | `examples/rayleigh_benard.py`, `examples/salt_fingers.py` |
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
 | source terms, sponge layers | `tests/test_source_sponge.cpp` | `test_source_sponge.py` | `examples/lee_waves.py` |

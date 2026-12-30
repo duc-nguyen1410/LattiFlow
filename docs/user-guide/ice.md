@@ -178,6 +178,7 @@ cells. More on the grids: [grid refinement](grid-refinement.md).
 | The same with the conductivity and heat capacity of real ice | 0.2 cells (melting) and 0.4 cells (freezing), the same part of a cell on every grid |
 | The same in salt water | up to 0.06 cells |
 | Heat of water and ice together | kept to round-off on a regular grid |
+| Heat that convecting water brings to the ice, against a [published simulation](../examples/melting_ice.md#against-two-papers) | 2.5 % lower with 160 cells across the box, 1.1 % with 320 |
 | All salt | kept to round-off on a regular grid. On a refined grid it changes with the mass of the water where cells of two sizes meet, by 0.0001 % to 0.01 % in the tests |
 
 Details and the method: [ice that melts and freezes](../algorithms/ice.md). There is no comparison with an experiment
@@ -188,7 +189,10 @@ yet.
 - **Fast freezing of salt water** makes needles of ice that are one cell thin. The grid does not resolve them; the run
   warns, and only averages over them are useful.
 - **The ice does not move**, and it has the density of the water. New ice is pure: real sea ice keeps some brine.
-- **For the flow a cell is ice or water**, so the wall that it sees is known to about half a cell.
+- **For the flow a cell is ice or water**, so the wall that it sees is known to about half a cell. A flat surface at rest
+  stands on an edge between two cells, so it can be half a cell off too.
+- **Slow and steady runs** need double precision, the default. In single precision 1.5 % of the heat was missing between
+  two plates.
 - **A run with salt** cannot be saved and restarted on a regular grid. On a refined grid it can.
 - **Not on a refined grid**: `finer=` for the salt, a sponge layer, a drag, a rotation, and a force that differs from cell to cell.
 - **Not in one run** with other scalars, two fluids, bodies with interpolated walls (take `method="staircase"`), bodies
@@ -197,6 +201,7 @@ yet.
 
 ## See also
 
+- Example: [melting ice](../examples/melting_ice.md) above warm water, fresh or salty.
 - [Scalars and buoyancy](scalars.md) for the temperature and the salinity, and
   [ready formulas for the sea](ready-formulas.md#the-sea-surface-ocean).
 - API: {py:meth}`add_ice <lattiflow.units.Simulation.add_ice>`,
