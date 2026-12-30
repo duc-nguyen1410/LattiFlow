@@ -206,14 +206,16 @@ def test_a_wall_gives_what_the_total_gains(salt, device):
     top = sim.set_boundary("y+", "wall", scalar={0: -1.0}, scalar_bc={0: "value"})
     sim.run(steps=1500)
     sim.scalar_flux(low, 0), sim.scalar_flux(top, 0)
-    unit = sim.units.dx**2 / sim.units.dt
+    unit, steps = sim.units.dx**2 / sim.units.dt, []
     for _ in range(3):
         before = sim.solver.total_scalar(0)
         sim.run(steps=1)
         warm, cold = sim.scalar_flux(low, 0) / unit, sim.scalar_flux(top, 0) / unit
         print("warm plate", warm, "cold plate", cold, "change", sim.solver.total_scalar(0) - before)
-        assert warm > 0 > cold and abs(cold) > 1e-3 * warm
+        steps.append((warm, cold))
+        assert warm > 0 > cold
         assert warm + cold == pytest.approx(sim.solver.total_scalar(0) - before, abs=1e-10)
+    assert np.ptp(steps, axis=0).max() < 0.1 * np.abs(steps).min()  # no jumps from step to step
 
 
 def test_strong_freezing_warns():

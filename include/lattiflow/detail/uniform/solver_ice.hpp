@@ -11,7 +11,9 @@
 // With a = 1 the rest population of ice, (r - 1 + w_0) T, is negative for r < 1 - w_0 (real ice: r = 0.5), and a
 // pattern that changes sign from cell to cell and from step to step grows.
 // Two relaxation rates: the odd one sets the conductivity k = phi + (1 - phi) k_ice (times the diffusivity
-// of the water), the even one follows from Lambda = 1/4.
+// of the water). The even one is the same up to tau - 1/2 = 1/2, as for the other scalars, and follows from
+// Lambda = 1/4 above. Lambda = 1/4 for all would answer to a flow that jumps a little from step to step beside a
+// plate with temperatures that jump 100 times as much.
 // Ice cells are wall cells at rest for the flow (id ice_.id); heat streams through them.
 //
 // Salt water: the melting point is Tm - G S. A cell keeps its salt M when phi changes, in the water of the
@@ -359,7 +361,7 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         law.state(H, law.slope * M, T, phi);
         if (salted && id != ice && before >= Real(1) && !beside) phi = 1, T = H - law.latent;
         const Real odd = law.odd(phi, Real(SS::cs2));
-        const Real wm = Real(1) / (odd + Real(0.5)), wp = Real(1) / (Real(0.25) / odd + Real(0.5));
+        const Real wm = Real(1) / (odd + Real(0.5)), wp = Real(1) / (Kokkos::min(odd, Real(0.25) / odd) + Real(0.5));
         for (int i = 0; i < SS::Q; ++i) {
           const int o = SS::opp(i);
           const Real d = p[i] - ice_feq<SS>(i, law.part, H, T, jx, jy, jz, ref),
