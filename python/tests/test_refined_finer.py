@@ -211,5 +211,5 @@ def test_what_it_does_not_take():
     T = s.add_scalar(1e-3, name="T")
     s.add_scalar(1e-4, name="S", scheme="weno5", finer=2)
     s.add_ice(lambda x, y: np.hypot(x - 0.5, y - 0.5) < 0.1, T, salt="S", latent_heat=1.0)
-    with pytest.raises(RuntimeError, match="ice on a refined grid"):
+    with pytest.raises(lf.combinations.NotTogether, match="finer cells"):
         s.run(steps=1)

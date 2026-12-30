@@ -151,8 +151,7 @@ def test_every_pair(device, dim, grid, key, monkeypatch):
         if CONFIG.get(key, {}).keys() & CONFIG.get(other, {}).keys() or {key, other} == {"drag", "drag_per_axis"}:
             continue
         if (grid == "regular" and "adaptive" in (key, other)) or (
-                grid == "refined" and "finer" in (key, other)) or (  # not there at all: two fluids on it in 3D
-                (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):
+                (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):  # not there at all
             continue
         if "ice" in (key, other) and {key, other} & ({"scalars", "fv", "finer"} | ({"source", "reaction"} if grid == "refined" else set())):
             continue  # no scalars but the temperature and the salt (test_ice.py)
