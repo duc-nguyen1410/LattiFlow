@@ -1608,7 +1608,11 @@ class RefinedSolver:
 
         share: a function ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0 units) that gives the
         share of ice, 0 to 1, or an array of shape ``shape`` on the level-0 grid. The surface of the ice must
-        stay on the finest level: :meth:`run` stops with an error where it does not."""
+        stay on the finest level: :meth:`run` stops with an error where it does not.
+        temperature: the number of the scalar that is the temperature.
+        latent_heat: heat to melt over the heat capacity of the water, in units of the temperature.
+        melting_point: temperature at which ice melts and water freezes.
+        conductivity, heat_capacity: of the ice over those of the water."""
         _combinations.adding(self, "ice")
         self._c.add_ice(int(temperature), self._on_cells(share), float(latent_heat), float(melting_point),
                         float(conductivity), float(heat_capacity))
