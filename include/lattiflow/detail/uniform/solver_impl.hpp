@@ -1223,6 +1223,9 @@ class KokkosSolver final
   std::vector<double> finer_scalar(int s) const override;
   int scalar_finer(int s) const override { return field(s, "scalar_finer").fine.data() ? fine_.r : 1; }
 
+  // Source per cell of a finite-volume scalar in the window: its own, a reaction, the walls with flux_by_area; or empty.
+  CView fv_source(int s);
+
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;
   double total_heat() const;

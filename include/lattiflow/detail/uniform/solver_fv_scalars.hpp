@@ -345,6 +345,18 @@ void KokkosSolver<S, Exec, Real>::fv_update(int s, int m, double out) {
 }
 
 template <class S, class Exec, class Real>
+typename KokkosSolver<S, Exec, Real>::CView KokkosSolver<S, Exec, Real>::fv_source(int s) {
+  ScalarField& sc = scalars_[s];
+  const CView q = sc.reaction.op.empty() ? sc.q : sc.q_react;
+  if (area_flux_.cells.extent(0) == 0) return q;
+  if (!sc.q_wall.data()) sc.q_wall = CView("lattiflow::fv_wall_source", cfg_.nx, cfg_.ny, cfg_.nz);
+  if (q.data()) Kokkos::deep_copy(sc.q_wall, q);
+  else Kokkos::deep_copy(sc.q_wall, Real(0));
+  add_area_flux(s, FView(), sc.q_wall);
+  return sc.q_wall;
+}
+
+template <class S, class Exec, class Real>
 template <class Faces, class Eddy>
 void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy, int s, int m, int n) {  // n: parts of the window
   ScalarField& sc = scalars_[s];
@@ -358,14 +370,7 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
   st.ex = fv_ex_;
   st.flags = flags_;
   st.table = table_;
-  st.q = sc.reaction.op.empty() ? sc.q : sc.q_react;
-  if (area_flux_.cells.extent(0) > 0) {
-    if (!sc.q_wall.data()) sc.q_wall = CView("lattiflow::fv_wall_source", cfg_.nx, cfg_.ny, cfg_.nz);
-    if (st.q.data()) Kokkos::deep_copy(sc.q_wall, st.q);
-    else Kokkos::deep_copy(sc.q_wall, Real(0));
-    add_area_flux(s, FView(), sc.q_wall);
-    st.q = sc.q_wall;
-  }
+  st.q = fv_source(s);
   st.bc_u = bc_u_;
   if (sc.relax) st.sig = sponge_sig_;
   st.tf = sc.target_field;
