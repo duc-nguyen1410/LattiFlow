@@ -194,11 +194,14 @@ everything 36.2 %:
 - **The flow, the heat and reactions** see the mean over the small cells. `sim["S"]` and output files give this mean too.
 - **It needs** `scheme="weno5"` without `bounds` and `turbulent_prandtl`, and a regular grid whose sides are walls,
   free-slip or periodic. `finer` is 2 or 4, the same for all scalars that have it.
-- **Not with** inlets, outlets, a shape that gives a flux (`scalar_bc="flux"`), `lattiflow.ecs` and checkpoints.
+- **Not with** inlets, outlets, `lattiflow.ecs` and checkpoints.
+- **A round or slanted shape that gives off the salt itself** (`scalar_bc="flux"`): the amount is right, but beside the shape
+  the salinity falls below 0 while the layer of salt is thinner than half a cell of the flow.
 - **Memory in 3D**: a run with heat and salt needs 1.7 times as much with `finer=2`, and 7 times as much with `finer=4`.
   `print(lf.check(sim))` tells the amount for your run.
 
-It works with [ice in salt water](ice.md#ice-in-salt-water) too. The method, with more measurements:
+It works with [ice in salt water](ice.md#ice-in-salt-water) and
+[shapes that are warm or give heat](#a-shape-that-is-warm-or-gives-heat) too. The method, with more measurements:
 [a scalar on finer cells than the flow](../algorithms/fine_scalar.md).
 
 ## Source terms and sponge layers

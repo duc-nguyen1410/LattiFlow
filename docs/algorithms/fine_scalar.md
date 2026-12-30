@@ -35,8 +35,8 @@ densities $\rho_0$, $\rho_1$ at the start and the end. Then:
    and the diffusion in the fine cells need.
 3. **Take the mean** over the $r^d$ fine cells. The buoyancy, reactions and the output use it.
 
-Sources, a sponge layer and a reaction have one value per coarse cell. Walls and bodies keep the shape that they have on the
-coarse cells.
+Sources, a sponge layer, a reaction and the flux that a shape gives (`scalar_bc="flux"` of `add_geometry`) have one value per
+coarse cell. Walls and bodies keep the shape that they have on the coarse cells.
 
 ## With ice
 
@@ -98,6 +98,17 @@ repeats them and draws the picture; with `64:4 128:1 128:2 256:2` it prints the 
 ## Limits
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
-`turbulent_prandtl`, and no shape that gives a flux (`scalar_bc="flux"` of `add_geometry`). All scalars on finer cells have the
-same $r$. No restart file, as for every finite-volume scalar, and not in `lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values
-per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.
+`turbulent_prandtl`. All scalars on finer cells have the same $r$. No restart file, as for every finite-volume scalar, and not in
+`lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.
+
+A round or slanted shape that gives off this scalar itself (`scalar_bc="flux"`): the amount is right, but values below 0
+appear beside the shape while the layer is thinner than half a cell of the flow. The cell faces of such a shape have more
+area than the shape. What they give too much is taken back with one value per coarse cell, so also from fine cells that
+do not touch the shape. A rod 16 cells across in water at rest, lowest value in % of the largest one:
+
+| Layer $\sqrt{Dt}$ in cells of the flow | 0.1 | 0.3 | 1 |
+|---|---|---|---|
+| 2 times finer | −19 | −2 | 0 |
+| 4 times finer | −10 | −5 | 0 |
+
+Shapes whose faces lie along the grid need no correction and have no such values.

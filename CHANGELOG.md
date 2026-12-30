@@ -47,6 +47,7 @@ All notable changes to LattiFlow are listed here. The format follows
 - User guide: pages "Ice that melts and freezes" and "Dye and grains", and sections about warm shapes, finer cells for the salt and
   bodies that fall freely, with complete scripts, pictures drawn from the scripts as printed (`docs/pictures/*_runs.py`), accuracy and limits.
 - Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py` and `dam_break.py`.
+- Porous media and GPU guide: how much longer a step with a porous zone takes on an NVIDIA A100.
 
 ### Fixed
 
