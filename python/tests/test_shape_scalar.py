@@ -140,6 +140,25 @@ def test_total_with_a_flow_past_the_body(scheme, refine, device):
 
 
 @every_device
+@pytest.mark.parametrize("scheme", ["weno5", "fv"])
+def test_windows_of_several_steps_on_two_levels(scheme, device):
+    """A body on the edge between two levels, windows of 1, 2 and 4 steps of level 0."""
+    s = lf.RefinedSolver((64, 64), tau=0.6, device=device, precision="double")
+    s.add_scalar(0.004, scheme=scheme)
+    body = s.add_geometry(np.array([(28, 26), (36, 26), (36, 38), (28, 38.0)]), method="staircase")
+    s.update_boundary(body, "wall", scalar=1.0)
+    s.build(refine=[((30, 18), (46, 46), 1)])
+    start = 0.5 * np.random.default_rng(1).random((64, 64))
+    s.set_scalar(lambda x, y: start[x.astype(int) % 64, y.astype(int) % 64])
+    s.scalar_flux(body)
+    for steps in (1, 2, 4):
+        before = s.total_scalar()
+        s.run(steps)
+        given = s.scalar_flux(body) * steps
+        assert given > 0.4 and abs(s.total_scalar() - before - given) < 1e-12 * before
+
+
+@every_device
 @pytest.mark.parametrize("refine", [None, []], ids=["regular", "blocks"])
 @both_kinds
 def test_sphere_in_three_dimensions(scheme, refine, device):

@@ -911,7 +911,7 @@ class KokkosSolver final
       advance_flow(steps);
     if (steps == 0) return;
     fluxes_.start(false, 1, flow_step_);  // h_next: the populations that the last step started from
-    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) { 
+    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) {
       return lattice_wall_flux(e.id, e.s, scalars_[e.s].h_next) + area_flux_sum(e.id, e.s);
     });
   }
