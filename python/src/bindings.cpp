@@ -706,6 +706,8 @@ NB_MODULE(_core, m) {
                             int s) { p.s().set_scalar(to_vector(c), s); })
       .def("scalar", [](const PySolver& p, int s) { return to_numpy(p.s().scalar(s)); })
       .def("total_scalar", [](const PySolver& p, int s) { return p.s().total_scalar(s); })
+      .def("_fine_scalar", [](const PySolver& p, int s) { return to_numpy(p.s().fine_scalar(s)); })
+      .def("_set_fine_scalar", [](PySolver& p, const FlatIn<double>& c, int s) { p.s().set_fine_scalar(to_vector(c), s); })
       .def("set_scalar_source",
            [](PySolver& p, int s, double rate, std::array<double, 3> velocity,
               const FlatIn<double>& field) {
