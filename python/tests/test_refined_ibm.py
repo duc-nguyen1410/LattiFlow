@@ -121,7 +121,7 @@ def test_spring_mounted_cylinder():
 @pytest.mark.parametrize("mass_ratio", [0.5, 1.0])
 def test_light_spring_mounted_cylinder(mass_ratio):
     """Bodies as light as the fluid and lighter: a swing in fluid at rest on level 1 and on the
-    uniform fine grid (12 cells per diameter, tau = 0.52; before 0.6.0 both ended in NaN)."""
+    uniform fine grid (12 cells per diameter, tau = 0.52; with an explicit coupling both run away)."""
     v0, Tn, y = 0.005, 800.0, []
     for h, tau, refine in ((1, 0.51, [((16, 16), (48, 48), 1)]), (2, 0.52, None)):
         s = lattiflow.Solver((64 * h, 64 * h), tau=tau, device="cpu", refine=refine)

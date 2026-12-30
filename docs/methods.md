@@ -1143,7 +1143,7 @@ equation of motion):
 The momentum of the fluid inside alone, with the force at the old velocity, does not
 help small bodies. With both parts the coupling is stable at $m^* = 0.5$ and 1 for
 $D$ = 8 to 48 and $\tau$ = 0.505 to 1; at $m^* = 0.1$ it is not for $D \le 12$ and
-$\tau = 0.505$. Without flow the old coupling also gave a wrong first swing: a body
+$\tau = 0.505$, and at $D = 24$, $\tau = 0.52$ the sound inside (below) grows slowly. Without flow the old coupling also gave a wrong first swing: a body
 released with $v_0$ in fluid at rest moved as if it had the momentum
 $(m - m_f)\,v_0$.
 
@@ -1178,6 +1178,8 @@ markers inside it (`add_inner_markers()`), one per $2^d$ cells in the middle of 
 quarter of its size away from the surface), with the small weight 0.0125 per cell. They hold the
 fluid there to the body. Their force is in
 $F_{ibm}$ and with the other sign in $S$, so it is not part of $F_h$.
+The damping is weak. After a release at $m^* = 0.5$ the oscillation decays for $\tau = 0.52$, but at
+$\tau = 0.505$ it stays at 10 to 20 % of the release velocity (runs of 10 000 to 18 000 steps, $D$ = 8 to 24).
 
 **One time step** (`spring_coupling()` in `spring_coupling.hpp`, at the end of the
 forcing, before stream–collide):

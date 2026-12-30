@@ -140,6 +140,12 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- Bodies on springs (`spring=`), regular and refined grid: light bodies are stable, checked in 2D for mass ratios down to 0.5. Before,
+  0.5 ended in NaN within a few steps and 1 after some hundred to thousand steps. The velocity of the body and the force of the fluid at that velocity are
+  now solved together, and the momentum of the fluid inside the body is summed instead of taken from the acceleration of the step before.
+  Results change: a body released with a velocity in fluid at rest swings by the right amount (before, too little by the
+  ratio of the displaced mass to its own mass: 50 % at mass ratio 2, 10 % at 10). A checkpoint of a run with a body on
+  springs from an older version cannot be loaded, because such a body now has markers inside it as well.
 - Page of the Langmuir example: the run time given for Oceananigans contained the 11 s of its start. Without them LattiFlow takes
   1.4 to 1.7 times as long in double precision, and about as long in single precision.
 - Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
