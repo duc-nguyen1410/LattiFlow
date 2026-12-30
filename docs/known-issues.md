@@ -109,6 +109,9 @@ These are properties of the methods as implemented. They are not errors in the c
   that grow afterwards need a fine grid: the second peak is 6 % below the mean of the reference codes with
   128 cells across the bubble and 5 % below it with 256. See the
   [multiphase guide](multiphase-guide.md).
+- **Ice** (`add_ice`): a flat surface at rest stands on an edge between two cells, up to half a cell from its exact place (seen: 0.0059 of the
+  height with 85 cells). In single precision a slow or steady case loses some heat: conduction through water and ice differed by 1.5 % between the two
+  plates with 80 cells (double: 0.03 % or less). Use `precision="double"` there.
 - **ECS**: by default a continuation keeps the parameter fixed while Newton corrects the state, so a
   branch stops at a fold; `arclength=True` goes around it. See the [ECS guide](ecs-guide.md).
 - **Optimization**: the heat-sink example does not converge at conductivity ratios of $10^3$ and
