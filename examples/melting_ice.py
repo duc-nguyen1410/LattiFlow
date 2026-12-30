@@ -13,7 +13,8 @@ temperature difference between water and ice and of the free-fall speed U:
 
 T = 1 in the water and T = 0 in the ice at the start. L is the latent heat over the heat
 capacity and the temperature difference: 4 for water of 20 degrees Celsius. Water that is
-cooled at the ice sinks in plumes, and warm water takes its place.
+cooled at the ice sinks in plumes, and warm water takes its place. The density is a straight
+line in T; that real fresh water is heaviest at 4 degrees is left out (cold_water.py has it).
 
 The script prints the share of the ice that melted, and two checks: the heat of water and
 ice together, with the latent heat, stays the same, and the ice took as much heat as the
