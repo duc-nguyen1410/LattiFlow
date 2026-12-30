@@ -182,6 +182,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
   if (tracers_.any()) w.header("particles", tracers_.summary());
+  if (ice_.on) w.header("ice", "on");
   w.header("immersed bodies", ibm_.summary());
   w.value(std::int64_t(time_step_));
   w.value(state_force_);  // the force of the last step
@@ -201,6 +202,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
       write_blocks<Shape>(w, sc.c);
     }
     if (has_viscosity()) write_blocks<Shape>(w, l.rate), write_blocks<Shape>(w, l.shear);
+    if (ice_.on) write_view(w, l.flags, false), write_view(w, ice_.phi[&l - &levels_[0]], false);
   }
   if (has_viscosity()) w.value(int(shear_known_));
   if (has_force_formula()) w.value(int(force_known_));
@@ -250,6 +252,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
   if (tracers_.any()) r.expect("particles", tracers_.summary());
+  if (ice_.on) r.expect("ice", "on");
   r.expect("immersed bodies", ibm_.summary());
   time_step_ = r.value<std::int64_t>();
   fluxes_.forget();
@@ -277,7 +280,13 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
       read_blocks<Shape>(r, sc.c, "scalar values");
     }
     if (has_viscosity()) read_blocks<Shape>(r, l.rate, "viscosity"), read_blocks<Shape>(r, l.shear, "shear rate");
+    if (ice_.on) {
+      read_view(r, l.flags, "cells of ice", false);
+      read_view(r, ice_.phi[L], "share of water", false);
+      if (kOnCpu<Exec>) find_near(l);
+    }
   }
+  if (ice_.on) count_ice();
   if (has_viscosity()) shear_known_ = r.value<int>() != 0;
   if (has_force_formula()) force_known_ = r.value<int>() != 0;
   if (has_force_formula())

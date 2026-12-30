@@ -67,6 +67,7 @@
 #include "lattiflow/detail/bodies/ibm.hpp"
 #include "lattiflow/detail/bodies/porous_motion.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/cell/ice.hpp"
 #include "lattiflow/detail/cell/boundary.hpp"
 #include "lattiflow/detail/cell/boundary_table.hpp"
 #include "lattiflow/detail/cell/collision.hpp"
@@ -417,6 +418,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   void set_scalar_uniform(double value, int s) override;
 
+  void add_ice(const Ice& ice, const ScalarFn& share) override;
+  std::vector<double> liquid_fraction(int level) const override;
+
   void set_scalar(const ScalarFn& fn, int s) override;
 
   std::vector<double> scalar(int M, int s) const override {
@@ -681,7 +685,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // hold sum_i h_i = C + Q/2, its value is Level::Scalar::c.
   bool source_on(int s) const;
   // The value of scalar s is kept in Level::Scalar::c.
-  bool kept(int s) const { return scalars_[s].fv || source_on(s); }
+  bool kept(int s) const { return scalars_[s].fv || is_ice(s) || source_on(s); }
   // A force on the fluid: the body force, immersed bodies (IBM) or the drag of a porous zone.
   bool any_force() const {
     return force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0 || ibm_.active() ||
@@ -807,6 +811,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void fill_force(int L, double time, bool every);
   // ---- viscosity per cell (formula/viscosity.hpp) --------------------------------------------------
   static constexpr int kViscosity = -2;  // `what` of values_on_device()
+  static constexpr int kWater = -3;      // the same: the share of water (add_ice)
   bool has_viscosity() const { return !viscosity_formula_.op.empty(); }
   // Columns of the records: with a viscosity per cell the last one holds that of the last collision.
   int record_width() const { return kRecord<D> + (has_viscosity() ? 1 : 0); }
@@ -880,6 +885,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   ScalarsT scalars_for(int L, bool current, bool output = false) const;
 
   void alloc_scalar(int s);
+  // Values of fn at every padded cell of every level (halo positions wrapped into the domain).
+  std::vector<std::vector<double>> padded_values(const ScalarFn& fn) const;
 
   // Interface moments of every level at the current time (after a reset): from the
   // old buffers, as after a step. The current ones hold the force and the sources of
@@ -1105,6 +1112,30 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // ---- time stepping -----------------------------------------------------
   bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
 
+  // ---- ice (refined_ice.hpp) ----------------------------------------------
+  struct {
+    bool on = false, moved = false;  // moved: cells have changed since count_ice()
+    Ice law;
+    CellId id = 0;           // of the ice cells, a wall at rest for the flow
+    std::vector<CView> phi;  // the share of water per level and cell
+    FlagView next;           // the ids of the finest level after the step
+  } ice_;
+  bool is_ice(int s) const { return ice_.on && s == ice_.law.temperature; }
+  void check_ice(const char* what) const;  // throws if a feature in use does not know ice
+  template <class T = Real>
+  IceLaw<T> ice_law() const;
+  auto ice_pull(int L) const;
+
+ public:  // (CUDA device lambdas may not live in private member functions)
+  void fill_heat(int L);                    // the populations from the value c and the share of water
+  void ice_records(int L, const MView& out);  // the temperature and its flux in the records of the coupling
+  void ice_step(int L);                     // the heat of a level, after its flow
+  void ice_change();                        // the new ids on the finest level
+  void count_ice();                         // Level::fluid
+  void ice_values(int L, bool water, const ValuesView& d) const;
+
+ private:
+
   // ---- tracers (refined_particles.hpp) ------------------------------------
   using TreeView = Kokkos::View<int* [2], Kokkos::LayoutRight, DeviceT>;
   using TracerWalls = Kokkos::View<float**, Kokkos::LayoutRight, DeviceT>;
@@ -1137,6 +1168,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                              "with two fluids (add_phase_field), where every boundary is a wall");
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
     if (steps > 0 && tracers_.any()) start_tracers();
+    if (ice_.on) check_ice("run");
     if (two_.on) {
       if (!tracers_.any()) return advance_two_fluids(steps);
       for (int s = 0; s < steps; ++s) {
@@ -1211,6 +1243,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (tracers_.any()) step_tracers();
     }
     fluxes_.on[0] = fluxes_.on[1] = false;
+    if (ice_.moved) count_ice();
     for (int s = 0; steps > 0 && s < int(scalars_.size()); ++s)  // for the outputs
       for (int L = 0; scalars_[s].fv && L < num_levels(); ++L) fv_copy(L, s, false);
   }
@@ -1259,6 +1292,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     else
       store_moments(L, l.old, scalars_for(L, false));
     if constexpr (kIsViscosity<Model>) store_viscosity(L, l.mom_new);
+    if (ice_.on) ice_step(L);  // and its records
     const bool closed = any_fv() && fv_step(L);
     if (L + 1 < num_levels()) {
       step_level<General, Scalars>(L + 1, Real(0), t, model);
@@ -1655,6 +1689,7 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
 #include "lattiflow/detail/refined/refined_bodies.hpp"
 #include "lattiflow/detail/refined/refined_forcing.hpp"
 #include "lattiflow/detail/refined/refined_fv_scalars.hpp"
+#include "lattiflow/detail/refined/refined_ice.hpp"
 #include "lattiflow/detail/refined/refined_particles.hpp"
 #include "lattiflow/detail/refined/refined_results.hpp"
 #include "lattiflow/detail/refined/refined_scalars.hpp"

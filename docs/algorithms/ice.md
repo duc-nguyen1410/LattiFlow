@@ -1,4 +1,4 @@
-# Ice that melts and freezes — `detail/uniform/solver_ice.hpp`
+# Ice that melts and freezes — `detail/uniform/solver_ice.hpp`, `detail/refined/refined_ice.hpp`
 
 `add_ice()` keeps the heat of each cell and gets the temperature and the share of water from it. The flow sees
 ice cells as walls at rest.
@@ -58,6 +58,20 @@ a quadratic equation for $\varphi$ (`IceLaw::state()`). The step has these addit
 The salt of water and ice together, `total_scalar()` of the salinity, is kept to round-off. Strong freezing makes
 needles of ice one cell thin; `ice_needles()` gives their part of the surface, and `Solver.run` warns above 0.1.
 
+## Refined grids
+
+`RefinedSolver::add_ice()` takes the same step on every level (`ice_step()`), in fresh water and with fixed blocks:
+
+- **The surface lies on the finest level.** Only there cells melt, freeze and change their ids. Levels meet in water or in
+  ice, where the heat is an ordinary scalar with the diffusivity of that phase. A run stops with an error when the surface
+  reaches a coarser level.
+- **Between levels** the records of the [coupling](level_coupling.md) hold $T$ and the flux in place of $H$ and the flux. The coupling
+  makes the populations of the halo cells from them with the equilibrium of step 3 (`IceHalo`), and the scale factor of
+  the non-equilibrium part is that of the phase.
+- **Force.** The momentum in step 3 has the constant force and the buoyancy. A force that differs from cell to cell, a
+  sponge, a drag and a rotation raise an error.
+- **Heat** is kept as well as any scalar on refined grids, not to round-off: it changes where levels meet.
+
 ## Accuracy
 
 Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus exact front in cells:
@@ -73,3 +87,8 @@ Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus 
 
 In salt water heat diffuses 10 times as fast as salt and the ice is as water else. The front moves in jerks within a cell, so compare it at many times. With another conductivity the error is a fixed
 part of a cell: first order. A steady layer of ice between two plates is exact to round-off (`test_steady_layer_of_ice`).
+
+On a refined grid, with fine cells around the ice only, compared with fine cells everywhere (warm water that melts ice above
+it, 64 fine cells across the height, `test_melting_above_convection_on_a_refined_grid`): the gain of water differs by
+0.03 %, the mean speed by 1.2 %. The heat changes by 0.45 % of the total there; with twice as many cells by 0.03 % of the heat of the warm water,
+as without ice.

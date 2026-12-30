@@ -2858,17 +2858,15 @@ class Simulation:
         water and ice with the latent heat; without heat through the walls it stays the same. That of the
         salinity is the salt of both. :meth:`scalar` gives the salt that a cell of ice holds, per volume.
 
-        Ice works on a regular grid without other scalars, and not with two fluids, moving bodies,
+        On a refined grid the water is fresh and the blocks are fixed: refine the whole region where ice melts or
+        water freezes, because its surface must stay on the finest level (:meth:`run` stops with an error where it
+        does not). Ice works without other scalars, and not with two fluids, moving bodies,
         interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
         density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
         melting itself uses the share of water in the cell. With a conductivity other than 1 the front is
         first-order accurate. Strong freezing of salt water makes needles of ice that the grid does not
         resolve; :meth:`run` warns then, and only averages over them are useful.
         """
-        if self._refined:
-            raise NotImplementedError("add_ice: ice does not work on refined grids yet; leave out refine")
-        share = region(*_np.meshgrid(*self.coordinates(), indexing="ij")) if callable(region) else region
-        share = _np.broadcast_to(_np.asarray(share, dtype=_np.float64), self.shape)
         slope = 0.0
         if callable(melting_point):
             at = [float(melting_point(s)) for s in (0.0, 1.0, 40.0)]
@@ -2876,13 +2874,27 @@ class Simulation:
             if abs(at[2] - at[0] + 40 * slope) > 1e-6 * abs(40 * slope) or slope < 0:
                 raise ValueError("add_ice: melting_point must be a number or a falling straight line of the salinity, "
                                  "e.g. lambda S: -0.057 * S")
+        if self._refined:
+            if salt is not None:
+                raise NotImplementedError("add_ice: ice in salt water does not work on refined grids yet; leave out refine")
+            share = self._cell_function(region) if callable(region) else _np.pad(
+                _np.asarray(region, dtype=_np.float64), self._pads, mode="edge")
+            self.solver.add_ice(share, self._scalar_index(temperature), latent_heat=latent_heat,
+                                melting_point=melting_point, conductivity=conductivity, heat_capacity=heat_capacity)
+            return
+        share = region(*_np.meshgrid(*self.coordinates(), indexing="ij")) if callable(region) else region
+        share = _np.broadcast_to(_np.asarray(share, dtype=_np.float64), self.shape)
         self.solver.add_ice(_np.pad(share, self._pads, mode="edge"), self._scalar_index(temperature),
                             latent_heat=latent_heat, melting_point=melting_point,
                             conductivity=conductivity, heat_capacity=heat_capacity,
                             salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
 
-    def liquid_fraction(self) -> _np.ndarray:
-        """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""
+    def liquid_fraction(self, level: int | None = None) -> _np.ndarray:
+        """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`).
+        Refined grid, and ``level``: as :meth:`velocity`."""
+        level = self._level(level)
+        if self._refined:
+            return self._cells(self.solver.liquid_fraction(level), level)
         return self.solver.liquid_fraction()[self._inner]
 
     def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False) -> _np.ndarray:

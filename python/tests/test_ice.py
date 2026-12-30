@@ -233,10 +233,10 @@ def test_strong_freezing_warns():
     assert sim.solver.total_scalar(1) == pytest.approx(salt, rel=1e-11)
 
 
-def convection(device, dim=2, precision="double"):
+def convection(device, dim=2, precision="double", **options):
     """A warm plate below ice, all other walls insulated: the water convects and melts the ice."""
-    sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=32 if dim == 2 else 16, ref_velocity=1.0,
-                        viscosity=0.003, lattice_velocity=0.05, periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision)
+    sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, ref_velocity=1.0,
+                        cells=options.pop("cells", 32 if dim == 2 else 16), viscosity=0.003, lattice_velocity=0.05, periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision, **options)
     T = sim.add_scalar(0.003, buoyancy=(0.0,) * (dim - 1) + (1.0,))
     up = "xyz"[dim - 1]
     sim.set_boundary(up + "-", "wall")
@@ -297,14 +297,75 @@ def test_restart_goes_on_exactly(tmp_path, device):
         np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim, capacity", [(2, 1.0), (2, 0.5), (2, 2.0), (3, 0.5)])
+def test_steady_layer_on_a_refined_grid(dim, capacity, device):
+    """As test_steady_layer_of_ice, the front at half the height in the only refined blocks: one edge of them lies in water, one in ice."""
+    sim = lf.Simulation((16 / 48,) * (dim - 1) + (1.0,), ref_length=1.0, cells=48, ref_velocity=1.0, viscosity=0.06, lattice_velocity=0.1,
+                        periodic=(True,) * (dim - 1) + (False,), device=device,
+                        refine=[((0.0,) * (dim - 1) + (0.4,), (16 / 48,) * (dim - 1) + (0.6,), 1)])
+    T, face = sim.add_scalar(0.06), "xyz"[dim - 1]
+    sim.set_boundary(face + "-", "wall", scalar=1.0, scalar_bc="value")
+    sim.set_boundary(face + "+", "wall", scalar=-0.5, scalar_bc="value")
+    start = 0.55 if dim == 2 else 0.52  # nearer in 3D, for a short run
+    sim.set_scalar(lambda *p: np.where(p[-1] > start, (start - p[-1]) / (1 - start) / 2, 1 - p[-1] / start))
+    sim.add_ice(lambda *p: p[-1] > start, temperature=T, latent_heat=0.5, conductivity=2.0, heat_capacity=capacity)
+    sim.run(time=25.0 if dim == 2 else 4.0)
+    front = sim.liquid_fraction()[(0,) * (dim - 1)].sum() / 96
+    y, line = sim.coordinates()[-1], sim.scalar(T)[(0,) * (dim - 1)]
+    exact = np.where(y < 0.5, 1 - 2 * y, 0.5 - y)
+    print("front", front, "largest error of T", np.abs(line - exact).max())
+    assert abs(front - 0.5) < 1 / 96
+    assert np.abs(line - exact).max() < 0.02
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_melting_above_convection_on_a_refined_grid(device):
+    """The same water and speed as with fine cells everywhere. The heat changes a little where levels meet, as for every scalar."""
+    found = []
+    for options in (dict(cells=64), dict(refine=[((0.0, 0.51), (2.0, 1.0), 1)])):
+        sim = convection(device, **options)
+        heat, water = sim.solver.total_scalar(0), sim.liquid_fraction().sum()
+        sim.run(time=6.0)
+        found.append((sim.liquid_fraction().sum() / water - 1, np.sqrt((sim.velocity()**2).sum(0).mean()),
+                      sim.solver.total_scalar(0) / heat - 1))
+    print("water, speed, heat", found)
+    assert found[0][0] > 0.02
+    assert found[1][:2] == pytest.approx(found[0][:2], rel=0.05)
+    assert abs(found[0][2]) < 1e-11 and abs(found[1][2]) < 0.01
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_restart_on_a_refined_grid(tmp_path, device):
+    sims = [convection(device, refine=[((0.0, 0.51), (2.0, 1.0), 1)]) for _ in range(2)]
+    sims[0].run(steps=700)
+    sims[0].save_checkpoint(tmp_path / "ice.chk")
+    sims[1].load_checkpoint(tmp_path / "ice.chk")
+    for sim in sims:
+        sim.run(steps=700)
+    for name in ("liquid_fraction", "velocity", "scalar"):
+        np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
+
+
+def test_the_surface_must_stay_on_the_finest_level():
+    sim = convection("cpu", refine=[((0.0, 0.0), (2.0, 0.49), 1)])
+    with pytest.raises(RuntimeError, match="finest level"):
+        sim.run(time=1.0)
+
+
 def test_errors():
     def box(**options):
         sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.01, device="cpu", **options)
         sim.add_scalar(0.01, name="T")
         return sim
     ice = lambda x, y: y > 0.5
-    with pytest.raises(NotImplementedError, match="refined"):
-        box(refine=[((0.0, 0.0), (0.5, 0.5), 1)]).add_ice(ice, "T", latent_heat=1.0)
+    fine = box(refine=[((0.0, 0.0), (0.5, 0.5), 1)])
+    fine.add_scalar(0.01, name="S", scheme="weno5")
+    with pytest.raises(NotImplementedError, match="salt"):
+        fine.add_ice(ice, "T", latent_heat=1.0, salt="S")
+    with pytest.raises(RuntimeError, match="other scalars"):
+        fine.add_ice(ice, "T", latent_heat=1.0)
+        fine.run(steps=1)  # the blocks are built here
     with pytest.raises(ValueError, match="latent_heat"):
         box().add_ice(ice, "T", latent_heat=0.0)
     with pytest.raises(ValueError, match="between 0 and 1"):

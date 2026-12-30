@@ -1577,11 +1577,15 @@ class RefinedSolver:
         given value, and values next to a wall are not mixed with values
         inside it. Fine cells then start in steps of one level-0 cell; give a
         function for a field that is smooth on the fine levels."""
+        if not callable(values) and _np.ndim(values) == 0:
+            self._c.set_scalar_uniform(float(values), int(i))
+            return
+        self._c.set_scalar(self._on_cells(values), int(i))
+
+    def _on_cells(self, values):
+        """``values`` of :meth:`set_scalar`, a function or an array, as the compiled solver takes them."""
         dim = self.dim
         if not callable(values):
-            if _np.ndim(values) == 0:
-                self._c.set_scalar_uniform(float(values), int(i))
-                return
             a = _np.asarray(values, dtype=_np.float64)
             if a.shape != self.shape:
                 raise ValueError(f"scalar field must have shape {self.shape} (the level-0 "
@@ -1595,7 +1599,25 @@ class RefinedSolver:
             v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
             return _np.ascontiguousarray(v).ravel()
 
-        self._c.set_scalar(fn, int(i))
+        return fn
+
+    @_setup(state=True)
+    def add_ice(self, share, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,
+                conductivity: float = 1.0, heat_capacity: float = 1.0) -> None:
+        """Ice that melts and freezes in fresh water, as :meth:`Solver.add_ice`, after :meth:`build`.
+
+        share: a function ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0 units) that gives the
+        share of ice, 0 to 1, or an array of shape ``shape`` on the level-0 grid. The surface of the ice must
+        stay on the finest level: :meth:`run` stops with an error where it does not."""
+        _combinations.adding(self, "ice")
+        self._c.add_ice(int(temperature), self._on_cells(share), float(latent_heat), float(melting_point),
+                        float(conductivity), float(heat_capacity))
+        self._in_use.add("ice")
+
+    def liquid_fraction(self, level: int | None = None) -> _np.ndarray:
+        """The share of water on the uniform grid of ``level`` (default: the finest): 1 water, 0 ice (:meth:`add_ice`)."""
+        level, shape = self._grid(level)
+        return self._c.liquid_fraction(level).reshape(shape)
 
     def scalar(self, i: int = 0, level: int | None = None) -> _np.ndarray:
         """Scalar ``i`` on the uniform grid of ``level`` (default: the finest)."""

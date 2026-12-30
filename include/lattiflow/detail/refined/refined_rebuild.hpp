@@ -1007,6 +1007,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
                              "blocks during a run give build() Refinement::adaptive");
   const char* no = ibm_.num_bodies() > 0 && call == std::string("rebuild") ? "immersed bodies (IBM)"
                    : !avg_.levels.empty()             ? "time averages (start_averaging)"
+                   : ice_.on                          ? "ice (add_ice)"
                                                       : nullptr;
   if (no != nullptr)
     throw std::logic_error(std::string("lattiflow::RefinedSolver::") + call +

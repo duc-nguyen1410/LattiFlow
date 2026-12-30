@@ -276,6 +276,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::init_moments() {
   for (int L = 0; L < num_levels(); ++L) {
     porous_jump(L, levels_[L].old, scalars_for(L, false));
     store_moments(L, levels_[L].old, scalars_for(L, false));
+    if (ice_.on) ice_records(L, levels_[L].mom_new);
     Kokkos::deep_copy(levels_[L].mom_old, levels_[L].mom_new);
   }
   Kokkos::fence();

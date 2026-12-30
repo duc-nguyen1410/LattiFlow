@@ -1544,6 +1544,19 @@ NB_MODULE(_core, m) {
            })
       .def("scalar",
            [](const PyRefined& p, int level, int s) { return to_numpy(p.s().scalar(level, s)); })
+      .def("add_ice",
+           [](PyRefined& p, int temperature, nb::callable cb, double latent_heat, double melting_point,
+              double conductivity, double heat_capacity) {
+             p.s().add_ice(
+                 {temperature, latent_heat, melting_point, conductivity, heat_capacity},
+                 [&cb](std::size_t n, const double* x, const double* y, const double* z, double* values) {
+                   auto a = nb::cast<FlatIn<double>>(cb(to_numpy(std::vector<double>(x, x + n)),
+                                                        to_numpy(std::vector<double>(y, y + n)),
+                                                        to_numpy(std::vector<double>(z, z + n))));
+                   std::copy(a.data(), a.data() + n, values);
+                 });
+           })
+      .def("liquid_fraction", [](const PyRefined& p, int level) { return to_numpy(p.s().liquid_fraction(level)); })
       .def("total_scalar", [](const PyRefined& p, int s) { return p.s().total_scalar(s); })
       // A field of set_scalar_source / set_sponge is None, a function of
       // (x, y, z) arrays, or a flat array on the level-0 grid (refined_field).

@@ -372,6 +372,7 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::values_on_device(int L, int what,
     const ValuesView& d) const {
   if (what == kViscosity) return viscosity_values(L, d);
+  if (what == kWater) return ice_values(L, true, d);
   if (two_.on && what >= 0) return phase_values(L, what, d);
   {
     const Level& l = levels_[L];
@@ -399,6 +400,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::values_on_device(int L, int what,
           if (what == 1) profile_velocity(t, f, bc_u, Shape::index(x, y, z), b, v);
           for (int a = 0; a < 3; ++a) d(b, r, a) = v[a];
         });
+    if (is_ice(s)) ice_values(L, false, d);
   }
 }
 

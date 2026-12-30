@@ -11,8 +11,9 @@ All notable changes to LattiFlow are listed here. The format follows
 - Ice that melts and freezes in fresh or salt water: `Simulation.add_ice(region, temperature=, salt=, latent_heat=,
   melting_point=, conductivity=, heat_capacity=)` and `Simulation.liquid_fraction()` (C++ `Solver::add_ice`). The ice is a wall for the flow and
   conducts heat; its shape follows from the run, and the heat is kept to round-off. With `salt=` the melting
-  point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. Regular grid, 2D
-  and 3D, no other scalars. A run warns when strong freezing makes needles of ice that the grid does not resolve.
+  point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. 2D and 3D,
+  no other scalars, on regular grids and, in fresh water, on refined grids with fixed blocks: refine the region where ice melts or
+  freezes, because its surface must stay on the finest level. A run warns when strong freezing makes needles of ice that the grid does not resolve.
 - Particles that follow the flow (tracers): `dye = sim.add_particles(start)` with the start points in metres, then `dye.positions()`
   and, for ParaView, `dye.write_vtk(path)` (`Solver.add_particles`, `Solver.particle_positions` in cells; C++ the same names). They move
   with the velocity between the cells, second order in time, on regular and refined grids, adaptive refinement included; they do not

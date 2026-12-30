@@ -62,11 +62,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_uniform(double value, int
 }
 
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s) {
-  info(s, "set_scalar");
-  require_built("set_scalar");
-  if (!fn) throw std::invalid_argument("lattiflow::set_scalar: empty function");
-  // Values at every padded cell (halo positions wrapped into the domain).
+std::vector<std::vector<double>> RefinedKokkosSolver<S, Exec, Real, B>::padded_values(const ScalarFn& fn) const {
   std::vector<std::vector<double>> vals(num_levels());
   for (int L = 0; L < num_levels(); ++L) {
     const Level& l = levels_[L];
@@ -89,6 +85,15 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s
     vals[L].resize(total);
     fn(total, x.data(), y.data(), z.data(), vals[L].data());
   }
+  return vals;
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s) {
+  info(s, "set_scalar");
+  require_built("set_scalar");
+  if (!fn) throw std::invalid_argument("lattiflow::set_scalar: empty function");
+  std::vector<std::vector<double>> vals = padded_values(fn);
   with_reactions(s, [&] {
   for (int L = 0; L < num_levels(); ++L) {
     const Level& l = levels_[L];
@@ -125,6 +130,8 @@ double RefinedKokkosSolver<S, Exec, Real, B>::total_scalar(int s) const {
     const FlagView f = l.flags;
     const bool stored = kept(s);  // sum_i h_i = C + Q/2 there: the value kept per cell
     const bool fv = scalars_[s].fv;  // sum rho C, what its update keeps
+    const bool heat = is_ice(s);     // of water and ice
+    const CellId ice = ice_.id;
     const FView g = l.cur;
     const CView c = l.sc[s].c;
     double m = 0;
@@ -135,14 +142,14 @@ double RefinedKokkosSolver<S, Exec, Real, B>::total_scalar(int s) const {
           int x, y, z;
           Shape::coords(idx - b * Shape::interior, x, y, z);
           const int p = Shape::index(x, y, z);
-          if (is_boundary(f(p, b))) return;
+          if (is_boundary(f(p, b)) && !(heat && f(p, b) == ice)) return;
           if (fv) {
             double r = 0;
             for (int i = 0; i < S::Q; ++i) r += double(g(p, i, b));
             acc += r * double(c(p, b));
             return;
           }
-          if (stored) {
+          if (stored && !heat) {
             acc += double(c(p, b));
             return;
           }
@@ -168,7 +175,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::scalars_for(int L, bool current,
     for (int s = 0; s < kMaxScalars; ++s) t.buoy.b[s][a] *= scale;
   }
   for (int s = 0; s < t.n; ++s) {
-    t.h_in[s] = current ? l.sc[s].h : l.sc[s].h_old;
+    if (!is_ice(s)) t.h_in[s] = current ? l.sc[s].h : l.sc[s].h_old;  // the heat has a step of its own
     t.h_out[s] = l.sc[s].h_old;
     t.c[s] = l.sc[s].c;
     t.omega[s] = Real(1.0 / tau_s(s, L));
@@ -196,6 +203,14 @@ void RefinedKokkosSolver<S, Exec, Real, B>::alloc_scalar(int s) {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::init_scalar_moments(int s) {
+  if (is_ice(s)) {
+    for (int L = 0; L < num_levels(); ++L) {
+      fill_heat(L);
+      ice_records(L, levels_[L].mom_new);
+      ice_records(L, levels_[L].mom_old);
+    }
+    return;
+  }
   for (int L = 0; L < num_levels(); ++L) {
     Level& l = levels_[L];
     if (l.mom_cells.extent(0) == 0) continue;
@@ -214,7 +229,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_scalar_values(int L) {
   const FlagView f = l.flags;
   const TableView t = table_;
   for (int s = 0; s < int(l.sc.size()); ++s) {
-    if (scalars_[s].fv) continue;  // c is the value
+    if (scalars_[s].fv || is_ice(s)) continue;  // c is the value
     const FView h = l.sc[s].h;
     const CView c = l.sc[s].c;
     const bool kept = source_on(s), fresh = time_step_ == 0;

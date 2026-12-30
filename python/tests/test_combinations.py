@@ -42,9 +42,9 @@ def timed_force(s):
 
 
 def ice(s):
-    """Ice in the upper quarter of the last axis."""
-    share = np.zeros(s.shape)
-    share[..., s.shape[-1] * 3 // 4:] = 1.0
+    """Ice in the upper quarter of the last axis; on a refined grid in the middle of the refined blocks."""
+    share, n = np.zeros(s.shape), s.shape[-1]
+    share[..., slice(n * 5 // 8, n * 7 // 8) if hasattr(s, "_follow") else slice(n * 3 // 4, n)] = 1.0
     s.add_ice(share, s.add_scalar(0.05), latent_heat=1.0)
 
 
@@ -89,6 +89,8 @@ def build(grid, keys, dim=2, device="cpu"):
     config = {k: v for key in keys for k, v in CONFIG.get(key, {}).items()}
     if grid == "refined":
         config["refine"] = [((0, 0), (48, 48), 1)] if dim == 2 else [((0, 0, 0), (32, 16, 16), 1)]
+        if "ice" in keys:  # its surface must be on the finest level
+            config["refine"] = [((0,) * (dim - 1) + (16 if dim == 2 else 0,), SHAPE[dim], 1)]
     s = lf.Solver(SHAPE[dim], tau=0.8, device=device, precision="double", **config)
     if FACES & set(keys):  # the ids 1 and 2: the faces of x
         ids = np.zeros(s.shape, dtype=np.uint8)
@@ -148,8 +150,8 @@ def test_every_pair(device, dim, grid, key, monkeypatch):
         if (grid == "regular" and "adaptive" in (key, other)) or (  # not there at all: two fluids on it in 3D
                 (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):
             continue
-        if "ice" in (key, other) and (grid == "refined" or {key, other} & {"scalars", "fv"}):
-            continue  # not there on refined grids; no scalars but the temperature and the salt (test_ice.py)
+        if "ice" in (key, other) and {key, other} & ({"scalars", "fv"} | ({"source", "reaction"} if grid == "refined" else set())):
+            continue  # no scalars but the temperature and the salt (test_ice.py)
         no = row(grid, key, other, dim)
         for keys in ([key, other], [other, key]):
             try:

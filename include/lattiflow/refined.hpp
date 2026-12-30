@@ -283,6 +283,10 @@ class RefinedSolver {
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;  // after build()
   virtual void set_scalar(const ScalarFn& values, int s = 0) = 0;  // after build()
+  // Ice that melts and freezes, as Solver::add_ice (fresh water), after build(). share: of ice at the
+  // cell centres. Its surface must stay on the finest level: run() throws where it does not.
+  virtual void add_ice(const Ice& ice, const ScalarFn& share) = 0;
+  virtual std::vector<double> liquid_fraction(int level) const = 0;
   // Scalar s resampled on the uniform grid of `level`, like density().
   virtual std::vector<double> scalar(int level, int s = 0) const = 0;
   virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (finite volumes: of rho C)

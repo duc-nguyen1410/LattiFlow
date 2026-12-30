@@ -85,6 +85,7 @@ _STAIRCASE = 'use method="staircase" for a shape at rest'
 _BGK = 'use collision="bgk" or "trt"'
 _ICE = "its cells change between water and ice, which the feature does not know"
 _HEAT = "the temperature and the salt of ice take no source"
+_ICE_FORCE = "the heat of the ice does not see a force that differs from cell to cell there"
 
 #: (feature, does not work with, grid ("" both, "regular" or "refined"; "2D": only there), reason, way out)
 NOT_TOGETHER = [
@@ -187,6 +188,13 @@ NOT_TOGETHER = [
     ("ice", "ecs", "", "the share of water is not part of its state", ""),
     # refined grids
     ("averages", "adaptive", "refined", "the blocks of the average would change", "use fixed boxes (refine=[...])"),
+    ("ice", "adaptive", "refined", "the blocks cannot change where cells melt and freeze", "use fixed boxes (refine=[...])"),
+    ("ice", "viscosity", "refined", _NU, "use a regular grid"),
+    ("ice", "sponge", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "drag", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "drag_per_axis", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "rotation", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "force_field", "refined", _ICE_FORCE, "use a regular grid"),
 ]
 
 

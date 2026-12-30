@@ -265,6 +265,18 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_hrr(const Real* m, const Real* fs, Real
                                  [&](int i, Real v) { out[i] = v; });
 }
 
+// The heat of water and ice (refined_ice.hpp) in the halo cells: scalar s, -1 for none.
+template <class Real, class Device>
+struct IceHalo {
+  int s = -1;
+  CellId id = 0;
+  Real part = 1;             // IceLaw::part
+  Real melting = 0;          // melting point
+  Real kn[2][2] = {};        // [from the finer level][in ice]: (1 - omega) times the scale of the flux
+  Real to_coarse = 1;        // the scale of the flux in ice from this level to the coarser one
+  Kokkos::View<const CellId**, Kokkos::LayoutLeft, Device> flags = {};
+};
+
 // Fill the halo cells of one level that face another level (see the header
 // comment). A halo cell taken from a coarser level sits a quarter coarse cell
 // off the coarse centre in every direction; its moments are interpolated
@@ -302,6 +314,7 @@ struct HaloFill {
   Real lev, lev_c, lev_f;        // force scale 2^-L of this, the coarser and the finer level
   Buoyancy<Real> buoy;           // level-0 force model
   int nsc = 0;                   // scalars
+  IceHalo<Real, typename FView::device_type> ice = {};
   FView hdst[kMaxScalars];      // scalar populations of this level, current time
   Real omega_s[kMaxScalars] = {}, scale_sc[kMaxScalars] = {}, scale_sf[kMaxScalars] = {};
   Real ref_s[kMaxScalars] = {};  // reference values (scalar_feq())
@@ -435,6 +448,10 @@ struct HaloFill {
     for (int s = 0; s < nsc; ++s) {
       const Real c = m[K + s * KS], ref = ref_s[s];
       Real ks = Real(1) / scale_sc[s], ct = c;
+      if (s == ice.s && c <= ice.melting && m[1] == Real(0) && m[2] == Real(0)) {  // in ice
+        for (int a = 0; a < S::dim; ++a) m[K + s * KS + 1 + a] *= ice.to_coarse;
+        continue;
+      }
       if constexpr (kIsEddy<Model>) {
         Real om = Real(2) * scale_sc[s] * omega_s[s];
         ct += add_eddy(s, nu, Real(2), m[K + s * KS + 1 + n / 2] - (c - ref) * ru[n / 2], Real(n % 2 ? 1 : -1),
@@ -498,6 +515,18 @@ struct HaloFill {
       Real c = m[K + s * KS];
       Real jn[3] = {0, 0, 0};
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - (c - ref) * ru[a];
+      if (s == ice.s) {  // the diffusivity of water or of ice, which is at rest
+        const bool frozen = ice.flags(dst_cell, dst_block) == ice.id;
+        const Real kn = ice.kn[scale == scale_sf][frozen];
+        for (int i = 0; i < SS::Q; ++i) {
+          const Real cx = Real(SS::cx(i)), cy = Real(SS::cy(i)), cz = Real(SS::cz(i));
+          const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2], cjn = cx * jn[0] + cy * jn[1] + cz * jn[2];
+          const Real cj = cx * m[K + s * KS + 1] + cy * m[K + s * KS + 2] + (S::dim == 3 ? cz * m[K + s * KS + 3] : Real(0));
+          hdst[s](dst_cell, i, dst_block) =
+              Real(SS::w(i)) * (ice.part * c + inv_cs2 * (frozen ? kn * cj : (c - ref) * cru + kn * cjn));
+        }
+        continue;
+      }
       Real om = omega_s[s], sc = scale[s];
       if constexpr (kIsEddy<Model>) {
         int at[3];
