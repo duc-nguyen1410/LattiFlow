@@ -1332,7 +1332,7 @@ class KokkosSolver final
   static bool moving(const GeometryOptions& o) {
     for (int a = 0; a < 3; ++a)
       if (o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0) return true;
-    return o.spring.mass > 0;
+    return o.moved_by_flow();
   }
 
   static bool uses_ibm(const GeometryOptions& o);
@@ -1344,14 +1344,18 @@ class KokkosSolver final
   }
   const IbmBody& ibm_body(CellId id, const char* what) const;
 
-  CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const GeometryOptions& o);
+  CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const ShapeMass& shape,
+                      const GeometryOptions& o);
 
   // Spring mount (spring.hpp).
-  static void check_spring(const SpringMount& sp) {
-    if (sp.stiffness < 0 || sp.damping < 0)
-      throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
-  }
   void set_spring(IbmBody& b, const SpringMount& sp);
+  // The free axes move with the velocity of the spring mount.
+  static void own_velocity(IbmBody& b) {
+    for (int a = 0; a < 3; ++a) {
+      if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+      if (b.dyn.free[3 + a]) b.s.W[a] = b.dyn.w[a];
+    }
+  }
 
   void upload_markers(const std::vector<std::array<double, 3>>& pos, const std::vector<double>& w,
                       const std::vector<int>& body);
@@ -1365,7 +1369,7 @@ class KokkosSolver final
 
   // Spring-mounted bodies, after the IBM force at their old velocity: their new
   // velocity and the IBM force at it (spring_coupling.hpp). Puts the displacement
-  // of the step in V for IbmMove (ibm_move() then restores the velocity).
+  // (and angle) of the step in V (and W) for IbmMove (ibm_move() then restores the velocity).
   void spring_step();
 
   std::array<double, 6> ibm_force(int b, std::array<double, 3> centre) const;
@@ -1455,7 +1459,7 @@ class KokkosSolver final
   typename BView::host_mirror_type ib_state_host_;
   CView ib_field_[3];
   CView ib_unit_[3];     // spring-mounted bodies: IBM force field and marker
-  MView ib_unit_force_;  // forces for the velocity 1 (spring_coupling.hpp)
+  Kokkos::Array<MView, 4> ib_unit_force_;  // forces for the velocity 1 (spring_coupling.hpp)
   FView ib_mom_;  // (x, y, z, 4 or 7): rho and velocity without the IBM force (IbmMoments)
   bool has_springs_ = false;
   bool has_boundaries_ = false;

@@ -119,8 +119,7 @@ dominated by kernel launches (about 15 per step).
 
 ## Spring-mounted bodies: fluid–structure interaction
 
-An IBM body can sit on springs and move under the fluid force (2D and 3D;
-translation only, rotation stays prescribed):
+An IBM body can sit on springs and move under the fluid force (2D and 3D):
 
 ```python
 D, U = 24, 0.05
@@ -146,6 +145,36 @@ more.
 `GeometryOptions::spring` and `Solver::body_history()`. The same calls work on
 a [refined grid](grid-refinement.md). Equations:
 [docs/methods.md §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
+
+In 2D the flow can turn the body too. `inertia` is its moment of inertia about its
+centre, `torsion` the torque per radian of a spring against turning (default 0):
+
+```python
+flap = sim.add_geometry(shape, spring=dict(inertia=0.5, torsion=2.0))  # it only turns
+sim.run(time=5.0)
+h = sim.body_history(flap)   # also "angle", "angular_velocity", "torque"
+```
+
+The body obeys I a'' + c_t a' + k_t a = T with the angle a since it was added, the
+torque T of the fluid and c_t = 2 ζ √(k_t I) (`damping` = ζ). With `mass`, `stiffness`
+and `dof` as well it shifts and turns. The centre is that of its surface.
+
+### Bodies that fall or rise freely
+
+With `density` in place of a spring the body is free. It moves by its weight, less
+that of the fluid it displaces, and by the force and torque of the fluid:
+
+```python
+sim.set_gravity((0, 0, -9.81))
+ball = sim.add_geometry(lf.sphere((0.05, 0.05, 0.1275), 0.0075), density=1120.0)  # kg/m3
+sim.run(time=1.0)
+z = sim.body_history(ball)["displacement"][:, 2]
+```
+
+It turns about its centre of mass, in 3D about every axis. The density is the same
+everywhere in the body; `velocity` and `angular_velocity` are those at the start.
+There is no model for a contact: the run stops with a message when the body comes
+within about two cells of a wall or three of another body.
 
 `lattiflow.Simulation` takes the same arguments in your own units: `velocity` in
 m/s, `angular_velocity` in rad/s, and `spring` with `mass`, `stiffness` and

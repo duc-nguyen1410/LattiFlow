@@ -120,7 +120,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_geometry(const Mesh& mesh,
         for (double& v : p.offset) v *= f;
         return make_markers(mesh, p, kIbmSpacing, kIbmRetraction);
       },
-      inside_cells(mesh, o.placement), o);
+      inside_cells(mesh, o.placement), shape_mass(mesh, o.placement), o);
 }
 
 template <class S, class Exec, class Real, int B>
@@ -140,7 +140,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::add_geometry(const Polygon& poly,
         for (double& v : p.offset) v *= f;
         return make_markers(poly, p, kIbmSpacing, kIbmRetraction);
       },
-      inside_cells(poly, o.placement), o);
+      inside_cells(poly, o.placement), shape_mass(poly, o.placement), o);
 }
 
 template <class S, class Exec, class Real, int B>
@@ -233,7 +233,7 @@ std::array<double, 6> RefinedKokkosSolver<S, Exec, Real, B>::porous_force(CellId
 
 template <class S, class Exec, class Real, int B>
 bool RefinedKokkosSolver<S, Exec, Real, B>::is_wall_body(const GeometryOptions& o) {
-  bool moving = o.spring.mass > 0;
+  bool moving = o.moved_by_flow();
   for (int a = 0; a < 3; ++a)
     moving = moving || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
   if (o.method == WallMethod::Interpolated && moving)
@@ -457,10 +457,11 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::inside_cells(const Body& body,
 template <class S, class Exec, class Real, int B>
 auto RefinedKokkosSolver<S, Exec, Real, B>::add_ibm(typename RefinedIbm<S, Exec, Real,
     B>::MarkerFn markers,
-    typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const GeometryOptions& o) -> CellId {
+    typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const ShapeMass& shape,
+    const GeometryOptions& o) -> CellId {
   const CellId id = add_boundary({BoundaryType::Wall});  // an id only: no cell is marked
   try {
-    ibm_.add(id, std::move(markers), std::move(inside), o);
+    ibm_.add(id, std::move(markers), std::move(inside), shape, o);
   } catch (...) {
     --next_id_;
     throw;

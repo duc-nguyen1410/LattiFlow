@@ -71,7 +71,7 @@ Device side, `ibm.hpp` (every time step), one kernel per step of the flowchart:
 | `IbmInterpolate` | kernel, per marker | 2. interpolate velocity, compute ΔF_m, accumulate F_m |
 | `IbmSpread` | kernel, per marker | 3. spread ΔF_m w_m to the cells (atomic adds) |
 | `IbmMove` | kernel, per marker | 4. rigid motion: $\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R(\mathbf{X}_m - \mathbf{c})$ |
-| `IbmBodyForce` | reduction over markers | $-\sum_m \mathbf{F}_m w_m$ of one body (spring-mounted bodies) |
+| `IbmBodyForce` | reduction over markers | $-\sum_m \mathbf{F}_m w_m$ of one body and its moments (spring-mounted bodies) |
 
 In `solver_bodies.hpp` ([solver.md](solver.md)): `add_ibm_body()`,
 `set_spring()`, `ibm_forcing()`, `ibm_move()`, `spring_step()` and `ibm_force()`.
@@ -91,25 +91,26 @@ With a body force $\mathbf{G}$, subtract $\mathbf{G}V_b$ to get the drag.
 
 `SpringBody` holds the dynamics of one body along its free axes: mass $m$,
 damping $c$, stiffness $k$, displacement $x$ and velocity $v$.
-`step(F, dt, dx, Fh, r)` advances them by Newmark's average-acceleration rule
-under the force $F_h = F - r\,(v' - v)$ at the new velocity $v'$ and
-returns the displacement of the step and $F_h$. It knows nothing about the grid,
+Turning about the centre is one more axis, with the moment of inertia, the angle and the
+torque. `step(F, dt, dx, A)` advances them by Newmark's average-acceleration rule
+under the force and torque $F - A\,(q' - q)$ at the new velocity $q' = (v', \omega')$ and
+returns the displacement and the angle of the step. It knows nothing about the grid,
 so the same code serves the [refined solver](refined_ibm.md#spring-mounted-bodies),
 where a body moves with the time step of its level.
 
-`spring_coupling()` in `spring_coupling.hpp` finds $F$ and $r$ and is used by both
+`spring_coupling()` in `spring_coupling.hpp` finds $F$ and $A$ and is used by both
 solvers. Per step, `spring_step()` (called at the end of `ibm_forcing()`, before
 stream–collide):
 
 | Step | Code | |
 |---|---|---|
-| 1 | 4 × (`IbmInterpolate`, `IbmSpread`) with `IbmAtRest` | the marker forces for the velocity 1 in a fluid at rest |
-| 2 | `IbmBodyForce`, twice | $F_{ibm} = -\sum_m \mathbf{F}_m w_m$ at the old velocity $v$, and $R$ for the velocity 1 |
-| 3 | `IbmInnerSum`, twice | $S + J$, the momentum that the fluid inside gains in the step ($J$: components 4 to 6 of `IbmMoments`), and $S_R$ for the velocity 1 |
-| 4 | `SpringBody::step(F, 1, dx, Fh, r)` | $F = F_{ibm} + S + J$, $r = R - S_R$; gives $x, v'$ |
+| 1 | `IbmBodyForce`, `IbmInnerSum` | $F_{ibm} = -\sum_m \mathbf{F}_m w_m$ at the old velocity and $S + J$, the momentum that the fluid inside gains in the step ($J$: components 4 to 6 of `IbmMoments`), both with their moments about the centre |
+| 2 | 4 × (`IbmInterpolate`, `IbmSpread`) with `IbmAtRest` | the marker forces for the velocity 1 in a fluid at rest; again for the angular velocity 1 of a body that turns |
+| 3 | `IbmBodyForce`, `IbmInnerSum` | $R$ and $S_R$, the same sums for the forces of 2 |
+| 4 | `SpringBody::step(F, 1, dx, A)` | $F = F_{ibm} + S + J$, $A = -(R + S_R)$ (both as forces on the body); gives $x, \theta, v', \omega'$ |
 | 5 | `IbmAddResponse`, `IbmSpread` | the marker forces and the force field at $v'$ |
-| 6 | `body.s.V = dx` (free axes), upload | `IbmMove` moves the markers by `dx`; then `body.s.V = v'` |
-| 7 | `history.push_back()` | displacement, velocity, $F_h$ |
+| 6 | `body.s.V = dx` (free axes), upload | `IbmMove` moves and turns the markers by `dx`; then `body.s.V = v'`, `body.s.W = ω'` |
+| 7 | `history.push_back()` | displacement, velocity, $F_h$, angle, angular velocity, torque |
 
 A spring-mounted body also has markers of a small weight deep inside
 (`add_inner_markers()`), which damp the sound in the fluid there.

@@ -625,8 +625,8 @@ const auto f = sim->boundary_force(cyl, sim->body_position(cyl));  // Fx, Fy, Fz
 - **Fixed blocks do not follow the body**: cover its whole path with a
   `RefineBox`, or turn on adaptive refinement (`set_adaptive_refinement()`),
   which makes the blocks of the body's level around it and moves them with it.
-- **No free rotation.** A spring mount moves the body along its free axes;
-  its rotation stays prescribed, as on the uniform grid.
+- **Free rotation on a spring in 2D only**, as on the uniform grid; a free body
+  (`density=`) turns in 3D too.
 - **Two bodies closer than about four cells** of their level interact
   through overlapping delta functions, as on the uniform grid.
 - **No MPI** for the refined solver.

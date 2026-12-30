@@ -1084,7 +1084,7 @@ m\,\ddot x + c\,\dot x + k\,x = F_h, \qquad c = 2\zeta\sqrt{km},
 $$
 
 with $x$ the displacement from where the body was added. The other axes and
-the rotation keep their prescribed motion. In lattice units (fluid density
+the rotation keep their prescribed motion, unless the flow turns the body (below). In lattice units (fluid density
 1, $\Delta t = 1$; 2D: per unit length) the mass ratio is
 $m^* = m/(\rho_f V_b)$ and the natural frequency in vacuum
 $f_n = \sqrt{k/m}/2\pi$, so a reduced velocity $U^* = U/(f_n D)$ gives
@@ -1174,6 +1174,57 @@ long by $(\omega\Delta t)^2/12$ (for $\omega\Delta t \ll 1$). With
 $f_n \sim U/(5D)$ and $D \ge 20$ cells, $\omega\Delta t < 10^{-2}$, so the
 integrator error is below $10^{-5}$ and the fluid dominates.
 
+**A body that the flow turns** (2D, `inertia`, `torsion`). The angle $\theta$ is one more free axis,
+
+$$
+I\,\ddot\theta + c_t\,\dot\theta + k_t\,\theta = T_h, \qquad c_t = 2\zeta\sqrt{k_t I},
+$$
+
+with the torque about the centre $\mathbf c$ of the body from the same sums, the moments of
+$F_{ibm}$, $S$ and $J$. The terms $\chi^n (j + F)$ and $\chi^{n-1} j^*$ of $J$ take their moments about
+one point, the centre of step $n$, so $S + J$ is the change of the angular momentum of the
+fluid inside about a fixed point. With $q = (v, \omega)$ the number $r$ becomes a matrix,
+$F_h(q') = F_h(q) - A\,(q' - q)$: the forces and the torque for a velocity of 1 and for an angular
+velocity of 1 (one more pass of the forcing). The equations of all free axes are solved
+together for $q'$. For a shape with a centre of symmetry the entries that join shift and turn are small.
+
+Checks (`test_body_turns.py`). A cylinder ($R = 8$, $\tau = 0.52$) released with a spin
+in fluid at rest keeps $I\omega$ plus the angular momentum of the fluid outside to 0.6 % after 2000 steps and 0.1 % after
+4000, for $I$ of 0.1, 0.5, 1 and 10 times that of the fluid it displaces; early on the sum is up to 5 % too large, because
+it takes the fluid inside as rigid, which lags while the body slows down. An ellipse with half axes $a$ and $a/2$, held at its
+centre in shear flow $u = Gy$, turns by half a turn in $\pi (r + 1/r)/G$, $r = 2$, without inertia (Jeffery 1922, whose equation for a
+spheroid holds for an elliptic cylinder too). At a Reynolds number $Ga^2/\nu$ of 0.1, in a box 16 $a$ wide and high,
+the half turn takes 5.4 % longer than that with $a = 8$ cells and 2.8 % longer with $a = 16$ ($\tau = 1$): the body acts a little larger than
+its markers, as every body of this method, and the error halves with the cells. A box of 24 $a$ (5.8 %) and a Reynolds number of 0.02 (4.5 %)
+change little at $a = 8$. $\omega$ stays within 0.03 $G$ and 0.017 $G$ of Jeffery's equation.
+
+**A free body** (`density`). With the density ratio $s = \rho_b/\rho$, the volume $V$ and the moment of inertia
+$\mathbf I$ about the centre of mass (from the polygon or the triangles, density the same everywhere)
+
+$$
+s\rho V\,\dot{\mathbf v} = \mathbf F_h + (s - 1)\rho V\,\mathbf g, \qquad
+\frac{d}{dt}(\mathbf I\,\boldsymbol\omega) = \mathbf T_h .
+$$
+
+The pressure of the solver holds no hydrostatic part, so $\mathbf F_h$ has no lift and the weight is that less the
+weight of the displaced fluid. In 3D $\mathbf I = \mathbf Q\,\mathbf I_0\,\mathbf Q^T$ turns with the rotation
+$\mathbf Q$ of the body; $\mathbf I^{n+1}$ and $\boldsymbol\omega^{n+1}$ are found by four repetitions, which keeps
+$\mathbf I\boldsymbol\omega$ without a torque. The run stops when the delta function of a marker reaches a boundary cell or a
+marker comes within 3 cells of the marker of another body: no contact model.
+
+Checks (`test_free_bodies.py`): in a periodic box the body and the fluid outside keep $(s-1)\rho V\mathbf g\,t$ to 0.2 % along $\mathbf g$ (cylinder,
+$s$ of 0.5 and 2). A brick $10^6$ times heavier than the fluid that tumbles about its middle axis follows Euler's equations, the rotation to
+0.002 after 12 rad. A sphere of 15 mm and 1120 kg/m³ that starts 120 mm above the bottom of a closed box of
+100 × 100 × 160 mm (ten Cate et al. 2002), largest speed in m/s:
+
+| Fluid | measured, end speed | measured, largest | 9 cells per diameter | 12 cells | 18 cells |
+|---|---|---|---|---|---|
+| 970 kg/m³, 0.373 Pa s, Re 1.4 | 0.038 | 0.036 | 0.0332 | 0.0339 | 0.0344 |
+| 960 kg/m³, 0.058 Pa s, Re 30 | 0.128 | 0.120 | 0.1146 | 0.1171 | 0.1197 |
+
+The measured values are those of Table 1 of arXiv:2601.19804, which cites the paper: $u_t$, and $u_t$ times its $u_{max}/u_t$ (0.95 and
+0.94). The speed rises with the cells, about in first order: a coarse body acts larger than it is.
+
 **Sound inside the body.** The fluid inside can slosh: sound runs to and fro in it, with
 a period of about $2\pi R / (1.84\,c_s)$ for a cylinder of radius $R$ (71 steps at
 $R = 12$). Through the smooth edge of $\chi$ the body feels a little of it, and a light body
@@ -1191,10 +1242,10 @@ forcing, before stream–collide):
 
 1. sum $F_{ibm}$, $S$ and $J$ for the velocity $v^n$ (`IbmBodyForce`, `IbmInnerSum`);
 2. a second pass of the forcing for the velocity 1 in a fluid at rest, which gives $R$
-   and $S_R$;
+   and $S_R$ (one more for a body that turns);
 3. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
    does not know the grid);
-4. add $(v^{n+1} - v^n)$ times the forces of the second pass to the markers and the
+4. add $(v^{n+1} - v^n)$ (and $\omega^{n+1} - \omega^n$) times the forces of the second pass to the markers and the
    force field;
 5. after stream–collide, move the markers rigidly by $x^{n+1} - x^n$.
 
@@ -1978,6 +2029,9 @@ quantities.
   method-based large eddy simulation. *J. Turbulence* 19, 1051–1076.
   doi:10.1080/14685248.2018.1540879 (title, authors, year, DOI checked;
   volume and pages unverified).
+- Jeffery G. B. (1922) The motion of ellipsoidal particles immersed in a viscous
+  fluid. *Proc. R. Soc. Lond. A* 102, 161. (Title, year, DOI
+  10.1098/rspa.1922.0078 checked; the equation of an elliptic cylinder from memory.)
 - Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
   Practice.* Springer. (General reference for §1–§6.)
 - Lallemand P., Luo L.-S. (2000) Theory of the lattice Boltzmann method:
@@ -2035,6 +2089,10 @@ quantities.
   Boltzmann method. *Phys. Rev. E* 48, 4823.
 - Smagorinsky J. (1963) General circulation experiments with the primitive
   equations. *Mon. Weather Rev.* 91, 99. (Checked.)
+- ten Cate A., Nieuwstad C. H., Derksen J. J., Van den Akker H. E. A. (2002) Particle
+  imaging velocimetry experiments and lattice-Boltzmann simulations on a single sphere
+  settling under gravity. *Phys. Fluids* 14, 4012. (DOI 10.1063/1.1512918; measured
+  speeds read in Table 1 of arXiv:2601.19804.)
 - Uhlmann M. (2005) An immersed boundary method with direct forcing for the
   simulation of particulate flows. *J. Comput. Phys.* 209, 448. (DOI
   10.1016/j.jcp.2005.03.017; eq. 13 and the density-ratio limits of §4 read

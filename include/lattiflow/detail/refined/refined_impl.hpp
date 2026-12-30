@@ -1228,7 +1228,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (const ScalarInfo& s : scalars_) lattice = lattice || !s.fv;
     find_area_flux();
     for (int s = 0; s < steps; ++s) {
-      if (ibm_.active()) ibm_.begin_step();
+      if (ibm_.active()) ibm_.begin_step(gravity_);
       if (any_fv() && fv_.levels[0].done == 0) {
         fv_windows(steps - s);
         const int m = fv_.levels[0].m;
@@ -1387,7 +1387,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                                                const Placement& place) const;
 
   CellId add_ibm(typename RefinedIbm<S, Exec, Real, B>::MarkerFn markers,
-                 typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const GeometryOptions& o);
+                 typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const ShapeMass& shape,
+                 const GeometryOptions& o);
 
   // ---- output ----------------------------------------------------------------
   // Calls fn(block, interior cell, output index, weight) for every pair of a

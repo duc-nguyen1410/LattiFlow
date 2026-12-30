@@ -64,7 +64,7 @@ FEATURES = {
     "averages": ("time averages (start_averaging)", _used("averages")),
     "particles": ("particles (add_particles)", _used("particles")),
     "ice": ("ice that melts and freezes (add_ice)", _used("ice")),
-    "moving": ("a body or a porous shape that moves (velocity=, angular_velocity= or spring= of add_geometry)",
+    "moving": ("a body or a porous shape that moves (velocity=, angular_velocity=, spring= or density= of add_geometry)",
                lambda s: bool(s._moving_bodies)),
     "timed": ("a force, a source or an inlet that depends on time",
               lambda s: bool(s._timed or s._amplitudes or s._timed_sources)),
