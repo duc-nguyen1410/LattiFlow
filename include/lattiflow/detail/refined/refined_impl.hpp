@@ -68,6 +68,7 @@
 #include "lattiflow/detail/bodies/ibm.hpp"
 #include "lattiflow/detail/bodies/porous_motion.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/cell/flat_ice.hpp"
 #include "lattiflow/detail/cell/ice.hpp"
 #include "lattiflow/detail/cell/boundary.hpp"
 #include "lattiflow/detail/cell/boundary_table.hpp"
@@ -427,6 +428,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   void add_ice(const Ice& ice, const ScalarFn& share) override;
   std::vector<double> liquid_fraction(int level) const override;
+  void add_ice(const Ice& ice, CellId wall) override;  // flat ice (refined_flat_ice.hpp)
+  std::vector<double> melting_rate(CellId wall, int level) override;
   double ice_needles() const override;
 
   void set_scalar(const ScalarFn& fn, int s) override;
@@ -604,6 +607,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Real omega = 1;
     BlockLinks<DeviceT> links;  // wall fractions of interpolated bounce-back, or empty
     AreaFlux<Real, DeviceT> area_flux;  // find_area_flux()
+    std::vector<FlatIce<DeviceT>> flat_ice;  // find_flat_ice()
     FView bc_u;  // (padded cell, a, block): inlet profile velocities, or empty
     struct Scalar {
       FView h, h_old;  // populations h_i (cell, i, block), like cur / old
@@ -823,6 +827,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // ---- viscosity per cell (formula/viscosity.hpp) --------------------------------------------------
   static constexpr int kViscosity = -2;  // `what` of values_on_device()
   static constexpr int kWater = -3;      // the same: the share of water (add_ice)
+  static constexpr int kMelting = -10;   // the same, less an id: the melting rate of the flat ice there
   bool has_viscosity() const { return !viscosity_formula_.op.empty(); }
   // Columns of the records: with a viscosity per cell the last one holds that of the last collision.
   int record_width() const { return kRecord<D> + (has_viscosity() ? 1 : 0); }
@@ -865,6 +870,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void find_area_flux();
   void add_area_flux(int L, int s, const FView& h, const CView& q) const;
   double area_flux_sum(int L, CellId id, int s) const;
+  // Flat ice, as in solver_impl.hpp, for level L (refined_flat_ice.hpp).
+  void check_flat_ice(const char* call) const;
+  void find_flat_ice();
+  bool flat_ice_gives(int s) const {
+    return std::any_of(flat_ice_.begin(), flat_ice_.end(), [&](const auto& w) { return w.ice.salt == s; });
+  }
+  auto flat_ice_cell(int L, const FlatIce<DeviceT>& w) const;
+  void flat_ice_salt(int L, int s, const CView& q) const;
+  double flat_ice_flux(int L, CellId id, int s, bool now) const;
+  void melting_values(int L, CellId id, const ValuesView& d) const;
   // The viscosity of the interior cells of level L now, in units of level 0.
   void viscosity_values(int L, const ValuesView& d) const;
 
@@ -1173,6 +1188,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     CView give;               // finest level: what an ice cell gives per side (ice_exchange())
     ScalarFn share;          // of ice at the start, for the first blocks of adaptive refinement
   } ice_;
+  std::vector<FlatIce<DeviceT>> flat_ice_;  // as given to add_ice(); Level::flat_ice has their links
   bool is_ice(int s) const { return ice_.on && s == ice_.law.temperature; }
   bool salty() const { return ice_.on && ice_.law.salt >= 0; }
   bool is_ice_salt(int s) const { return salty() && s == ice_.law.salt; }
@@ -1236,6 +1252,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
     if (steps > 0 && tracers_.any()) start_tracers();
     if (ice_.on) check_ice("run");
+    if (steps > 0) check_flat_ice("run");
     if (two_.on) {
       if (!tracers_.any()) return advance_two_fluids(steps);
       for (int s = 0; s < steps; ++s) {
@@ -1284,6 +1301,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     bool lattice = false;  // scalars with populations
     for (const ScalarInfo& s : scalars_) lattice = lattice || !s.fv;
     find_area_flux();
+    if (steps > 0) find_flat_ice();
     for (int s = 0; s < steps; ++s) {
       if (ibm_.active()) ibm_.begin_step(gravity_);
       if (any_fv() && fv_.levels[0].done == 0) {
@@ -1338,17 +1356,21 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (any_fv() && fv_.levels[L].done == 0) {
       fv_.start_eddy(L);
       fv_react(L);
+      for (const auto& w : l.flat_ice) flat_ice_start<Exec>(w, flat_ice_cell(L, w));
     }
     if (ibm_.on(L)) ibm_forcing(L);
     porous_jump(L, l.cur, scalars_for(L, true));
     if constexpr (Scalars)
       for (int s = 0; l.area_flux.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
         if (!scalars_[s].fv) add_area_flux(L, s, l.sc[s].h, CView());
+    if constexpr (Scalars)
+      for (const auto& w : l.flat_ice) flat_ice_heat<Exec>(w, flat_ice_cell(L, w));
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
     fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) {
-      return std::ldexp(lattice_wall_flux(L, e.id, e.s, l.sc[e.s].h_old) + area_flux_sum(L, e.id, e.s), -D * L);
+      return std::ldexp(lattice_wall_flux(L, e.id, e.s, l.sc[e.s].h_old) + area_flux_sum(L, e.id, e.s) +
+                            flat_ice_flux(L, e.id, e.s, false), -D * L);
     });
     if (ibm_.on(L)) {
       ibm_.advect(L, l.cur, 1.0 / (3.0 * state_viscosity(L) + 0.5));
@@ -1761,6 +1783,7 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
 #include "lattiflow/detail/refined/refined_fine_scalar.hpp"
 #include "lattiflow/detail/refined/refined_forcing.hpp"
 #include "lattiflow/detail/refined/refined_fv_scalars.hpp"
+#include "lattiflow/detail/refined/refined_flat_ice.hpp"
 #include "lattiflow/detail/refined/refined_ice.hpp"
 #include "lattiflow/detail/refined/refined_ice_salt.hpp"
 #include "lattiflow/detail/refined/refined_particles.hpp"

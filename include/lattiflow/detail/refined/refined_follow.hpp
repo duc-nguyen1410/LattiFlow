@@ -502,6 +502,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::adaptive_start() {
     ice_.on = false;
     set_scalar_uniform(0.0, ice_.law.temperature);
   }
+  if (changed) flat_ice_.clear();  // the same
   if (changed) fill_flow({}, 1.0, 0.0, 0.0, 0.0);
   return changed;
 }

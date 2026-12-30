@@ -86,7 +86,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [refined_blocks.md](refined_blocks.md) | `detail/refined/refined_blocks.hpp`, `detail/refined/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
 | [level_coupling.md](level_coupling.md) | `detail/refined/refined_moments.hpp`, `detail/refined/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_follow.md](refined_follow.md) | `detail/refined/refined_follow.hpp`, `detail/refined/refined_rebuild.hpp`, `detail/refined/refined_store.hpp` | adaptive refinement, the levels follow the flow: where a level is wanted, new blocks during a run |
-| [ice.md](ice.md) | `detail/uniform/solver_ice.hpp`, `detail/refined/refined_ice.hpp`, `refined_ice_follow.hpp` | ice that melts and freezes: heat of a cell, step, change between ice and water |
+| [ice.md](ice.md) | `detail/uniform/solver_ice.hpp`, `detail/refined/refined_ice.hpp`, `refined_ice_follow.hpp`, `detail/cell/flat_ice.hpp` | ice that melts and freezes: heat of a cell, step, change between ice and water; flat ice, whose surface stays |
 | [particles.md](particles.md) | `detail/particles.hpp`, `detail/uniform/solver_particles.hpp`, `detail/refined/refined_particles.hpp` | particles that follow the flow, and grains that settle: velocity at a point, forces, time step, walls |
 | [refined_phase.md](refined_phase.md) | `detail/refined/refined_phase.hpp`, `detail/refined/refined_phase_follow.hpp` | two fluids on a refined grid: the finest level holds the interface and follows it |
 | [refined_step.md](refined_step.md) | `detail/refined/refined_step.hpp` | one level's stream + collide; where extra physics goes |

@@ -59,7 +59,7 @@ const FlatIce<Device>* flat_ice_at(const std::vector<FlatIce<Device>>& all, Cell
   return nullptr;
 }
 
-// add_ice() with a wall, both solvers: the numbers, and the wall (at every run() too, for update_boundary()).
+// add_ice() with a wall, both solvers: the numbers.
 inline void check_flat_ice(const Ice& p) {
   const auto need = [](bool ok, const char* what) {
     if (!ok) throw std::invalid_argument(std::string("lattiflow::add_ice: ") + what);
@@ -72,13 +72,123 @@ inline void check_flat_ice(const Ice& p) {
   need(std::isfinite(p.melting_slope) && p.melting_slope >= 0.0 && (p.melting_slope > 0.0) == (p.salt >= 0),
        "flat ice with salt needs a melting_point that falls with it (melting_slope > 0), without salt a number");
 }
-template <class Real>
-void check_flat_ice_wall(const Ice& p, CellId id, const BcEntry<Real>& e, const char* call) {
-  const auto insulated = [&](int s) { return s < 0 || e.scalar_type[s] == kScZeroFlux; };
-  if (e.type != kBcBounceBack || e.ux != Real(0) || e.uy != Real(0) || e.uz != Real(0) || e.profile ||
-      !insulated(p.temperature) || !insulated(p.salt))
-    throw std::logic_error("lattiflow::" + std::string(call) + ": the flat ice at boundary " + std::to_string(int(id)) +
-                           " must be a wall at rest, without a value or a flux for its temperature and salt");
+
+// The scalars and the walls, at every run() too: they can change. scalar(s): what the solver knows of scalar s.
+template <class Device, class Scalar, class Table>
+void check_flat_ice(const std::vector<FlatIce<Device>>& all, const Scalar& scalar, const Table& table, const char* call,
+                    const char* other) {
+  for (const auto& w : all) {
+    const auto need = [&](bool ok, const std::string& what) {
+      if (!ok) throw std::logic_error("lattiflow::" + std::string(call) + ": flat ice " + what);
+    };
+    const auto& e = table(w.id);
+    bool insulated = true, eddy = false;
+    for (const int s : {w.ice.temperature, w.ice.salt}) {
+      if (s < 0) continue;
+      insulated = insulated && e.scalar_type[s] == kScZeroFlux;
+      eddy = eddy || scalar(s).prandtl > 0;
+    }
+    need(!scalar(w.ice.temperature).fv, "needs a temperature of ScalarScheme::Lattice");
+    need(w.ice.salt < 0 || scalar(w.ice.salt).fv, "needs a salt of a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
+    need(!eddy, "does not work with an eddy diffusivity (turbulent_prandtl) yet");
+    need(!other, "does not work with " + std::string(other ? other : "") + " yet");
+    need(e.type == kBcBounceBack && e.ux == 0 && e.uy == 0 && e.uz == 0 && !e.profile && insulated,
+         "at boundary " + std::to_string(int(w.id)) + " must be a wall at rest, without a value or a flux for its temperature and salt");
+  }
+}
+
+// Adds a wall to `all`; check(): the check above.
+template <class Device, class Check>
+void add_flat_ice(std::vector<FlatIce<Device>>& all, const Ice& p, CellId wall, int next_id, const Check& check) {
+  check_flat_ice(p);
+  if (!is_boundary(wall) || wall >= next_id)
+    throw std::invalid_argument("lattiflow::add_ice: id " + std::to_string(int(wall)) + " is not a registered boundary");
+  if (flat_ice_at(all, wall))
+    throw std::invalid_argument("lattiflow::add_ice: boundary " + std::to_string(int(wall)) + " is flat ice already");
+  all.emplace_back();
+  all.back().id = wall;
+  all.back().ice = p;
+  try {
+    check();
+  } catch (...) {
+    all.pop_back();
+    throw;
+  }
+}
+
+// The loops over the links of one wall. Cell knows the grid: at(j): the place of link j, with its direction i;
+// a_t, theta, sigma, a_s as above (salt: false in fresh water); out(at): the population that goes into the wall;
+// side(q, at, f): f(value) for the values of q in the cells of the salt at the face, r per side of a cell of the flow.
+template <class Cell, class At>
+KOKKOS_FUNCTION double flat_ice_salinity(const Cell& cell, const FlatIceLaw& law, const At& at) {
+  return cell.salt ? law.salinity(cell.a_t(at), cell.theta(at), cell.a_s, cell.sigma(at)) : 0.0;
+}
+template <class Cell, class At>
+KOKKOS_FUNCTION double flat_ice_rate(const Cell& cell, const FlatIceLaw& law, const At& at) {
+  return law.rate(cell.a_t(at), cell.theta(at), flat_ice_salinity(cell, law, at));
+}
+
+template <class Exec, class Device>
+Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> flat_ice_links(const FlatIce<Device>& w) {
+  return {0, index_t(w.links.extent(0))};
+}
+
+// A window of the salt: S_b.
+template <class Exec, class Device, class Cell>
+void flat_ice_start(const FlatIce<Device>& w, const Cell& cell) {
+  const auto law = w.law();
+  const auto salt = w.salt, melted = w.melted;
+  Kokkos::parallel_for(
+      "lattiflow::flat_ice_start", flat_ice_links<Exec>(w), KOKKOS_LAMBDA(const index_t j) {
+        salt(j) = flat_ice_salinity(cell, law, cell.at(j));
+        melted(j) = 0;
+      });
+}
+
+// Before every step: the heat, into the temperature.
+template <class Exec, class Device, class Cell>
+void flat_ice_heat(const FlatIce<Device>& w, const Cell& cell) {
+  const auto law = w.law();
+  const auto salt = w.salt, melted = w.melted, rate = w.rate;
+  Kokkos::parallel_for(
+      "lattiflow::flat_ice_heat", flat_ice_links<Exec>(w), KOKKOS_LAMBDA(const index_t j) {
+        const auto at = cell.at(j);
+        rate(j) = law.rate(cell.a_t(at), cell.theta(at), salt(j));
+        melted(j) += rate(j);
+        cell.out(at) -= law.latent * rate(j);
+      });
+}
+
+// After a window of m steps: into the source q of the salt, per step.
+template <class Exec, class Device, class Cell, class View>
+void flat_ice_salt(const FlatIce<Device>& w, const Cell& cell, const View& q, int m) {
+  const auto salt = w.salt, melted = w.melted;
+  Kokkos::parallel_for(
+      "lattiflow::flat_ice_salt", flat_ice_links<Exec>(w), KOKKOS_LAMBDA(const index_t j) {
+        using Value = typename View::non_const_value_type;
+        const Value more = Value(-cell.r() * salt(j) * melted(j) / m);
+        cell.side(q, cell.at(j), [&](Value& value) { Kokkos::atomic_add(&value, more); });  // a cell can be beside two walls
+      });
+}
+
+// What the wall gives to the temperature (heat) or the salt: in the last step (salt: the last window), or now: in the next.
+template <class Exec, class Device, class Cell>
+double flat_ice_flux(const FlatIce<Device>& w, const Cell& cell, bool heat, bool now) {
+  const auto law = w.law();
+  const auto salt = w.salt, melted = w.melted, rate = w.rate;
+  double sum = 0;
+  Kokkos::parallel_reduce(
+      "lattiflow::flat_ice_flux", flat_ice_links<Exec>(w),
+      KOKKOS_LAMBDA(const index_t j, double& acc) {
+        if (now) {
+          const auto at = cell.at(j);
+          acc -= (heat ? law.latent : flat_ice_salinity(cell, law, at)) * flat_ice_rate(cell, law, at);
+        } else {
+          acc -= heat ? law.latent * rate(j) : salt(j) * melted(j);
+        }
+      },
+      sum);
+  return sum;
 }
 
 }  // namespace lattiflow::detail

@@ -135,10 +135,10 @@ def test_fresh_water_is_the_wall_of_a_fixed_temperature(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_a_restart_gives_the_same_bits(tmp_path, device):
+@pytest.mark.parametrize("options", [dict(), dict(width=32, refine=[((0.0, 0.0), (1.0, 0.5), 1)])], ids=["regular", "refined"])
+def test_a_restart_gives_the_same_bits(options, tmp_path, device):
     def start():
-        sim, _, _ = box(16, salinity=0.0, device=device)
-        return sim
+        return box(32, salinity=0.0, device=device, **options)[0]
     whole, first, second = start(), start(), start()
     whole.run(steps=60)
     first.run(steps=25)
@@ -146,6 +146,118 @@ def test_a_restart_gives_the_same_bits(tmp_path, device):
     second.load_checkpoint(str(tmp_path / "ice.chk"))
     second.run(steps=35)
     assert (whole["T"] == second["T"]).all() and (whole.melting_rate("y-") == second.melting_rate("y-")).all()
+
+
+REFINED = {  # the box beside the ice on level 1; limits: 1.5 times the errors on 32 and 64 cells of level 0, CPU, double:
+    # 3.6e-4, 9.4e-5; 8.4e-4, 2.1e-4; 1.0e-4, 2.6e-5
+    "level 1": (dict(), 5.5e-4, 1.5e-4),
+    "level 1, finer": (dict(latent=80.0, lewis=100.0, finer=2), 1.3e-3, 3.2e-4),
+    "fresh": (dict(salinity=0.0), 1.6e-4, 3.9e-5),
+}
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("name", REFINED)
+def test_the_exact_melting_rate_on_a_refined_grid(name, device):
+    options, first, second = REFINED[name]
+    off = []
+    for n in (32, 64):
+        sim, lam, t0 = box(n, device=device, precision="double", width=32, refine=[((0.0, 0.0), (32 / n, 0.5), 1)], **options)
+        sim.run(time=0.015)
+        rate = sim.melting_rate("y-")
+        assert rate.shape == (64,) and np.ptp(rate) <= 1e-11 * abs(rate).max()
+        off.append(abs(rate[0] / (lam / math.sqrt(sim.time + t0)) - 1))
+    print(f"{name} {device}: error of the melting rate {off[0]:.2e}, {off[1]:.2e}")
+    assert off[0] < first and off[1] < second
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim, finer, everywhere", [(2, 1, False), (2, 2, False), (3, 1, False), (2, 1, True)])
+def test_heat_and_salt_on_a_refined_grid(dim, finer, everywhere, device):
+    """As on one grid, with half of the ice on level 1 (so the levels meet at the wall), or all of the box."""
+    n = 32
+    corner = (1.0,) * dim if everywhere else (0.5,) + (1.0,) * (dim - 2) + (0.5,)
+    face = "xyz"[dim - 1] + "-"
+    cell = (1.0 / n) ** dim
+    sim, _, t0 = box(n, face=face, dim=dim, finer=finer, width=n, device=device, precision="double",
+                     refine=[((0.0,) * dim, corner, 1)])
+
+    def start(s):  # the layer beside the ice is not the same everywhere
+        s.set_scalar(lambda *x: (2.0 + 0.5 * np.cos(2 * np.pi * x[0])) * np.vectorize(math.erf, otypes=[float])(x[-1] / math.sqrt(4 * t0)), "T")
+    start(sim)
+    sim.run(steps=10)  # without the first steps, where the start does not yet know the wall
+    wall = sim._faces[face][0]
+    total = [sim.solver.total_scalar(i) * cell for i in (0, 1)]
+    rate = sim.melting_rate(face)
+    assert rate.shape == (2 * n,) * (dim - 1) and rate.min() > 0
+    assert sim.scalar_flux(wall, "T") == pytest.approx(-8.0 * rate.mean(), rel=1e-12)
+    sim.scalar_flux(wall, "S")
+    given = np.zeros(2)
+    for _ in range(40):
+        sim.run(steps=1)
+        given += [sim.scalar_flux(wall, s) * sim.units.dt for s in "TS"]
+    gained = [sim.solver.total_scalar(i) * cell - total[i] for i in (0, 1)]
+    print(f"refined {dim}D finer {finer} {everywhere} {device}: heat {gained[0]:.6e} off by {gained[0] / given[0] - 1:.1e}, "
+          f"salt {gained[1]:.6e} off by {gained[1] / given[1] - 1:.1e}")
+    assert given[0] < 0 and given[1] < 0
+    assert gained[1] == pytest.approx(given[1], rel=1e-10)
+    # Where levels meet, a lattice scalar keeps its total only nearly, also without ice (the test below). Here
+    # 0.15 % of the heat that the ice takes; a wall at 0 in its place: half of that (T_b then has no step between the levels).
+    assert gained[0] == pytest.approx(given[0], rel=1e-10 if everywhere else 2.3e-3)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [2, 3])
+def test_where_levels_meet_the_ice_loses_what_a_wall_loses(dim, device):
+    """Fresh water: the same temperature, and the same small change of its total, as with a wall at the melting point."""
+    n, face, fields, lost = 32, "xyz"[dim - 1] + "-", [], []
+    for ice in (True, False):
+        sim = lf.Simulation((1.0,) * dim, ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=1.0, lattice_velocity=0.1 / n,
+                            periodic=(True,) * (dim - 1) + (False,), device=device, precision="double",
+                            refine=[((0.0,) * dim, (0.5,) + (1.0,) * (dim - 2) + (0.5,), 1)])
+        sim.add_scalar(1.0, name="T")
+        wall = sim.set_boundary(face, "wall", scalar=None if ice else 0.0)
+        if ice:
+            sim.add_ice(face, temperature="T", latent_heat=8.0, melting_point=0.0)
+        sim.set_scalar(lambda *x: (2.0 + 0.5 * np.cos(2 * np.pi * x[0])) * np.vectorize(math.erf, otypes=[float])(x[-1] / 0.14))
+        sim.run(steps=30)  # the values of the start do not know the ice
+        sim.scalar_flux(wall)
+        change = -sim.solver.total_scalar(0) / n**dim
+        for _ in range(40):
+            sim.run(steps=1)
+            change -= sim.scalar_flux(wall) * sim.units.dt
+        lost.append(change + sim.solver.total_scalar(0) / n**dim)
+        fields.append(sim["T"])
+    off = abs(fields[0] - fields[1]).max()
+    print(f"{dim}D {device}: heat gained where levels meet {lost[0]:.3e}, wall {lost[1]:.3e}; largest difference of T {off:.1e}")
+    assert lost[0] == pytest.approx(lost[1], rel=2e-4) and off < 4e-5  # measured: 9e-5, 2.3e-5
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("finer", [1, 2])
+def test_blocks_that_follow_the_heat_at_the_ice(finer, device):
+    """The fine blocks grow with the cold layer: the melting rate is that with fine cells everywhere. And without
+    any fine block it is that of the coarse grid, in the cells of the finest level all the same."""
+    def run(limit=None, **grid):
+        sim, _, _ = box(64, device=device, precision="double", width=64, finer=finer, **grid)
+        if limit:
+            sim.set_adaptive_refinement(scalars={"T": limit}, max_level=1, every=20 * sim.units.dt)
+        seen = []
+        for _ in range(3):
+            sim.run(time=0.005)
+            seen.append(sum(b[0] == 1 for b in sim.blocks))
+        return sim.melting_rate("y-"), seen
+
+    follow, seen = run(0.05, refine=[])
+    fine, _ = run(refine=[((0.0, 0.0), (1.0, 1.0), 1)])
+    none, no_blocks = run(1000.0, refine=[])
+    coarse, _ = run()
+    off = abs(follow / fine - 1).max(), abs(none / coarse.mean() - 1).max()
+    print(f"adaptive finer {finer} {device}: melting rate off by {off[0]:.2e}, without fine blocks {off[1]:.2e}; blocks {seen}")
+    assert 0 < seen[0] < seen[2] and no_blocks[2] == 0
+    assert follow.shape == none.shape == (128,)
+    assert off[0] < 1.5e-5  # measured: 9.5e-6
+    assert off[1] < 3.5e-4  # measured: 2.4e-4, the salt has other windows there; fresh water: the same bits
 
 
 def test_what_flat_ice_does_not_take():
@@ -192,3 +304,10 @@ def test_what_flat_ice_does_not_take():
     sim.add_ice(lambda x, y: y > 0.8, **ice)
     with pytest.raises((ValueError, RuntimeError), match="region"):
         sim.add_ice("y-", **ice)
+    sim = water(refine=[((0.0, 0.0), (1.0, 1.0), 1)])  # the refined solver has its own list
+    sim.add_ice("y+", **ice)
+    with pytest.raises((ValueError, RuntimeError), match="flat ice"):
+        sim.add_ice(lambda x, y: y < 0.5, **ice)
+        sim.run(steps=1)
+    with pytest.raises(ValueError, match="add_ice"):
+        sim.melting_rate("y-")

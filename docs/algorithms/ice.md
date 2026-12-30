@@ -86,6 +86,51 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
   mass of the flow where levels meet ([finite volumes](weno_scalar.md)), here by $10^{-7}$ to $10^{-4}$ of it in 6 units of time. `RefinedSolver::ice_needles()`
   gives the part of the surface that is needles.
 
+## Flat ice
+
+Ice that melts much more slowly than heat and salt diffuse can stay where it is: its surface is a wall, and only the temperature
+$T_b$ and the salinity $S_b$ on it change. `add_ice` with a wall does this (`detail/cell/flat_ice.hpp`,
+`detail/uniform/solver_flat_ice.hpp`, `detail/refined/refined_flat_ice.hpp`; `Simulation.add_ice` with the name of a face).
+With the melting rate $m$ (cells per step, below 0 where water freezes) every face between a fluid cell and that wall has
+
+$$T_b = T_m - G S_b, \qquad a_T (T_b - \theta) = -L m, \qquad a_S (S_b - \sigma) = -S_b\, m .$$
+
+The left sides of the last two are the fluxes into the water of a wall with a fixed value: $a_T = 2 w_i$ and $\theta = h_{\bar i}^* / w_i$
+with the population that goes into the wall ([scalars](scalar.md)); $a_S = 2 D_S$ and $\sigma$ the salinity of the cell beside
+the wall ([finite volumes](weno_scalar.md)), with `finer = r` $a_S = 2 D_S r$ and the mean of the finer cells at the face. The
+melt water has no salt, so the water loses $S_b m$ of it. Without $m$ and $T_b$ this is a quadratic equation,
+
+$$\frac{a_T G}{L} S_b^2 + \Big( \frac{a_T (\theta - T_m)}{L} + a_S \Big) S_b - a_S\, \sigma = 0 ,$$
+
+and its one root above 0 is taken in the form without cancellation. In fresh water $T_b = T_m$.
+
+For both scalars the wall is insulated, and the fluxes are added beside it, as those of a shape with a flux by area:
+
+1. At the start of a window of the salt: $S_b$ in every face. It stays for the window.
+2. Before every step of the flow: $m$ from $\theta$ now, $-L m$ added to $h_{\bar i}^*$; the bounce-back at the wall
+   brings it into the cell. $m$ is summed.
+3. At the end of the window: the salt gets $-S_b \sum m$ as a source in the cells at the wall.
+
+So heat and salt belong to the same melting to round-off. On a refined grid each level does this with its own
+diffusivity; $m$ is a velocity and has the same value on all levels.
+
+The volume of the melt water ($m$ per area and step) is not added to the water, and no heat goes into the ice. The first
+is right while the ice moves slowly beside the diffusion of the salt, up to about 1 K above the melting point.
+
+Against the exact solution in 1D (`test_flat_ice.py`: water at rest beside the ice, $T_m = 0$, $G$ = 0.057, a salinity of 35),
+error of the melting rate at the end, in double precision:
+
+| Case | 32 cells | 64 cells |
+|---|---|---|
+| melting, water at 2, $L$ = 8, heat 10 times as fast as salt | 0.41 % | 0.058 % |
+| freezing, water at -3, the same | 2.3 % | 0.25 % |
+| melting, $L$ = 80, 100 times as fast, `finer=4` | 0.18 % | 0.014 % |
+| fresh water | 0.17 % | 0.042 % |
+| the first case, lower half on level 1 | 0.036 % | 0.0094 % |
+
+What heat and salt lose is what the wall takes, to $10^{-13}$ of it on one grid. On a refined grid this holds for the salt;
+where levels meet, a lattice scalar keeps its total only nearly, with ice as with a wall of a fixed
+temperature (`test_where_levels_meet_the_ice_loses_what_a_wall_loses`).
 ## Accuracy
 
 Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus exact front in cells:

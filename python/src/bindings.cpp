@@ -1585,6 +1585,17 @@ NB_MODULE(_core, m) {
                  {temperature, latent_heat, melting_point, conductivity, heat_capacity, salt, melting_slope},
                  refined_field(p.s(), cb));  // kept for the blocks of adaptive refinement
            })
+      .def("add_flat_ice",
+           [](PyRefined& p, int wall, int temperature, double latent_heat, double melting_point, double conductivity,
+              double heat_capacity, int salt, double melting_slope) {
+             if (wall < 1 || wall > 255) throw std::invalid_argument("boundary id must be 1..255");
+             p.s().add_ice({temperature, latent_heat, melting_point, conductivity, heat_capacity, salt, melting_slope},
+                           lattiflow::CellId(wall));
+           })
+      .def("melting_rate", [](PyRefined& p, int wall, int level) {
+             if (wall < 1 || wall > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return to_numpy(p.s().melting_rate(lattiflow::CellId(wall), level));
+           })
       .def("ice_needles", [](const PyRefined& p) { return p.s().ice_needles(); })
       .def("liquid_fraction", [](const PyRefined& p, int level) { return to_numpy(p.s().liquid_fraction(level)); })
       .def("total_scalar", [](const PyRefined& p, int s) { return p.s().total_scalar(s); })

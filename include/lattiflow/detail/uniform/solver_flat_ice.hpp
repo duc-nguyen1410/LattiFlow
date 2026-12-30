@@ -7,66 +7,48 @@
 
 namespace lattiflow::detail {
 
-// The two scalars in the cell beside link j.
+// The two scalars in the cell beside a link (see the loops of cell/flat_ice.hpp).
 template <class SS, class Layout, class FView, class CView, class List>
 struct FlatIceCell {
+  struct At {
+    int x, y, z, i;
+  };
   List links;
-  FView h;                         // populations of the temperature
-  CView c;                         // salinity, or empty
+  FView h;  // populations of the temperature
+  CView c;  // salinity
   FineCells<SS::dim, CView> fine;  // on its own cells, or empty
-  double a_s;                      // 2 D r
   int nx, ny, nz;
-  KOKKOS_FUNCTION int at(index_t j, int& x, int& y, int& z) const {
-    cell_coords<Layout>(links(j) / SS::Q, nx, ny, nz, x, y, z);
-    return int(links(j) % SS::Q);
+  bool salt = false;
+  double a_s = 0;
+  KOKKOS_FUNCTION At at(index_t j) const {
+    At p;
+    cell_coords<Layout>(links(j) / SS::Q, nx, ny, nz, p.x, p.y, p.z);
+    p.i = int(links(j) % SS::Q);
+    return p;
   }
-  KOKKOS_FUNCTION double a_t(int i) const { return 2 * SS::w(i); }
-  KOKKOS_FUNCTION double theta(int x, int y, int z, int i) const { return double(h(x, y, z, SS::opp(i))) / SS::w(i); }
-  KOKKOS_FUNCTION double salinity(int x, int y, int z, int i, const FlatIceLaw& law) const {
-    if (c.data() == nullptr) return 0;
-    const double sigma = fine.on() ? fine.side_mean(x, y, z, {-SS::cx(i), -SS::cy(i), -SS::cz(i)}) : double(c(x, y, z));
-    return law.salinity(a_t(i), theta(x, y, z, i), a_s, sigma);
+  KOKKOS_FUNCTION int r() const { return fine.r; }
+  KOKKOS_FUNCTION double a_t(const At& p) const { return 2 * SS::w(p.i); }
+  KOKKOS_FUNCTION auto& out(const At& p) const { return h(p.x, p.y, p.z, SS::opp(p.i)); }
+  KOKKOS_FUNCTION double theta(const At& p) const { return double(out(p)) / SS::w(p.i); }
+  KOKKOS_FUNCTION double sigma(const At& p) const {
+    return fine.on() ? fine.side_mean(p.x, p.y, p.z, {-SS::cx(p.i), -SS::cy(p.i), -SS::cz(p.i)}) : double(c(p.x, p.y, p.z));
+  }
+  template <class F>
+  KOKKOS_FUNCTION void side(const CView& q, const At& p, const F& f) const {
+    FineCells<SS::dim, CView>{q, fine.r}.side(p.x, p.y, p.z, {-SS::cx(p.i), -SS::cy(p.i), -SS::cz(p.i)}, f);
   }
 };
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::add_ice(const Ice& p, CellId wall) {
-  detail::check_flat_ice(p);
-  if (!is_boundary(wall) || wall >= next_id_)
-    throw std::invalid_argument("lattiflow::add_ice: id " + std::to_string(int(wall)) + " is not a registered boundary");
-  if (flat_ice_at(flat_ice_, wall))
-    throw std::invalid_argument("lattiflow::add_ice: boundary " + std::to_string(int(wall)) + " is flat ice already");
-  FlatIce<DeviceT> w;
-  w.id = wall;
-  w.ice = p;
-  flat_ice_.push_back(w);
-  try {
-    check_flat_ice("add_ice");
-  } catch (...) {
-    flat_ice_.pop_back();
-    throw;
-  }
+  add_flat_ice(flat_ice_, p, wall, next_id_, [&] { check_flat_ice("add_ice"); });
 }
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::check_flat_ice(const char* call) const {
-  const auto need = [&](bool ok, const char* what) {
-    if (!ok) throw std::logic_error("lattiflow::" + std::string(call) + ": flat ice " + what);
-  };
-  for (const auto& w : flat_ice_) {
-    const ScalarField& T = field(w.ice.temperature, call);
-    need(!T.fv, "needs a temperature of ScalarScheme::Lattice");
-    need(T.prandtl == 0.0, "does not work with an eddy diffusivity (turbulent_prandtl) yet");
-    if (w.ice.salt >= 0) {
-      const ScalarField& c = field(w.ice.salt, call);
-      need(c.fv, "needs a salt of a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
-      need(c.prandtl == 0.0, "does not work with an eddy diffusivity (turbulent_prandtl) yet");
-    }
-    need(!ice_.on, "and ice of a region (add_ice) do not work together yet");
-    need(!phase_on_, "does not work with a phase field");
-    need(!adj_.active() && !sadj_.active() && !shape_.active(), "does not work with the adjoint");
-    check_flat_ice_wall(w.ice, w.id, table_host_(w.id), call);
-  }
+  const bool adjoint = adj_.active() || sadj_.active() || shape_.active();
+  detail::check_flat_ice(flat_ice_, [&](int s) -> const ScalarField& { return field(s, call); }, table_host_, call,
+                         ice_.on ? "ice of a region (add_ice)" : phase_on_ ? "a phase field" : adjoint ? "the adjoint" : nullptr);
 }
 
 template <class S, class Exec, class Real>
@@ -94,11 +76,12 @@ void KokkosSolver<S, Exec, Real>::find_flat_ice() {
 template <class S, class Exec, class Real>
 auto KokkosSolver<S, Exec, Real>::flat_ice_cell(const FlatIce<DeviceT>& w) const {
   FlatIceCell<SS, Layout, FView, CView, IndexList> cell{
-      w.links, scalars_[w.ice.temperature].h, CView(), {CView(), 1}, 0.0, cfg_.nx, cfg_.ny, cfg_.nz};
+      w.links, scalars_[w.ice.temperature].h, CView(), {CView(), 1}, cfg_.nx, cfg_.ny, cfg_.nz};
   if (w.ice.salt >= 0) {
     const ScalarField& c = scalars_[w.ice.salt];
     if (c.fine.data()) cell.fine = {c.fine, fine_.r};
     cell.c = c.c;
+    cell.salt = true;
     cell.a_s = 2 * c.diffusivity * cell.fine.r;
   }
   return cell;
@@ -107,79 +90,25 @@ auto KokkosSolver<S, Exec, Real>::flat_ice_cell(const FlatIce<DeviceT>& w) const
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::flat_ice_start() {
   find_flat_ice();
-  for (const auto& w : flat_ice_) {
-    const auto cell = flat_ice_cell(w);
-    const auto law = w.law();
-    const auto salt = w.salt, melted = w.melted;
-    Kokkos::parallel_for(
-        "lattiflow::flat_ice_start", FvRange(0, index_t(w.links.extent(0))), KOKKOS_LAMBDA(const index_t j) {
-          int x, y, z;
-          const int i = cell.at(j, x, y, z);
-          salt(j) = cell.salinity(x, y, z, i, law);
-          melted(j) = 0;
-        });
-  }
+  for (const auto& w : flat_ice_) detail::flat_ice_start<Exec>(w, flat_ice_cell(w));
 }
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::flat_ice_heat() {
-  for (const auto& w : flat_ice_) {
-    const auto cell = flat_ice_cell(w);
-    const auto law = w.law();
-    const auto salt = w.salt, melted = w.melted, rate = w.rate;
-    Kokkos::parallel_for(
-        "lattiflow::flat_ice_heat", FvRange(0, index_t(w.links.extent(0))), KOKKOS_LAMBDA(const index_t j) {
-          int x, y, z;
-          const int i = cell.at(j, x, y, z);
-          rate(j) = law.rate(cell.a_t(i), cell.theta(x, y, z, i), salt(j));
-          melted(j) += rate(j);
-          cell.h(x, y, z, SS::opp(i)) -= Real(law.latent * rate(j));
-        });
-  }
+  for (const auto& w : flat_ice_) detail::flat_ice_heat<Exec>(w, flat_ice_cell(w));
 }
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::flat_ice_salt(int s, const CView& q, int m) const {
-  for (const auto& w : flat_ice_) {
-    if (w.ice.salt != s) continue;
-    const auto cell = flat_ice_cell(w);
-    const int r = cell.fine.r;
-    const FineCells<S::dim, CView> to{q, r};
-    const auto salt = w.salt, melted = w.melted;
-    Kokkos::parallel_for(
-        "lattiflow::flat_ice_salt", FvRange(0, index_t(w.links.extent(0))), KOKKOS_LAMBDA(const index_t j) {
-          int x, y, z;
-          const int i = cell.at(j, x, y, z);
-          const Real more = Real(-r * salt(j) * melted(j) / m);
-          to.side(x, y, z, {-SS::cx(i), -SS::cy(i), -SS::cz(i)},
-                  [&](Real& value) { Kokkos::atomic_add(&value, more); });  // a cell in an edge is beside two walls
-        });
-  }
+  for (const auto& w : flat_ice_)
+    if (w.ice.salt == s) detail::flat_ice_salt<Exec>(w, flat_ice_cell(w), q, m);
 }
 
 template <class S, class Exec, class Real>
 double KokkosSolver<S, Exec, Real>::flat_ice_flux(CellId id, int s, bool now) const {
   const auto* w = flat_ice_at(flat_ice_, id);
   if (!w || (s != w->ice.temperature && s != w->ice.salt)) return 0.0;
-  const auto cell = flat_ice_cell(*w);
-  const auto law = w->law();
-  const bool heat = s == w->ice.temperature;
-  const auto salt = w->salt, melted = w->melted, rate = w->rate;
-  double sum = 0;
-  Kokkos::parallel_reduce(
-      "lattiflow::flat_ice_flux", FvRange(0, index_t(w->links.extent(0))),
-      KOKKOS_LAMBDA(const index_t j, double& acc) {
-        if (!now) {
-          acc -= heat ? law.latent * rate(j) : salt(j) * melted(j);
-          return;
-        }
-        int x, y, z;
-        const int i = cell.at(j, x, y, z);
-        const double c = cell.salinity(x, y, z, i, law);
-        acc -= (heat ? law.latent : c) * law.rate(cell.a_t(i), cell.theta(x, y, z, i), c);
-      },
-      sum);
-  return sum;
+  return detail::flat_ice_flux<Exec>(*w, flat_ice_cell(*w), s == w->ice.temperature, now);
 }
 
 template <class S, class Exec, class Real>
@@ -193,10 +122,9 @@ std::vector<double> KokkosSolver<S, Exec, Real>::melting_rate(CellId id) {
   std::vector<double> out(static_cast<std::size_t>(cells_));
   ScalarView d("lattiflow::melting_rate", cfg_.nx, cfg_.ny, cfg_.nz);
   Kokkos::parallel_for(
-      "lattiflow::melting_rate", FvRange(0, index_t(w->links.extent(0))), KOKKOS_LAMBDA(const index_t j) {
-        int x, y, z;
-        const int i = cell.at(j, x, y, z);
-        Kokkos::atomic_add(&d(x, y, z), law.rate(cell.a_t(i), cell.theta(x, y, z, i), cell.salinity(x, y, z, i, law)));
+      "lattiflow::melting_rate", flat_ice_links<Exec>(*w), KOKKOS_LAMBDA(const index_t j) {
+        const auto p = cell.at(j);
+        Kokkos::atomic_add(&d(p.x, p.y, p.z), flat_ice_rate(cell, law, p));
       });
   Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
   return out;
