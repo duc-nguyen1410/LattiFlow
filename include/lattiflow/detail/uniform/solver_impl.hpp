@@ -905,9 +905,6 @@ class KokkosSolver final
   // run() without the fences and the bookkeeping of finish_run().
   void advance(int steps) {
     if (steps > 0) find_area_flux();
-    if (area_flux_.cells.extent(0) > 0 && (shape_.active() || adj_.active() || sadj_.active()))
-      throw std::logic_error("lattiflow::run: a scalar flux per area of a body (flux_by_area) cannot be combined "
-                             "with the adjoint");
     if (any_fv())
       advance_fv(steps);
     else
