@@ -27,7 +27,7 @@ Short pages: the calls, their options and the accuracy to expect.
 | [What works together](combinations.md) | the pairs of features that do not work in one run, with the reason and a way out |
 | [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
 | [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, warm shapes, finer cells for salt, Boussinesq buoyancy, notes on accuracy |
-| [Ice that melts and freezes](ice.md) | `add_ice`: a melting ball, ice on a lake in metres and °C, salt water |
+| [Ice that melts and freezes](ice.md) | `add_ice`: a melting ball, ice on a lake in metres and °C, salt water, flat ice on the sea |
 | [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque; bodies that move, sit on springs, are turned by the flow or fall freely |
 | [Dye and grains](particles.md) | `add_particles`: points that go with the flow, sand that sinks |
 | [Porous media](porous-media.md) | `add_porous`, pore scale and REV scale, accuracy |

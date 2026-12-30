@@ -181,6 +181,7 @@ its name, meaning, unit and default.
 | `add_geometry(..., scalar=, scalar_bc=)`, `scalar_flux(id, scalar)` | work: [a shape that is warm or gives heat](scalars.md#a-shape-that-is-warm-or-gives-heat) |
 | `add_particles` | works: [dye and grains](particles.md) move in the steps of the level they are on, also with adaptive refinement |
 | `add_ice`, `liquid_fraction(level=)` | work, in fresh and in salt water. The surface of the [ice](ice.md#small-cells-only-at-the-ice) must stay on the finest level; with adaptive refinement the blocks follow it |
+| `add_ice` with a face, `melting_rate` | work on every level: [flat ice](ice.md#flat-ice-that-melts-slowly) can have blocks of several levels beside it. `melting_rate` gives the values in the cells of the finest level |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)` | works; the zone must lie inside one level. With `velocity=`, `angular_velocity=` or `spring=` the porous shape moves like a body, under the rules of the row above ([porous media](porous-media.md#a-porous-shape-that-moves)) |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)). With [`finer=`](scalars.md#finer-cells-for-the-salt-alone) the scalar is that many times finer on every level; not together with ice |
 | `set_drag`, `set_rotation` | work |
@@ -977,7 +978,7 @@ grid of the finest level, or of `level=...`):
 - [dye and grains](particles.md) (`add_particles`) and [ice](ice.md)
   (`add_ice`);
 - a scalar on [finer cells than the flow](scalars.md#finer-cells-for-the-salt-alone)
-  (`finer=`), without ice;
+  (`finer=`), also with [flat ice](ice.md#flat-ice-that-melts-slowly), not with ice of a region;
 - `boundary_force` on these bodies, on porous shapes and zones and on the
   boundaries of the geometry;
 - reactions, viscosities, forces and sources from [your own formulas](own-terms.md),
@@ -998,7 +999,7 @@ Not yet on refined grids:
 - MPI and the adjoint solvers;
 - the reference state of `lattiflow.ecs` (`set_reference_state`) and
   `equilibrium="corrected"`;
-- [ice](ice.md) together with a scalar on finer cells than the flow (`finer=`).
+- [ice](ice.md) of a region together with a scalar on finer cells than the flow (`finer=`).
 
 The two tables above show input by input what works, for `Simulation` and for
 `Solver`.

@@ -2690,6 +2690,65 @@ def ice():
     say(x3 - 0.49, 0.56, "salt in the water", GREY, 10.5)
 
 
+@picture(5.35)
+def ice_flat():
+    """Which call for which ice: a region, or the face of the box (user guide, ice)."""
+    band(0.15, 5.20, "Two kinds of ice: one changes its shape, one stays flat")
+    y, w, h = 2.50, 3.62, 4.30
+    x1, x2, x3 = 2.12, 6.00, 9.88
+    for x, colour, title in ((x1, BLUE, "The ice changes its shape"), (x2, RED, "The ice stays flat"), (x3, AMBER, "Next to flat ice in salt water")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+    say(x1, 4.05, "sim.add_ice(ball, ...)", BLUE, 11, ha="center", **MONO)
+    say(x2, 4.05, 'sim.add_ice("y+", ...)', RED, 11, ha="center", **MONO)
+    say(x3, 4.05, "the run finds both values at the ice", AMBER, 11, ha="center")
+
+    a, y0, y1 = 1.50, 1.30, 3.78                         # half the width, bottom and top of the water
+    water = tint(BLUE, 0.42)
+    ax.add_patch(Rectangle((x1 - a, y0), 2 * a, y1 - y0, fc=water, ec="none", zorder=2))
+    yc = 2.62
+    ax.add_patch(Circle((x1, yc), 0.88, fc="none", ec=INK, lw=1.4, ls=(0, (4, 3)), zorder=4))
+    s = np.linspace(0, 2 * np.pi, 200)
+    ax.fill(x1 + 0.50 * np.sin(s) * (1 - 0.32 * np.cos(s)), yc + 0.02 + 0.54 * np.cos(s), fc="white", ec=INK, lw=2.4, zorder=5)
+    say(x1, yc, "ice", ha="center", fs=11, weight="bold", zorder=6)
+    say(x1 - 1.42, y0 + 0.17, "at the start", SLATE, 10, zorder=6)
+    ax.plot([x1 - 0.80, x1 - 0.64], [y0 + 0.30, yc - 0.63], color=SLATE, lw=1.0, zorder=5)
+    for angle in (25, 155, 205, 335):
+        c, d = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+        arrow((x1 + 1.32 * c, yc + 1.12 * d), (x1 + 0.66 * c, yc + 0.60 * d), RED, lw=2.2)
+    say(x1 + 1.42, y1 - 0.17, "heat", RED, 10.5, ha="right", weight="bold", zorder=6)
+
+    top = 3.22                                           # the surface of flat ice
+    for x in (x2, x3):
+        ax.add_patch(Rectangle((x - a, y0), 2 * a, top - y0, fc=water if x == x2 else "white", ec="none", zorder=2))
+        ax.add_patch(Rectangle((x - a, top), 2 * a, 0.56, fc="white", ec=tint(GREY, 0.45), lw=0.8, zorder=3))
+        ax.plot([x - a, x + a], [top] * 2, color=INK, lw=3, zorder=6, solid_capstyle="butt")
+    say(x2, top + 0.29, "ice", ha="center", fs=11, weight="bold", zorder=6)
+    for k in range(4):
+        xk = x2 - 1.14 + 0.76 * k
+        arrow((xk - 0.14, top - 0.92), (xk - 0.14, top - 0.04), RED, lw=2.2)
+        arrow((xk + 0.14, top - 0.04), (xk + 0.14, top - 0.52), BLUE, lw=2.2)
+    say(x2 - 1.38, top - 1.12, "heat from the water", RED, 10.5, weight="bold", zorder=6)
+    say(x2 - 1.38, top - 1.38, "fresh meltwater", BLUE, 10.5, weight="bold", zorder=6)
+    say(x2 - 1.38, top - 1.70, "one melting rate per cell", fs=10.5, zorder=6)
+
+    say(x3, top + 0.29, "ice", ha="center", fs=11, weight="bold", zorder=6)
+    depth = np.linspace(0, 1.44, 200)                    # the layers are not to scale
+    for low, high, thick, colour, name in ((-0.95, 0.16, 0.55, RED, "temperature →"), (0.36, 1.32, 0.12, AMBER, "salinity →")):
+        ax.plot(x3 + low + (high - low) * np.tanh(depth / thick), top - depth, color=colour, lw=2.8, zorder=5)
+        ax.plot([x3 + low], [top], "o", color=colour, ms=8, zorder=8)
+        say(x3 + high + 0.06, y0 + 0.20, name, colour, 10.5, ha="right", weight="bold", zorder=6)
+    arrow((x3 - 1.18, top - 0.28), (x3 - 1.18, y0 + 0.62), GREY, lw=1.4)
+    say(x3 - 1.34, (top + y0) / 2 + 0.17, "depth", GREY, 10.5, ha="center", rotation=90)
+    for x, colour, lines, code in ((x1, BLUE, ("Its surface moves through the cells.", "Read the share of water:"), "sim.liquid_fraction()"),
+                                   (x2, RED, ("It melts slowly: its surface stays.", "Read how fast it melts:"), 'sim.melting_rate("y+")'),
+                                   (x3, AMBER, ("Salt spreads more slowly than heat.", "Its thin layer needs small cells:"), "finer=4")):
+        for k, line in enumerate(lines):
+            say(x, 1.08 - 0.23 * k, line, ha="center", fs=11)
+        say(x, 0.60, code, colour, 11, ha="center", **MONO)
+
+
 @picture(3.55)
 def body_kinds():
     """The five ways in which a body can move, with the argument of each (user guide, bodies)."""

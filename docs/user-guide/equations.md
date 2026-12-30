@@ -118,6 +118,7 @@ says so.
 | scalar: given value | `scalar=1.0` in the same call |
 | scalar: given flux | `scalar=q, scalar_bc="flux"` |
 | scalar: exchange with the surroundings | `scalar=C_out, scalar_bc="robin", scalar_transfer=h` |
+| surface of [ice that melts slowly](ice.md#flat-ice-that-melts-slowly): $T = T_m(S)$, the heat from the water melts the ice, the meltwater has no salt | `sim.add_ice("y+", temperature="T", salt="S", latent_heat=L, melting_point=f)` |
 
 With several scalars, give the values by name: `scalar={"T": 1.0, "S": 0.0}`. All
 kinds and their accuracy: [boundary catalogue](../boundaries/boundary-guide.md).
@@ -191,7 +192,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | Flow, scalars and every term on this page, bodies at rest | yes | yes |
 | [Moving, spring-mounted and free bodies](bodies.md) | yes | yes |
 | [Dye and grains](particles.md) | yes | yes |
-| [Ice that melts and freezes](ice.md) | yes | yes, with [small cells at the ice](ice.md#small-cells-only-at-the-ice) |
+| [Ice that melts and freezes](ice.md) | yes | yes, with [small cells at the ice](ice.md#small-cells-only-at-the-ice); [flat ice](ice.md#flat-ice-that-melts-slowly) on every level |
 | [Porous media](porous-media.md) | yes | yes |
 | [Two-phase flow](two-phase.md) | yes | yes, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |

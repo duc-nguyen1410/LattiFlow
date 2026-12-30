@@ -1,6 +1,6 @@
 """Runs the scripts printed on docs/user-guide/ice.md and draws their results.
 
-    python docs/pictures/ice_runs.py [ball | blocks | lake]      # needs lattiflow and matplotlib; a minute or two each on a GPU
+    python docs/pictures/ice_runs.py [ball | blocks | lake | sea]      # needs lattiflow and matplotlib; a minute or two each on a GPU
 """
 import math
 import pathlib
@@ -16,7 +16,7 @@ from matplotlib.patches import Rectangle
 HERE = pathlib.Path(__file__).parent
 PAGE = (HERE.parent / "user-guide" / "ice.md").read_text(encoding="utf-8")
 BLOCKS = re.findall(r"```python\n(.*?)```", PAGE, flags=re.S)
-BALL, LAKE, SALT, SALTY_ICE, ADAPTIVE = BLOCKS
+BALL, LAKE, SALT, SALTY_ICE, ADAPTIVE, SEA = BLOCKS
 INK, GREY, BLUE, AMBER, RED = "#1f2933", "#5f6b76", "#3b6ea5", "#b7791f", "#c2410c"
 plt.rcParams.update({"font.size": 11, "axes.edgecolor": GREY, "axes.labelcolor": INK, "text.color": INK, "axes.titlesize": 12,
                      "xtick.color": GREY, "ytick.color": GREY})
@@ -111,6 +111,27 @@ def lake():
     save(fig, "lake")
 
 
-for draw in (ball, blocks, lake):
-    if draw.__name__ in (sys.argv[1:] or ("ball", "blocks", "lake")):
+def sea():
+    fig, ax = plt.subplots(2, 3, figsize=(9.2, 4.5), layout="constrained", sharex=True, sharey="row", height_ratios=(1, 2.7))
+    sim = run(SEA, **{"for _ in range(4)": "for _ in range(0)"})["sim"]
+    for (above, a), minutes in zip(ax.T, (2, 5, 20)):
+        sim.run(time=60 * minutes - sim.time)
+        x, y = (100 * c for c in sim.coordinates())
+        rate = 86.4e6 * sim.melting_rate("y+")
+        print(f"flat ice: at {minutes} min {rate.mean():.2f} mm per day, along the ice {rate.min():.1f} to {rate.max():.1f}, water {sim['T'].min():.2f} to {sim['T'].max():.2f} deg C")
+        above.plot(x, rate, color=RED, lw=2.2)
+        above.axhline(rate.mean(), color=GREY, lw=1, ls=(0, (4, 3)))
+        above.set(title=f"after {minutes} minutes", ylim=(0, 24), yticks=(0, 10, 20))
+        above.spines[["top", "right"]].set_visible(False)
+        m = a.pcolormesh(x, y, sim["T"].T, cmap="RdYlBu_r", vmin=-1.7, vmax=-0.98, rasterized=True)
+        a.plot(x, 0 * x + 10, color=INK, lw=3, clip_on=False)
+        a.set(xlim=(0, 10), ylim=(0, 10), xticks=(0, 5, 10), yticks=(0, 5, 10), xlabel="cm")
+    ax[0, 0].set_ylabel("melting\n(mm per day)")
+    ax[1, 0].set_ylabel("cm")
+    fig.colorbar(m, ax=ax[1], label="temperature (°C)", ticks=(-1.6, -1.3, -1.0))
+    save(fig, "sea")
+
+
+for draw in (ball, blocks, lake, sea):
+    if draw.__name__ in (sys.argv[1:] or ("ball", "blocks", "lake", "sea")):
         draw()

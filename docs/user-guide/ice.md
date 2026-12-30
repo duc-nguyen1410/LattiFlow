@@ -2,7 +2,7 @@
 
 Put ice into the water with one call, `add_ice`. It melts where heat arrives, and water freezes where heat is taken away.
 The water flows around the ice as it is at each moment. So you give the ice at the start, and its shape later is a
-result of the run.
+result of the run. Ice that melts very slowly can also [stay flat](#flat-ice-that-melts-slowly).
 
 ```{image} ../pictures/ice.png
 :alt: Three panels. The temperature of a cell against its heat: it rises in the ice, stays at the melting point while the ice melts, and rises again in the water. A row of cells from ice to water with the share of water in each; the flow sees cells below one half as a wall. The melting point falls with the salt, freezing leaves the salt in the water and melting makes it fresher
@@ -68,7 +68,7 @@ with its tip down (upper row):
 
 | Argument | What it is | Ice in fresh water, 0 °C |
 |---|---|---|
-| first one | where the ice is at the start: a function that is true in the ice, or gives the share of ice from 0 to 1 | |
+| first one | where the ice is at the start: a function that is true in the ice, or gives the share of ice from 0 to 1. For [flat ice](#flat-ice-that-melts-slowly) the name of a face, such as `"y+"` | |
 | `temperature` | the scalar that is the temperature. Its diffusivity is that of the water | |
 | `latent_heat` | heat that melts the ice, over the heat capacity of the water: a temperature | 80 K |
 | `melting_point` | temperature at which ice melts and water freezes; default 0 | 0 °C |
@@ -170,6 +170,72 @@ The fresh water that rises from the ice gets larger cells. To keep small cells a
 With boxes in `refine`, cover the whole region where ice may melt or grow: the run stops when the surface reaches larger
 cells. More on the grids: [grid refinement](grid-refinement.md).
 
+## Flat ice that melts slowly
+
+A sheet of ice on the sea often melts so slowly that its surface moves less than one cell in the whole run. Then it need not
+move at all. Name a face of the box in place of the region, and this wall is the surface of the ice:
+
+```{image} ../pictures/ice_flat.png
+:alt: Three panels. A ball of ice in the water gets smaller, and you read the share of water. Flat ice on top of the box: heat goes up to it, fresh meltwater comes down, its surface stays, and you read how fast it melts. Next to flat ice in salt water the temperature and the salinity are lower than below, and the layer of the salt is much thinner than that of the heat
+:width: 100%
+:target: ../_images/ice_flat.png
+```
+
+*Which ice to take, and what to read. Click the picture to enlarge it.*
+
+Ten centimetres of sea water under ice, 1 K above its melting point:
+
+```python
+import lattiflow as lf
+import numpy as np
+from lattiflow import ocean
+
+H, warm, salty = 0.10, -1.0, 35.0              # m, deg C, g/kg
+a, b = ocean.seawater_expansion(warm, salty)
+
+sim = lf.Simulation((H, H), ref_length=H, cells=64, ref_velocity=0.01,
+                    viscosity=1.8e-6, density=1027.0, periodic=(True, False))
+sim.set_gravity((0.0, -9.81))
+sim.set_boundary("y-", "wall")
+sim.add_scalar(1.3e-7, name="T", expansion=a, reference=warm)
+sim.add_scalar(7e-10, name="S", expansion=b, reference=salty,
+               scheme="weno5", finer=4)        # small cells for the salt
+noise = np.random.default_rng(1).standard_normal
+sim.set_scalar(lambda x, y: warm + 0.01 * noise(x.shape), "T")
+sim.set_scalar(salty, "S")
+
+sim.add_ice("y+", temperature="T", salt="S",   # the top is ice
+            latent_heat=80.0, melting_point=lambda S: -0.057 * S)
+
+for _ in range(4):
+    sim.run(time=300.0)                        # 5 minutes
+    rate = sim.melting_rate("y+").mean()       # m/s
+    print(f"{sim.time / 60:2.0f} min: {rate * 86.4e6:4.1f} mm of ice per day")
+```
+
+The water at the ice gets cold and fresh. Fresh water is light, so it stays there as a thin layer. Heat passes this layer
+faster than salt does. So the salty water below it gets cold and heavy, and sinks in plumes.
+
+- **How fast it melts**: `sim.melting_rate("y+")` has one value for each cell along the ice, in m/s. It is below 0 where water
+  freezes.
+- **The temperature and the salinity on the ice** are results. In every cell the surface is at its melting point, the heat
+  from the water melts the ice, and the meltwater has no salt.
+- **Heat**: `sim.scalar_flux(wall, "T")` is the heat that the ice gives to the water, so it is below 0 while the ice melts. Get
+  `wall` from `wall = sim.set_boundary("y+", "wall")` before `add_ice`.
+- **In fresh water** leave out `salt` and give the melting point as a number, or take the default 0.
+- **Every face** can be ice, in 2D and 3D, also on [refined grids](grid-refinement.md).
+- **The fresh layer is thin.** Take `finer=4` or a finer grid, and compare two grids.
+
+**Up to about 1 K above the melting point.** The surface stays, and the volume of the meltwater is not added. So the ice
+melts a little too fast. For water at rest the exact solutions give this error:
+
+| Water above its melting point | 0.1 K | 1 K | 5 K |
+|---|---|---|---|
+| Sea water | 0.3 % | 2.3 % | 8 % |
+| Fresh water | 0.1 % | 0.8 % | 4 % |
+
+In warmer water give a region.
+
 ## Accuracy
 
 | Check | Result |
@@ -179,6 +245,7 @@ cells. More on the grids: [grid refinement](grid-refinement.md).
 | The same in salt water | up to 0.06 cells |
 | Heat of water and ice together | kept to round-off on a regular grid |
 | Heat that convecting water brings to the ice, against a [published simulation](../examples/melting_ice.md#against-two-papers) | 2.5 % lower with 160 cells across the box, 1.1 % with 320 |
+| How fast flat ice melts, against the exact solution for water at rest, 64 cells | 0.06 % off in salt water, 0.04 % in fresh water; 0.25 % when water freezes |
 | All salt | kept to round-off on a regular grid. On a refined grid it changes with the mass of the water where cells of two sizes meet, by 0.0001 % to 0.01 % in the tests |
 
 Details and the method: [ice that melts and freezes](../algorithms/ice.md). There is no comparison with an experiment
@@ -194,10 +261,12 @@ yet.
 - **Slow and steady runs** need double precision, the default. In single precision 1.5 % of the heat was missing between
   two plates.
 - **A run with salt** cannot be saved and restarted on a regular grid. On a refined grid it can.
-- **Not on a refined grid**: `finer=` for the salt, a sponge layer, a drag, a rotation, and a force that differs from cell to cell.
-- **Not in one run** with other scalars, two fluids, bodies with interpolated walls (take `method="staircase"`), bodies
+- **Ice of a region on a refined grid** does not work with `finer=` for the salt, a sponge layer, a drag, a rotation, and a force that differs from cell to cell.
+- **Ice of a region** does not work in one run with other scalars, two fluids, bodies with interpolated walls (take `method="staircase"`), bodies
   that move, porous zones, particles, a source of the temperature, the adjoint and `lattiflow.ecs`. All pairs:
   [what works together](combinations.md).
+- **Flat ice** has fewer limits. It does not work with two fluids, `turbulent_prandtl`, the adjoint, or ice of a region in
+  the same run. No heat goes into it, so leave out `conductivity` and `heat_capacity`.
 
 ## See also
 
@@ -205,4 +274,5 @@ yet.
 - [Scalars and buoyancy](scalars.md) for the temperature and the salinity, and
   [ready formulas for the sea](ready-formulas.md#the-sea-surface-ocean).
 - API: {py:meth}`add_ice <lattiflow.units.Simulation.add_ice>`,
-  {py:meth}`liquid_fraction <lattiflow.units.Simulation.liquid_fraction>`.
+  {py:meth}`liquid_fraction <lattiflow.units.Simulation.liquid_fraction>`,
+  {py:meth}`melting_rate <lattiflow.units.Simulation.melting_rate>`.

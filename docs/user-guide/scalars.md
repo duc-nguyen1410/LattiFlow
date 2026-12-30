@@ -88,7 +88,8 @@ warmer than the front.*
 
 - **Which shapes**: solid ones at rest. Not shapes that move, porous ones and `method="ibm"`; a flux needs
   `method="auto"`, the default. A scalar that you do not name does not pass the surface.
-- **`scalar_flux`** takes the id of a shape or of a wall. In 2D it is per metre of depth.
+- **`scalar_flux`** takes the id of a shape or of a wall, also of [flat ice](ice.md#flat-ice-that-melts-slowly). In 2D it is per metre
+  of depth.
 - **Accuracy.** For the scalars the surface follows the faces of the cells. Between a warm and a cold circle the
   temperature was off by up to 1.4 % of their difference with 7 cells per inner radius and by 0.8 % with 15; the heat was
   right to 0.7 %. The heat of a given flux was up to 3 % too large for circles with 7 to 10 cells per radius, and up to 1.2 %
@@ -196,8 +197,8 @@ everything 36.2 %:
 - **It needs** `scheme="weno5"` without `bounds` and `turbulent_prandtl`, and sides that are walls, free-slip or periodic.
   `finer` is 2 or 4, the same for all scalars that have it.
 - **On a [refined grid](grid-refinement.md)** the salt is that many times finer than the flow on every level, with fixed
-  boxes and with [adaptive refinement](grid-refinement.md#small-cells-where-a-scalar-changes-quickly). Ice does not work with
-  it there.
+  boxes and with [adaptive refinement](grid-refinement.md#small-cells-where-a-scalar-changes-quickly). Ice of a
+  region does not work with it there, [flat ice](ice.md#flat-ice-that-melts-slowly) does.
 - **Not with** inlets, outlets and `lattiflow.ecs`. A [checkpoint](checkpoint.md) works on a refined grid only.
 - **Memory in 3D**: a run with heat and salt needs 1.7 times as much with `finer=2`, and 7 times as much with `finer=4`.
   `print(lf.check(sim))` tells the amount for your run.

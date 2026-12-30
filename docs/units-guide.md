@@ -160,6 +160,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_phase_field(density, surface_tension, viscosity, width, mobility, scheme)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
 | `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
+| `add_ice(region, temperature, latent_heat=, melting_point=, conductivity=, heat_capacity=, salt=)`: [ice](user-guide/ice.md) in a region, or on a face such as `"y+"` | function of the position (m); K, the latent heat over the heat capacity of the water; K; no unit | `add_ice`, `add_flat_ice` |
+| `liquid_fraction()`; `melting_rate(face)` | share of water in a cell, 0 to 1; m/s | `liquid_fraction`; `melting_rate` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
 | `add_scalar(diffusivity, turbulent_prandtl=...)` | a pure number, with `smagorinsky`: the scalar diffuses with `diffusivity` + $\nu_t$ / `turbulent_prandtl` ([guide](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `add_scalar` |
