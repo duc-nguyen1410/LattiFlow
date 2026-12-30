@@ -14,6 +14,9 @@ All notable changes to LattiFlow are listed here. The format follows
   point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. 2D and 3D,
   no other scalars, on regular grids and, in fresh water, on refined grids: with `refine="adaptive"` the finest level
   follows the surface of the ice; with boxes refine the region where ice melts or freezes, because the surface must stay on the finest level. A run warns when strong freezing makes needles of ice that the grid does not resolve.
+  Melting under convection against two papers at a Rayleigh number of 10⁶: Toppaladoddi (2021), heat flux 1.1 % and effective Rayleigh number 3 %
+  below; Purseed et al. (2020), height of the water at the end within 2 %.
+- Example `melting_ice.py`: ice above warm water, fresh or salty.
 - Adaptive refinement that follows a scalar: `sim.set_adaptive_refinement(scalars={"S": 0.1})` makes the cells small where S changes by more
   than 0.1 across a cell, alone or beside the rule of the vorticity (C++: `AdaptiveRefinement::scalars`).
 - Ice in salt water on refined grids: `sim.add_ice(..., salt="S")` with `refine=`, also with adaptive refinement.

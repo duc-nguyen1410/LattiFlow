@@ -508,3 +508,12 @@ def test_heated_cylinder(tmp_path):
     (nusselt,) = numbers(rf"Nusselt number {NUM}", out)
     assert 5.2 < nusselt < 5.8                             # measured 5.480; 5.26 with 32 cells, published 5.02 and 5.09
     picture(tmp_path / "heated_cylinder.png")
+
+
+@pytest.mark.parametrize("salinity", ["0", "0.5"])
+def test_melting_ice(tmp_path, salinity):
+    out = run(tmp_path, "melting_ice.py", "--cells", "32", "--time", "8", "--salinity", salinity)
+    (melted,), (share,) = numbers(rf"ice melted: {NUM} %", out), numbers(rf"heat lost by the water: {NUM}", out)
+    assert 2 < melted < 6 and abs(share - 1) < 1e-3           # measured 3.10 without salt, 3.71 with it
+    assert all(float(v) < 1e-10 for v in re.findall(rf"changed by {NUM}", out))
+    picture(tmp_path / "melting_ice.png")
