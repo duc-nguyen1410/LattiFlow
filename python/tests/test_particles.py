@@ -2,6 +2,7 @@
 streamlines of steady flows, not in walls and bodies, at rest in an outlet; on regular and refined grids; output and
 checkpoints."""
 import re
+import warnings
 
 import numpy as np
 import pytest
@@ -452,3 +453,17 @@ def test_shapes_added_after_the_particles_on_a_refined_grid():
     more = sim.add_particles([[0.2, 0.2]])
     sim.run(steps=20)
     assert dye.positions().shape == (2, 2) and more.positions()[0, 0] > 0.22
+
+@pytest.mark.parametrize("add", [lambda s: s.add_particles([[0.5, 0.5]], diameter=0.01, density=2650.0),
+                                 lambda s: s.add_geometry(lf.circle((0.5, 0.5), 0.15), density=2650.0)],
+                         ids=["grain", "free body"])
+def test_warning_without_the_density_of_the_fluid(add):
+    with pytest.warns(UserWarning, match="Simulation got no density"):
+        add(box(cells=16))
+    for given in (1.0, 1000.0):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            add(box(cells=16, density=given))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        box(cells=16).add_particles([[0.5, 0.5]])      # tracers have no density

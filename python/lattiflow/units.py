@@ -417,7 +417,7 @@ class Simulation:
         Kinematic viscosity (m²/s).
     density : float
         Density of the fluid (kg/m³), default 1. It scales pressures and
-        forces; the velocity does not depend on it.
+        forces; the velocity depends on it only with grains and free bodies.
     lattice_velocity : float
         ``ref_velocity`` in lattice units (no unit), default 0.05; see
         :meth:`Units.from_flow`.
@@ -500,7 +500,7 @@ class Simulation:
     """
 
     def __init__(self, size=None, length: float = None, cells: int = None,
-                 velocity: float = None, viscosity: float = None, density: float = 1.0,
+                 velocity: float = None, viscosity: float = None, density: float | None = None,
                  lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
                  ref_length: float = None, ref_velocity: float = None,
                  refine=None, background_velocity=None, **solver_options):
@@ -536,7 +536,8 @@ class Simulation:
         periodic = (True,) * len(size) if periodic is None else tuple(bool(p) for p in periodic)
         if len(periodic) != len(size):
             raise ValueError(f"periodic needs one entry per axis ({len(size)})")
-        self.units = Units.from_flow(length, cells, velocity, viscosity, density,
+        self._density_given = density is not None
+        self.units = Units.from_flow(length, cells, velocity, viscosity, 1.0 if density is None else density,
                                      lattice_velocity)
         n = [s / self.units.dx for s in size]
         if any(round(v) < 1 or abs(v - round(v)) > 1e-6 for v in n):
@@ -2346,6 +2347,7 @@ class Simulation:
         if fluid != "outside":
             place["fluid"] = fluid
         if density is not None:
+            self._warn_density("add_geometry", density)
             place["density"] = density / self.units.rho0
         if porosity is not None or permeability is not None or forchheimer is not None:
             if porosity is not None and permeability is None:
@@ -2602,7 +2604,8 @@ class Simulation:
                       + m_f Du/Dt + m_f/2 (Du/Dt - dv/dt),    Re = |u - v| d / nu
 
         ``m_f`` is the mass of the displaced fluid: give its density to the
-        constructor (water: ``density=1000.0``; the default is 1). ``g`` is
+        constructor (water: ``density=1000.0``; without it there is a warning
+        and the density is 1). ``g`` is
         that of :meth:`set_gravity`; without it they have inertia but no
         weight. The term with ``Re`` is the law of Schiller and Naumann for
         ``Re`` up to 800. They start with the velocity of the flow. The time
@@ -2644,9 +2647,18 @@ class Simulation:
             return Particles(self, self.solver.add_particles(x))
         if self._buoyancy is not None:
             raise ValueError(_GRAIN_GRAVITY)
+        if density is not None:
+            self._warn_density("add_particles", density)
         id = self.solver.add_particles(x, None if diameter is None else diameter / self.units.dx,
                                        None if density is None else density / self.units.rho0)
         return Particles(self, id, diameter, density)
+
+    def _warn_density(self, name, density):
+        if not self._density_given:
+            _warnings.warn(
+                f"{name}: density={density:g} is compared with a fluid of density 1, the default, because Simulation got no "
+                "density. Give that of the fluid there, e.g. density=1000.0 for water in kg/m^3, or density=1.0 if 1 is meant.",
+                stacklevel=3)
 
     def body_position(self, id: int) -> _np.ndarray:
         """Centre (m) of the body ``id`` (from :meth:`add_geometry`; method "ibm",
