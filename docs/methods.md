@@ -1256,11 +1256,12 @@ The second pass and the sums run only when there is a spring-mounted body.
 the exact damped oscillator: frequency, logarithmic decrement, energy and
 second order. Test 6 releases a cylinder ($D = 24$, $m^* = 2$) in fluid at
 rest inside a circular wall of radius $R_2 = 5R_1$ and measures the added
-mass from the period, $C_A = ((T/T_n)^2 - 1)\,m^*$, against potential flow
-in the annulus, $(R_2^2 + R_1^2)/(R_2^2 - R_1^2)$, plus the Stokes–Wang
-viscous term $4/\sqrt{\pi\beta}$ (Wang 1968), $\beta = D^2/(\nu T)$ (the term is for
-an unbounded fluid and $\beta \gg 1$; here $\beta \approx 20$, so the
-check is loose). The vortex-induced vibration sweep is in the
+mass from the period, $C_A = ((T/T_n)^2 - 1)\,m^*$: 1.754. The exact linear flow between
+the two cylinders, with the same start and the period taken in the same way, gives 1.669.
+The usual estimate is potential flow in the annulus, $(R_2^2 + R_1^2)/(R_2^2 - R_1^2)$,
+plus the Stokes–Wang viscous term $4/\sqrt{\pi\beta}$ (Wang 1968), $\beta = D^2/(\nu T)$:
+1.576. It is only rough here, because that term is for an unbounded fluid and
+$\beta \gg 1$, and $\beta \approx 20$. The vortex-induced vibration sweep is in the
 [validation table](resources/validation.md).
 
 ## 14. Grid refinement (RefinedSolver)

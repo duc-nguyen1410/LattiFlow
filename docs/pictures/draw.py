@@ -1037,12 +1037,12 @@ def user_guide_map():
          "Grid refinement", "finer cells where they are needed", ""),
         (GREEN, ('sim.add_scalar(kappa, buoyancy=(0, 1), name="T")', "sim.set_body_force((ax, ay))"),
          "Equations and their terms", "one call for each term",
-         "Scalars and buoyancy · Porous media · Two-phase flow"),
+         "Scalars and buoyancy · Ice · Porous media · Two-phase flow"),
         (AMBER, ('sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))',
                  'sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)'),
          "Boundary catalogue", "walls, inlets, outlets, fluxes of a scalar", "Open outlets and moving walls"),
         (RED, ("sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))",),
-         "Bodies", "shapes, STL files, moving and spring-mounted bodies", "Shapes on the grid"),
+         "Bodies", "shapes, STL files, on springs, in free fall", "Dye and grains · Shapes on the grid"),
         (SLATE, ("print(lf.check(sim))",),
          "Preflight checks", "is the setup inside the limits of the method?", ""),
         (SLATE, ("run = runner.Runner(sim, stop_time=100.0)",
@@ -2537,6 +2537,213 @@ def vessel_steps():
     for x, y, e, *_ in blocks:
         ax.add_patch(Rectangle(at(x, y), e * s, e * s, fc=tint(GREEN, 0.20), ec=GREEN, lw=1.0, zorder=3))
     say(*at(-2.6, 12.5), "not stored", GREY, 11, zorder=5)
+
+
+@picture(5.60)
+def particles():
+    """How dye and grains move, and what happens to them at the edges (user guide, particles)."""
+    band(0.15, 5.45, "Dye goes with the flow, a grain also has a weight")
+    y, w, h = 2.62, 3.62, 4.55
+    x1, x2, x3 = 2.12, 6.00, 9.88
+    for x, colour, title in ((x1, BLUE, "1  Dye"), (x2, AMBER, "2  A grain"), (x3, SLATE, "3  At the edges")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+
+    e, x0, y0 = 1.02, x1 - 1.53, 1.42                    # 1: a point between four cell centres
+    for i in range(3):
+        for j in range(3):
+            ax.add_patch(Rectangle((x0 + i * e, y0 + j * e), e, e, fc="white", ec=tint(GREY, 0.5), lw=0.9, zorder=2))
+    p, u = np.array([x0 + 1.18 * e, y0 + 1.22 * e]), {(0, 0): (0.62, 0.10), (1, 0): (0.66, 0.24), (0, 1): (0.52, 0.22), (1, 1): (0.56, 0.36)}
+    for (i, j), v in u.items():
+        c = np.array([x0 + (i + 0.5) * e, y0 + (j + 0.5) * e])
+        ax.plot(*zip(c, p), color=tint(BLUE, 0.6), lw=1.1, ls=(0, (3, 2)), zorder=3)
+        ax.plot(*c, "o", color=BLUE, ms=5, zorder=5)
+        arrow(c, c + v, BLUE, lw=1.6)
+    ax.plot(*p, "o", color=RED, ms=9, zorder=8)
+    s = np.linspace(-1.15, 1.75, 60)[:, None]             # its path, with the arrow as the tangent
+    path = p + s * (0.86, 0.38) + s**2 * (-0.10, 0.12)
+    ax.plot(*path.T, color=tint(RED, 0.55), lw=1.6, zorder=4)
+    arrow(p, p + (0.86, 0.38), RED, lw=2.4)
+    say(x1, 1.10, "takes the velocity of the cells around it,", ha="center", fs=11)
+    say(x1, 0.86, "near cells count more,", ha="center", fs=11)
+    say(x1, 0.62, "and goes with it", ha="center", fs=11)
+
+    g = np.array([x2 - 0.15, 3.05])                      # 2: the forces on a grain
+    ax.add_patch(Circle(g, 0.30, fc=tint(AMBER, 0.55), ec=AMBER, lw=1.6, zorder=6))
+    for start, d, colour in ((g + (0, -0.30), (0, -0.92), INK), (g + (0.21, 0.21), (0.62, 0.62), BLUE), (g + (-0.30, 0), (-0.62, 0), GREEN)):
+        arrow(start, start + np.array(d), colour, lw=2.4)
+    say(g[0] + 0.90, g[1] + 0.98, "drag", BLUE, weight="bold", ha="center")
+    for k, line in enumerate(("weight, less that", "of the water", "in its place")):
+        say(g[0] + 0.14, g[1] - 0.66 - 0.22 * k, line, weight="bold", fs=10.5)
+    say(g[0] - 1.42, g[1] + 0.50, "push of water", GREEN, weight="bold", fs=10.5)
+    say(g[0] - 1.42, g[1] + 0.28, "that speeds up", GREEN, weight="bold", fs=10.5)
+    say(x2, 1.10, "The flow carries it along, and it sinks", ha="center", fs=11)
+    say(x2, 0.86, "through the flow. A light one rises.", ha="center", fs=11)
+
+    x0, dy = x3 - 1.58, 1.22                             # 3: three edges
+    for k, (name, lines) in enumerate((("periodic side", ("both go on,", "the way is counted")), ("wall", ("dye slides along,", "a grain stays")),
+                                       ("outlet", ("both have left,", "and stay outside")))):
+        yk = 3.72 - k * dy
+        ax.add_patch(Rectangle((x0, yk - 0.42), 1.30, 0.84, fc="white", ec="none", zorder=2))
+        if k == 1:
+            ax.add_patch(Rectangle((x0, yk - 0.42), 1.30, 0.17, fc=tint(SLATE, 0.75), ec="none", zorder=3))
+            ax.plot([x0 + 0.10, x0 + 0.38, x0 + 0.62], [yk + 0.28, yk - 0.06, yk - 0.17], color=RED, lw=1.8, zorder=5)
+            arrow((x0 + 0.60, yk - 0.17), (x0 + 0.98, yk - 0.17), RED, lw=1.8)
+            ax.plot([x0 + 0.86, x0 + 1.14], [yk + 0.34, yk - 0.14], color=AMBER, lw=1.8, zorder=5)
+            ax.plot(x0 + 1.16, yk - 0.18, "o", color=AMBER, ms=7, zorder=8)
+        else:
+            colour = GREEN if k == 0 else GREY
+            ax.plot([x0 + 0.86] * 2, [yk - 0.42, yk + 0.42], color=colour, lw=2, ls=(0, (4, 3)), zorder=4)
+            for z, c in ((0.16, RED), (-0.16, AMBER)):
+                end = x0 + (1.24 if k == 0 else 1.00)
+                arrow((x0 + 0.12, yk + z), (end, yk + z), c, lw=1.8) if k == 0 else ax.plot([x0 + 0.12, end], [yk + z] * 2, color=c, lw=1.8, zorder=5)
+                ax.plot(x0 + (0.12 if k == 0 else 1.02), yk + z, "o", color=c, ms=7, zorder=8)
+        say(x0 + 1.42, yk + 0.26, name, weight="bold", fs=11)
+        for m, line in enumerate(lines):
+            say(x0 + 1.42, yk + 0.02 - 0.22 * m, line, GREY, fs=10.5)
+    ax.plot(x3 - 1.05, 0.56, "o", color=RED, ms=7, zorder=8)
+    say(x3 - 0.92, 0.56, "dye", GREY, 10.5)
+    ax.plot(x3 + 0.10, 0.56, "o", color=AMBER, ms=7, zorder=8)
+    say(x3 + 0.23, 0.56, "grain", GREY, 10.5)
+
+
+@picture(5.60)
+def ice():
+    """How ice melts and freezes in the cells (user guide, ice)."""
+    band(0.15, 5.45, "Heat melts the ice, and the flow goes around what is left")
+    y, w, h = 2.62, 3.62, 4.55
+    x1, x2, x3 = 2.12, 6.00, 9.88
+    for x, colour, title in ((x1, RED, "1  Heat of a cell"), (x2, BLUE, "2  What the flow sees"), (x3, AMBER, "3  With salt")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+
+    x0, y0 = x1 - 1.22, 1.62                             # 1: temperature against heat
+    ax.add_patch(Rectangle((x0, y0), 2.72, 2.62, fc="white", ec="none", zorder=2))
+    arrow((x0, y0), (x0, y0 + 2.70), GREY, lw=1.4)
+    arrow((x0, y0), (x0 + 2.80, y0), GREY, lw=1.4)
+    a, b = x0 + 0.72, x0 + 1.92
+    ax.add_patch(Rectangle((a, y0), b - a, 2.55, fc=tint(BLUE, 0.13), ec="none", zorder=3))
+    ax.plot([x0, a], [y0 + 1.20] * 2, color=GREY, lw=1.2, ls=(0, (4, 3)), zorder=4)
+    ax.plot([x0 + 0.12, a, b, x0 + 2.55], [y0 + 0.18, y0 + 1.20, y0 + 1.20, y0 + 2.32], color=RED, lw=2.8, zorder=6, solid_joinstyle="round")
+    say(x0 + 0.30, y0 + 0.88, "ice", weight="bold", ha="center", fs=11, zorder=7)
+    say((a + b) / 2, y0 + 1.42, "melts", weight="bold", ha="center", fs=11, zorder=7)
+    say(b + 0.50, y0 + 0.88, "water", weight="bold", ha="center", fs=11, zorder=7)
+    say(x0 + 0.08, y0 + 1.56, "melting", GREY, 9.5, zorder=7)
+    say(x0 + 0.08, y0 + 1.36, "point", GREY, 9.5, zorder=7)
+    say(a + 0.06, y0 + 0.20, "share of water", BLUE, 9.5, zorder=7)
+    say(a + 0.04, y0 + 0.46, "0", BLUE, 10.5, zorder=7, weight="bold")
+    say(b - 0.04, y0 + 0.46, "1", BLUE, 10.5, ha="right", zorder=7, weight="bold")
+    arrow((a + 0.22, y0 + 0.46), (b - 0.22, y0 + 0.46), BLUE, lw=1.4)
+    say(x0 - 0.17, y0 + 1.35, "temperature", GREY, 10.5, ha="center", rotation=90)
+    say(x0 + 1.36, y0 - 0.19, "heat in the cell", GREY, 10.5, ha="center")
+    say(x1, 0.98, "A cell stays at the melting point", ha="center", fs=11)
+    say(x1, 0.74, "until all of its ice has melted", ha="center", fs=11)
+
+    e, x0, y0 = 0.52, x2 - 3 * 0.52, 1.52                # 2: cells with their share of water
+    share = ((0, 0, 0, 0.3, 0.9, 1), (0, 0, 0.2, 0.8, 1, 1), (0, 0, 0.3, 0.9, 1, 1), (0, 0, 0.4, 1, 1, 1), (0, 0, 0, 0.3, 0.9, 1))
+    for j, row in enumerate(reversed(share)):
+        for i, s in enumerate(row):
+            ax.add_patch(Rectangle((x0 + i * e, y0 + j * e), e, e, fc=tint(BLUE, 0.42 * s), ec=tint(GREY, 0.45), lw=0.8, zorder=2))
+            if s < 1:
+                say(x0 + (i + 0.5) * e, y0 + (j + 0.5) * e, f"{s:g}", SLATE, 10, ha="center", zorder=5)
+        k = next(i for i, s in enumerate(row) if s > 0.5)
+        ax.plot([x0 + k * e] * 2, [y0 + j * e, y0 + (j + 1) * e], color=INK, lw=3, zorder=6, solid_capstyle="projecting")
+        if j and k != last:
+            ax.plot([x0 + k * e, x0 + last * e], [y0 + j * e] * 2, color=INK, lw=3, zorder=6, solid_capstyle="projecting")
+        last = k
+    s = np.linspace(0, 1, 60)
+    for start, bulge in ((5.12, 0.80), (5.68, 0.55)):
+        line = x0 + e * (start - bulge * np.sin(np.pi * s)), y0 + e * (4.80 - 4.55 * s)
+        ax.plot(line[0][:-4], line[1][:-4], color=BLUE, lw=2.0, zorder=7)
+        arrow((line[0][-9], line[1][-9]), (line[0][-1], line[1][-1]), BLUE, lw=2.0)
+    say(x0 + e, y0 + 5 * e + 0.17, "ice", weight="bold", ha="center", fs=11)
+    say(x0 + 5 * e, y0 + 5 * e + 0.17, "water", weight="bold", ha="center", fs=11)
+    say(x2, 1.10, "Below a share of one half", ha="center", fs=11)
+    say(x2, 0.86, "a cell is a wall at rest,", ha="center", fs=11)
+    say(x2, 0.62, "above it the cell is water", ha="center", fs=11)
+
+    x0, dy = x3 - 1.62, 1.22                             # 3: salt
+    rng = np.random.default_rng(3)
+    for k, (name, lines) in enumerate((("melting point", ("falls when the", "water gets saltier")), ("freezing", ("the salt stays", "in the water")),
+                                       ("melting", ("fresh water runs", "off the ice")))):
+        yk = 3.80 - k * dy
+        ax.add_patch(Rectangle((x0, yk - 0.45), 1.36, 0.90, fc="white" if k == 0 else tint(BLUE, 0.42), ec="none", zorder=2))
+        if k == 0:
+            arrow((x0 + 0.14, yk - 0.33), (x0 + 0.14, yk + 0.40), GREY, lw=1.2)
+            arrow((x0 + 0.14, yk - 0.33), (x0 + 1.28, yk - 0.33), GREY, lw=1.2)
+            ax.plot([x0 + 0.14, x0 + 1.16], [yk + 0.24, yk - 0.16], color=RED, lw=2.4, zorder=5)
+            say(x0 + 1.24, yk - 0.24, "salt", GREY, 9, ha="right", zorder=6)
+        else:
+            ax.add_patch(Rectangle((x0, yk - 0.45), 0.46, 0.90, fc="white", ec=tint(GREY, 0.45), lw=0.8, zorder=3))
+            say(x0 + 0.23, yk + 0.28, "ice", weight="bold", ha="center", fs=9.5, zorder=6)
+            n = 46
+            r = rng.random(n)
+            px = x0 + 0.52 + 0.80 * (r**2.4 if k == 1 else 0.30 + 0.70 * r**0.8)
+            ax.plot(px, yk - 0.40 + 0.80 * rng.random(n), ".", color=AMBER, ms=4.5, zorder=5)
+            arrow(*(((x0 + 0.30, yk - 0.14), (x0 + 0.76, yk - 0.14)) if k == 1 else ((x0 + 0.44, yk - 0.14), (x0 + 0.06, yk - 0.14))), INK, lw=2.2)
+        say(x0 + 1.50, yk + 0.26, name, weight="bold", fs=11)
+        for m, line in enumerate(lines):
+            say(x0 + 1.50, yk + 0.02 - 0.22 * m, line, GREY, fs=10.5)
+    ax.plot(x3 - 0.62, 0.56, ".", color=AMBER, ms=7, zorder=8)
+    say(x3 - 0.49, 0.56, "salt in the water", GREY, 10.5)
+
+
+@picture(3.55)
+def body_kinds():
+    """The five ways in which a body can move, with the argument of each (user guide, bodies)."""
+    band(0.12, 3.43, "How does your body move?")
+    w, cy = 2.20, 1.84
+    kinds = (("at rest", ("no argument",), SLATE), ("as you say", ("velocity=", "angular_velocity="), BLUE),
+             ("on a spring", ("spring=dict(", "mass, stiffness)"), GREEN), ("the flow turns it", ("spring=dict(", "inertia, torsion)"), PINK),
+             ("falls or rises", ("density=",), AMBER))
+    t = np.linspace(0, 2 * np.pi, 80)
+
+    def leaf(x, y, angle, **look):
+        c, s = np.cos(angle), np.sin(angle)
+        ax.add_patch(plt.Polygon(np.stack([0.40 * np.cos(t), 0.10 * np.sin(t)], axis=1) @ [[c, s], [-s, c]] + (x, y), **look))
+
+    for k, (title, code, colour) in enumerate(kinds):
+        x = 1.37 + k * 2.315
+        ax.add_patch(FancyBboxPatch((x - w / 2, 0.27), w, 2.62, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, 2.68, title, weight="bold", ha="center", fs=12)
+        for m, line in enumerate(code):
+            ax.text(x, (0.70 if len(code) == 2 else 0.59) - 0.22 * m, line, fontsize=9.5, color=GREY if k == 0 else colour, ha="center", va="center", **MONO)
+        solid, ghost = dict(fc=tint(colour, 0.55), ec=colour, lw=1.8, zorder=6), dict(fc="none", ec=tint(colour, 0.45), lw=1.4, zorder=5)
+        if k in (0, 2, 3):                               # the stream
+            for z in (-0.62, 0.62) if k == 0 else (-0.45, 0.0, 0.45):
+                arrow((x - 0.98, cy + z - (0.0 if k == 0 else 0.10)), (x - (-0.90 if k == 0 else 0.56), cy + z - (0.0 if k == 0 else 0.10)), tint(BLUE, 0.6), lw=1.6)
+        if k == 0:
+            ax.add_patch(Circle((x, cy), 0.34, **solid))
+        elif k == 1:
+            s = np.linspace(0, 1, 40)
+            px, py = x - 0.68 + 1.36 * s, cy - 0.28 + 0.62 * np.sin(np.pi * s * 0.75)
+            ax.plot(px[:28], py[:28], color=colour, lw=1.6, ls=(0, (3, 2)), zorder=4)
+            for j in (0, 13):
+                ax.add_patch(Circle((px[j], py[j]), 0.25, **ghost))
+            ax.add_patch(Circle((px[27], py[27]), 0.25, **solid))
+            arrow((px[27] + 0.24, py[27] - 0.02), (px[39] + 0.14, py[39] + 0.06), colour, lw=2.2)
+        elif k == 2:
+            ax.plot([x - 0.10, x + 0.50], [2.36, 2.36], color=INK, lw=3, zorder=6)
+            z = np.linspace(0, 1, 13)
+            ax.plot(x + 0.20 + 0.10 * np.where(np.arange(13) % 2, 1, -1) * ((z > 0) & (z < 1)), 2.36 - 0.46 * z, color=INK, lw=1.5, zorder=6)
+            ax.add_patch(Circle((x + 0.20, cy - 0.20), 0.26, **solid))
+            arrow((x + 0.70, cy - 0.20), (x + 0.70, cy + 0.25), colour, lw=2.0)
+            arrow((x + 0.70, cy - 0.20), (x + 0.70, cy - 0.65), colour, lw=2.0)
+        elif k == 3:
+            leaf(x + 0.22, cy - 0.06, 1.45, **ghost)
+            leaf(x + 0.22, cy - 0.06, 0.35, **ghost)
+            leaf(x + 0.22, cy - 0.06, 0.90, **solid)
+            ax.plot(x + 0.22, cy - 0.06, "o", color=INK, ms=5, zorder=8)
+            arrow((x + 0.72, cy + 0.02), (x + 0.36, cy + 0.44), colour, lw=2.0, connectionstyle="arc3,rad=0.35")
+        else:
+            path = ((-0.42, 0.42, 0.45), (-0.02, 0.20, -0.10), (0.34, -0.04, 0.55), (0.10, -0.38, -0.15), (-0.32, -0.66, -0.45))
+            for j, (a, b, angle) in enumerate(path):
+                leaf(x + a, cy + b, angle, **(solid if j == 4 else ghost))
+            arrow((x + 0.84, cy + 0.45), (x + 0.84, cy - 0.45), INK, lw=2.0)
+            say(x + 0.70, cy + 0.38, "g", fs=12, ha="center", style="italic")
 
 
 if __name__ == "__main__":

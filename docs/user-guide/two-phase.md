@@ -179,10 +179,11 @@ computes a balanced pressure by itself.
 ## Results, parameters and limits
 
 `phase()`, `pressure()`, `density()` (ρ(φ)) and `velocity()` return the
-fields. Three examples: the
+fields. Four examples: the
 [rising bubble](../examples/rising_bubble.md) of Hysing et al. (2009) at
-density ratios of 10 and 1000, [a drop on a wall](../examples/drop_on_a_wall.md) and the
-[Rayleigh–Taylor instability](../examples/rayleigh_taylor.md).
+density ratios of 10 and 1000, [a drop on a wall](../examples/drop_on_a_wall.md), the
+[Rayleigh–Taylor instability](../examples/rayleigh_taylor.md) and a
+[dam break](../examples/dam_break.md), compared with measurements.
 
 Parameters, in cells and time steps: interface width W = 4–5, mobility
 0.01–0.05, both kinematic viscosities ≥ 0.005 and interface velocities well

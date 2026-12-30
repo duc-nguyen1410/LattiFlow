@@ -27,10 +27,10 @@ the method and validates it.
   spectra and probes are computed on the device
   ([post-processing guide](../post-guide.md)).
 - **Broad physics in one solver.** BGK, TRT, MRT and HRR collisions with LES,
-  convective outflow, scalars with buoyancy, porous media, two-phase flow
-  (phase field), bodies by interpolated bounce-back or immersed boundaries
-  (moving, or on springs), and refined grids with adaptive refinement, whose
-  levels follow the flow.
+  convective outflow, scalars with buoyancy, ice that melts and freezes, porous
+  media, two-phase flow (phase field), dye and grains, bodies by interpolated
+  bounce-back or immersed boundaries (moving, on springs, or falling freely), and
+  refined grids with adaptive refinement, whose levels follow the flow.
 - **Documented down to the derivations.** Guides derive each method and every
   command in them runs from a fresh clone; the numbers come from committed
   scripts.
@@ -53,7 +53,9 @@ the method and validates it.
 | Source terms and sponge layers | scalar sources (constant, proportional to the velocity, per-cell field), second order in time; sponge layers relaxing the velocity and the scalars to constants or profiles, solved exactly per cell; uniform solver, also with MPI, and `RefinedSolver` ([guide](../source-sponge-guide.md)) |
 | Rotation and drag | Coriolis force about any axis (`set_rotation`); a drag with a rate per velocity component (`set_drag`), e.g. the force of a strong magnetic field in 2D; uniform and refined grids ([all terms](equations.md)) |
 | Wind and waves on a flat surface | the stress of a wind on a free-slip face (`set_boundary(..., stress=)`, 2D and 3D) and the Stokes drift of surface waves (`set_stokes_drift`: Craik-Leibovich vortex force, 3D); uniform and refined grids ([guide](../source-sponge-guide.md#8-wind-and-waves-on-a-flat-surface)) |
-| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; flow inside a shape, with openings in any direction ([domains](domains.md)); moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
+| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; flow inside a shape, with openings in any direction ([domains](domains.md)); moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); bodies that the flow turns (2D) and bodies that fall or rise freely ([how](bodies.md)); shapes that are warm or give heat ([how](scalars.md#a-shape-that-is-warm-or-gives-heat)); force and torque |
+| Dye and grains | points that go with the flow, and small spheres with a weight that sink or rise, with inertia and a drag that holds up to a Reynolds number of 800; uniform and refined grids ([how](particles.md)) |
+| Ice | melting and freezing with latent heat; the conductivity and heat capacity of ice; salt that lowers the melting point and stays in the water; uniform grids and, in fresh water, refined grids that follow the surface of the ice ([how](ice.md)) |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. A shape filled with a zone in one call, `add_geometry(shape, porosity=..., permeability=...)`, one call per shape (polygons, STL; both solvers; in your own units with `Simulation`); with `velocity`, `angular_velocity` or `spring` the porous shape moves like a body, and `force(id)` gives the drag on its solid matrix. Pore-scale: solid grains as wall cells |
 | Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, a contact angle for each wall ([how](two-phase.md#the-contact-angle-at-a-wall)); the interface moved by lattice Boltzmann or by finite volumes ([which one](two-phase.md#finite-volumes-for-the-interface)); uniform grids, and refined grids whose finest level follows the interface ([how](two-phase.md#small-cells-only-around-the-interface)), in 2D and 3D; in your own units with `Simulation` |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; adaptive refinement, in which the levels follow the flow and the blocks around a moving body go with it ([how](grid-refinement.md#adaptive-refinement)); scalars and buoyancy included; bodies with an interpolated wall, and immersed (IBM) bodies with prescribed motion or on springs ([guide](../refined-ibm-guide.md)) |

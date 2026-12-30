@@ -26,8 +26,10 @@ Short pages: the calls, their options and the accuracy to expect.
 | [Ready formulas for your field](ready-formulas.md) | blood, mud, water and air, chemistry, plankton, patterns, the sea, the mantle, wind and smoke, heating, packed beds, small channels |
 | [What works together](combinations.md) | the pairs of features that do not work in one run, with the reason and a way out |
 | [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
-| [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, Boussinesq buoyancy, notes on accuracy |
-| [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque, moving bodies (IBM), spring-mounted bodies |
+| [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, warm shapes, Boussinesq buoyancy, notes on accuracy |
+| [Ice that melts and freezes](ice.md) | `add_ice`: a melting ball, ice on a lake in metres and °C, salt water |
+| [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque; bodies that move, sit on springs, are turned by the flow or fall freely |
+| [Dye and grains](particles.md) | `add_particles`: points that go with the flow, sand that sinks |
 | [Porous media](porous-media.md) | `add_porous`, pore scale and REV scale, accuracy |
 | [Two-phase flow](two-phase.md) | `add_phase_field`, parameters, accuracy |
 | [Grid refinement](grid-refinement.md) | `RefinedSolver`: how it works, scalars, collision, probes, accuracy |
@@ -75,7 +77,9 @@ Ready formulas for your field <ready-formulas>
 What works together <combinations>
 Features at a glance <features>
 Scalars and buoyancy <scalars>
+Ice that melts and freezes <ice>
 Bodies <bodies>
+Dye and grains <particles>
 Porous media <porous-media>
 Two-phase flow <two-phase>
 Grid refinement <grid-refinement>

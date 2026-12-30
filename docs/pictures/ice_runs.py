@@ -1,0 +1,97 @@
+"""Runs the scripts printed on docs/user-guide/ice.md and draws their results.
+
+    python docs/pictures/ice_runs.py [ball | lake]      # needs lattiflow and matplotlib; a minute each on a GPU
+"""
+import math
+import pathlib
+import re
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+HERE = pathlib.Path(__file__).parent
+PAGE = (HERE.parent / "user-guide" / "ice.md").read_text(encoding="utf-8")
+BLOCKS = re.findall(r"```python\n(.*?)```", PAGE, flags=re.S)
+BALL, LAKE, SALT, SALTY_ICE, ADAPTIVE = BLOCKS
+INK, GREY, BLUE, AMBER, RED = "#1f2933", "#5f6b76", "#3b6ea5", "#b7791f", "#c2410c"
+plt.rcParams.update({"font.size": 11, "axes.edgecolor": GREY, "axes.labelcolor": INK, "text.color": INK, "axes.titlesize": 12,
+                     "xtick.color": GREY, "ytick.color": GREY})
+
+
+def run(code, **changes):
+    """Runs a script and returns its variables; changes: text -> other text."""
+    for old, new in changes.items():
+        assert code.count(old) == 1, old
+        code = code.replace(old, new)
+    names = {}
+    exec(code, names)
+    return names
+
+
+def save(fig, name):
+    fig.savefig(HERE / f"ice_{name}.png", dpi=160, facecolor="white", metadata={"Software": None})
+
+
+def salty(code):
+    """The script of the ball with the lines for salt water."""
+    fresh = re.search(r"sim\.add_ice\(.*\n", code).group(0)
+    after = re.search(r"sim\.set_scalar\(.*\n", code).group(0)
+    return code.replace(fresh, SALTY_ICE).replace(after, after + SALT)
+
+
+def ball():
+    fig, ax = plt.subplots(2, 3, figsize=(9.2, 5.9), layout="constrained")
+    for row, code, field, cmap, label in (("fresh water", BALL, "T", "RdYlBu_r", "temperature"), ("salt water", salty(BALL), "S", "viridis", "salinity")):
+        axes = ax[int(field == "S")]
+        n = run(code, **{"for _ in range(4)": "for _ in range(0)"})
+        sim = n["sim"]
+        for a, t in zip(axes, (5, 10, 15)):
+            sim.run(time=t - sim.time)
+            water = sim.liquid_fraction()
+            print(f"{field}: at time {t} {100 * (1 - water).sum() / n['start']:.1f} % of the ice is left")
+            m = a.pcolormesh(*sim.coordinates(), np.where(water > 0.5, sim[field], np.nan).T, cmap=cmap, vmin=0, vmax=1, rasterized=True)
+            a.contour(*sim.coordinates(), water.T, [0.5], colors=INK, linewidths=1.2)
+            a.set(aspect="equal", xticks=[], yticks=[], title=f"time {t}" if field == "T" else "")
+        axes[0].set_ylabel(row)
+        fig.colorbar(m, ax=axes, label=label, ticks=(0, 0.5, 1))
+    save(fig, "ball")
+
+
+def lake():
+    k, c, latent, kappa = 4.0, 0.45, 80.0, 1.32e-7
+
+    def exact(cold, seconds):                            # Neumann's solution, water at the melting point
+        lo, hi = 1e-6, 2.0
+        for _ in range(60):
+            x = (lo + hi) / 2
+            lo, hi = (x, hi) if math.sqrt(math.pi) * x * math.exp(x * x) * math.erf(x) < c * cold / latent else (lo, x)
+        return 2 * x * np.sqrt(k / c * kappa * seconds)
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.3), layout="constrained")
+    fine, worst = np.linspace(0, 24, 200), 0
+    for cold, colour in ((20, BLUE), (10, AMBER), (5, RED)):
+        sim = run(LAKE, **{"hours, air = 12, -10.0": f"hours, air = 2, -{cold}.0", "0.15), ref_length=0.15, cells=60": "0.20), ref_length=0.20, cells=80",
+                           "0.15 *": "0.20 *"})["sim"]
+        hours, ice = [2], [0.2 * (1 - sim.liquid_fraction()).mean()]
+        while hours[-1] < 24:
+            sim.run(time=7200.0)
+            hours.append(hours[-1] + 2)
+            ice.append(0.2 * (1 - sim.liquid_fraction()).mean())
+        off = np.array(ice) - exact(cold, 3600.0 * np.array(hours))
+        worst = max(worst, np.abs(off).max())
+        print(f"-{cold} deg C: ice minus exact solution {1e3 * off.min():.2f} to {1e3 * off.max():.2f} mm, after 12 hours {100 * ice[5]:.2f} cm, exact {100 * exact(cold, 43200.0):.2f}")
+        ax.plot(fine, 100 * exact(cold, 3600 * fine), color=colour, lw=2)
+        ax.plot(hours, 100 * np.array(ice), "o", color=colour, ms=5)
+        ax.text(24.3, 100 * exact(cold, 86400.0), f"−{cold} °C", color=colour, va="center", weight="bold")
+    print(f"largest difference {1e3 * worst:.2f} mm, cells of {200 / 80} mm")
+    ax.set(xlabel="hours", ylabel="thickness of the ice (cm)", xlim=(0, 24), ylim=(0, 16), xticks=range(0, 25, 4))
+    ax.spines[["top", "right"]].set_visible(False)
+    save(fig, "lake")
+
+
+for draw in (ball, lake):
+    if draw.__name__ in (sys.argv[1:] or ("ball", "lake")):
+        draw()

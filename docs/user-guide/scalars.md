@@ -38,6 +38,60 @@ In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
 VTK output includes the scalars automatically (`scalar`, or `scalar0`,
 `scalar1`, … when there are several).
 
+## A shape that is warm or gives heat
+
+A shape of `add_geometry` can hold a scalar at a value, like a wall. A warm rod in a cold stream:
+
+```python
+import lattiflow as lf
+import numpy as np
+
+Re, Pr = 20.0, 0.7               # Reynolds number, Prandtl number of air
+kappa = 1 / (Re * Pr)            # diffusivity of heat
+
+sim = lf.Simulation(x=(-5, 15), y=(-5, 5), ref_length=1.0, cells=16,
+                    ref_velocity=1.0, viscosity=1 / Re, density=1.0,
+                    periodic=(False, True))
+sim.add_scalar(kappa, name="T")
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0})
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)
+
+rod = sim.add_geometry(lf.circle(centre=(0, 0), radius=0.5),
+                       scalar={"T": 1.0})                # the warm rod
+
+sim.set_velocity((1.0, 0.0))
+sim.run(time=60.0)
+heat = sim.scalar_flux(rod, "T")                         # what leaves it per time
+print(f"heat {heat:.3f}, Nusselt number {heat / (np.pi * kappa):.2f}")
+```
+
+It prints `heat 0.590, Nusselt number 2.63`; with `cells=32` the Nusselt number is 2.58.
+
+To give the heat in place of the temperature, change the call for the rod:
+
+```python
+rod = sim.add_geometry(lf.circle(centre=(0, 0), radius=0.5),
+                       scalar={"T": 0.188}, scalar_bc="flux")
+```
+
+`scalar` is then the flux through the surface into the fluid, in the unit of the scalar times m/s. For a heat flux in
+W/m², divide by the density and the heat capacity of the fluid.
+
+```{image} ../pictures/scalars_warm.png
+:alt: Two pictures of the temperature around a round rod in a stream from the left. Left, the rod has one temperature and a warm wake. Right, the same heat leaves every part of the rod evenly, and the air at its back is almost three times as warm as at its front
+:width: 100%
+```
+
+*The same heat in both runs. Left: the rod is at 1 everywhere. Right: the flux is the same everywhere, and the back gets
+warmer than the front.*
+
+- **Which shapes**: solid ones at rest. Not shapes that move, porous ones and `method="ibm"`; a flux needs
+  `method="auto"`, the default. A scalar that you do not name does not pass the surface.
+- **`scalar_flux`** takes the id of a shape or of a wall. In 2D it is per metre of depth.
+- **Accuracy.** For the scalars the surface follows the faces of the cells. Heat conduction between two circles was right
+  to 2.4 % with 7 cells per inner radius and to 1.5 % with 15. The heat of a given flux was up to 3 % off
+  for circles with 7 to 9 cells per radius; `scalar_flux` tells the amount that really leaves.
+
 ## Finite volumes for a sharp scalar
 
 By default a scalar has populations of its own, like the flow. Keep this default as long as the grid resolves the

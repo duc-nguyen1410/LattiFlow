@@ -177,7 +177,10 @@ its name, meaning, unit and default.
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., fluid="inside")`, `add_opening`, `flow_rate(id)`, `surface_shear_stress(id)` | work: flow inside a shape, inlets and outlets in any direction, the flow through them and the stress on the wall. Add the openings before the first step |
 | `add_geometry(..., max_level=)` | with adaptive refinement: the level of the blocks around this shape ([below](#adaptive-refinement)); without it an error |
-| `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work. With fixed boxes the level around the body must cover its whole path, otherwise the run stops and names the place; with adaptive refinement the blocks are made around the body and go with it. One row of `body_history` per time step of the coarsest level |
+| `add_geometry(..., velocity=, angular_velocity=, spring=, density=)`, `set_body_motion`, `body_position`, `body_history` | work. With fixed boxes the level around the body must cover its whole path, otherwise the run stops and names the place; with adaptive refinement the blocks are made around the body and go with it. One row of `body_history` per time step of the coarsest level |
+| `add_geometry(..., scalar=, scalar_bc=)`, `scalar_flux(id, scalar)` | work: [a shape that is warm or gives heat](scalars.md#a-shape-that-is-warm-or-gives-heat) |
+| `add_particles` | works: [dye and grains](particles.md) move in the steps of the level they are on, also with adaptive refinement |
+| `add_ice`, `liquid_fraction(level=)` | work in fresh water. The surface of the [ice](ice.md#small-cells-only-at-the-ice) must stay on the finest level; with adaptive refinement the blocks follow it |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)` | works; the zone must lie inside one level. With `velocity=`, `angular_velocity=` or `spring=` the porous shape moves like a body, under the rules of the row above ([porous media](porous-media.md#a-porous-shape-that-moves)) |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) |
 | `set_drag`, `set_rotation` | work |
@@ -567,7 +570,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `add_geometry(shape)` with `method="auto"` or `"interpolated"`: a body at rest, wall at its exact position | same; the surface must lie inside one level |
 | `add_geometry(shape, method="staircase")` | same: the cells of every level whose centre is inside |
 | `add_geometry(shape, method="ibm", velocity=, angular_velocity=)`, `set_body_motion` | same; the body runs on one level |
-| `add_geometry(spring=...)`, `body_history` | same: mass, stiffness, `U` and `D` in lattice units of level 0; one row per step of `run`, the force averaged over the steps of the body's level. With fixed blocks the whole path must lie inside that level; with adaptive refinement the blocks go with the body |
+| `add_geometry(spring=...)`, `add_geometry(density=...)`, `body_history` | same: mass, stiffness, `U` and `D` in lattice units of level 0; one row per step of `run`, the force averaged over the steps of the body's level. With fixed blocks the whole path must lie inside that level; with adaptive refinement the blocks go with the body |
 | `add_porous`, `update_porous`, `add_geometry(shape, porosity=...)` | same; a zone must lie inside one level. With `velocity=`, `angular_velocity=` or `spring=` the porous shape moves, on one level like an immersed body |
 | `set_uniform` | same |
 | `set_fields` | same: a number or array for `rho`, a vector or array for `u`, on the level-0 grid (a fine cell takes the value of the level-0 cell that holds its centre); also functions `f(x, y[, z])` of the cell centres, called for every level |
@@ -892,8 +895,10 @@ grid of the finest level, or of `level=...`):
   (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D), also
   shapes that move or sit on springs like a body;
 - bodies at rest with an interpolated or a staircase wall, and
-  immersed-boundary bodies with prescribed motion or on springs
+  immersed-boundary bodies with prescribed motion, on springs or free
   (`add_geometry`, `body_history`);
+- [dye and grains](particles.md) (`add_particles`) and, in fresh water,
+  [ice](ice.md) (`add_ice`);
 - `boundary_force` on these bodies, on porous shapes and zones and on the
   boundaries of the geometry;
 - reactions, viscosities, forces and sources from [your own formulas](own-terms.md),
@@ -913,7 +918,8 @@ Not yet on refined grids:
 
 - MPI and the adjoint solvers;
 - the reference state of `lattiflow.ecs` (`set_reference_state`) and
-  `equilibrium="corrected"`.
+  `equilibrium="corrected"`;
+- [ice](ice.md) in salt water.
 
 The two tables above show input by input what works, for `Simulation` and for
 `Solver`.

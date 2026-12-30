@@ -1,13 +1,43 @@
-# Bodies: STL files, polygons, moving and spring-mounted bodies
+# Bodies: at rest, moving, on springs and in free fall
+
+`add_geometry` puts a body into the flow: a polygon in 2D, an STL file or a mesh in 3D. One argument says how it moves:
+
+```{image} ../pictures/body_kinds.png
+:alt: Five small pictures, each with the argument of add_geometry. A ball at rest in a stream. A ball that moves along a given path, velocity. A ball on a spring that the stream shakes, spring. A flap that the stream turns about its centre, spring with inertia. A leaf that falls and swings from side to side, density
+:width: 100%
+:target: ../_images/body_kinds.png
+```
+
+*One call, five kinds of bodies. Click the picture to enlarge it.*
+
+| The body | Argument | Where |
+|---|---|---|
+| is at rest | none | 2D, 3D |
+| [moves as you say](#moving-bodies-immersed-boundary-method) | `velocity=`, `angular_velocity=` | 2D, 3D |
+| [hangs on a spring](#spring-mounted-bodies-fluidstructure-interaction) | `spring=dict(mass=..., stiffness=...)` | 2D, 3D |
+| [is turned by the flow](#bodies-that-the-flow-turns) | `spring=dict(inertia=..., torsion=...)` | 2D |
+| [falls or rises freely](#bodies-that-fall-or-rise-freely) | `density=` | 2D, 3D |
+
+A shape can also be [porous](porous-media.md#a-porous-shape-that-moves), hold the flow [inside](domains.md), or
+[be warm](scalars.md#a-shape-that-is-warm-or-gives-heat).
+
+The calls are the same on `Simulation`, in your own units, and on `Solver`, in cells and time steps. In SI units
+`velocity` is in m/s, `angular_velocity` in rad/s, and `spring` takes `mass`, `stiffness` and `damping_coefficient`, in
+2D per metre of depth ([units guide](../units-guide.md#moving-and-spring-mounted-bodies)). The first scripts below use
+`Solver`, the last two sections `Simulation`.
+
+## Bodies at rest: STL files and polygons
 
 ```python
-sim = lf.Solver((400, 160, 160), device="gpu")                              # D3Q19
-car = sim.add_geometry("car.stl", scale=50.0, offset=(80, 30, 0))     # x_lattice = 50 x + offset
-F, T = sim.boundary_force(car, centre=(120, 50, 20))                  # force and torque on it
+sim = lf.Solver((400, 160, 160), device="gpu")        # 3D, D3Q19
+car = sim.add_geometry("car.stl", scale=50.0, offset=(80, 30, 0))
+F, T = sim.boundary_force(car, centre=(120, 50, 20))  # force and torque
 
-sim2 = lf.Solver((442, 84))                                                # 2D: polygons
+sim2 = lf.Solver((442, 84))                           # 2D: polygons
 cyl = sim2.add_geometry(lf.circle((41, 41), 10.0))
 ```
+
+`scale` and `offset` put the shape in its place: a point `x` of the file lies at `50 * x + offset`, here in cells.
 
 `add_geometry()` takes an STL file (binary or ASCII), a `lattiflow.Mesh`
 (`lattiflow.sphere()`, `lattiflow.load_stl()`) or, in 2D, a polygon (`lattiflow.circle()`
@@ -73,10 +103,11 @@ wall position depends less on τ: 0.0 %, −0.2 % and −0.4 % with radius 8.
 
 ```python
 sim = lf.Solver((400, 200))
-cyl = sim.add_geometry(lf.circle((100, 100), 10.0), velocity=(0.02, 0))         # moving -> IBM
+cyl = sim.add_geometry(lf.circle((100, 100), 10.0), velocity=(0.02, 0))
 rot = sim.add_geometry(lf.circle((250, 100), 10.0), angular_velocity=0.002)
 for n in range(1000):
-    sim.set_body_motion(cyl, velocity=(0.02, 0.01 * np.sin(2 * np.pi * n / 500)))  # forced vibration
+    v = 0.01 * np.sin(2 * np.pi * n / 500)            # shaken across
+    sim.set_body_motion(cyl, velocity=(0.02, v))
     sim.run(1)
     F, T = sim.boundary_force(cyl, centre=sim.body_position(cyl))
 ```
@@ -107,7 +138,7 @@ a prescribed motion with the force in time.
 | Circular Couette flow: rotating IBM cylinder R1 = 12 inside a wall at R2 = 36 | u_θ = A r + B/r, torque 4πμΩR1²R2²/(R2²−R1²) | L2 error 1.1 %, torque −0.55 % (+9 % without retraction) |
 | Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8769 vs 1.8314 (+2.5 %) |
 | Spring integrator alone, free decay, T_n = 50 / 100 steps, ζ = 0 / 0.05 | exact damped oscillator | period error −1.3·10⁻³ / −3.3·10⁻⁴ (= −(ωΔt)²/12, exact for the trapezoidal rule); energy kept to 10⁻¹³; error ratio 3.98–4.00 (second order) |
-| Spring-mounted cylinder (D = 24, m\* = 2) released in fluid at rest inside a wall at R2 = 5 R1 | added mass: potential flow 1.083 + viscous 4/√(πβ) = 1.57 (β = 21) | C_A = 1.71 (without the enclosed-fluid term it would be about 1 larger) |
+| Spring-mounted cylinder (D = 24, m\* = 2) released in fluid at rest inside a wall at R2 = 5 R1 | exact flow of a small motion between the two cylinders: added mass C_A = 1.669 | C_A = 1.754 (+5 %) |
 
 Static bodies stay with interpolated bounce-back by default: its wall is sharp
 and second order, whereas the IBM surface is about two cells thick.
@@ -119,7 +150,7 @@ dominated by kernel launches (about 15 per step).
 
 ## Spring-mounted bodies: fluid–structure interaction
 
-An IBM body can sit on springs and move under the fluid force (2D and 3D):
+A body can sit on springs and move under the force of the fluid (2D and 3D):
 
 ```python
 D, U = 24, 0.05
@@ -146,47 +177,14 @@ more.
 a [refined grid](grid-refinement.md). Equations:
 [docs/methods.md §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
 
-In 2D the flow can turn the body too. `inertia` is its moment of inertia about its
-centre, `torsion` the torque per radian of a spring against turning (default 0):
-
-```python
-flap = sim.add_geometry(shape, spring=dict(inertia=0.5, torsion=2.0))  # it only turns
-sim.run(time=5.0)
-h = sim.body_history(flap)   # also "angle", "angular_velocity", "torque"
-```
-
-The body obeys I a'' + c_t a' + k_t a = T with the angle a since it was added, the
-torque T of the fluid and c_t = 2 ζ √(k_t I) (`damping` = ζ). With `mass`, `stiffness`
-and `dof` as well it shifts and turns. The centre is that of its surface.
-
-### Bodies that fall or rise freely
-
-With `density` in place of a spring the body is free. It moves by its weight, less
-that of the fluid it displaces, and by the force and torque of the fluid:
-
-```python
-sim.set_gravity((0, 0, -9.81))
-ball = sim.add_geometry(lf.sphere((0.05, 0.05, 0.1275), 0.0075), density=1120.0)  # kg/m3
-sim.run(time=1.0)
-z = sim.body_history(ball)["displacement"][:, 2]
-```
-
-It turns about its centre of mass, in 3D about every axis. The density is the same
-everywhere in the body; `velocity` and `angular_velocity` are those at the start.
-There is no model for a contact: the run stops with a message when the body comes
-within about two cells of a wall or three of another body.
-
-`lattiflow.Simulation` takes the same arguments in your own units: `velocity` in
-m/s, `angular_velocity` in rad/s, and `spring` with `mass`, `stiffness` and
-`damping_coefficient` in SI units, per metre of depth in 2D
-([units guide](../units-guide.md#moving-and-spring-mounted-bodies)).
-
 Vortex-induced vibration of a cylinder (Re = 100, one run per reduced
 velocity, a few minutes each on the GPU):
 
 ```bash
 python examples/viv_cylinder.py --ustar 5 --mstar 10    # prints A/D and f/f_n
-python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 --D 20 --U 0.08 --periods 100  # a validation point
+# a validation point
+python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 \
+    --D 20 --U 0.08 --periods 100
 ```
 
 ![VIV sweep](../viv/viv.png)
@@ -196,3 +194,80 @@ Lock-in of a spring-mounted cylinder (1 DOF across the flow, no damping):
 response frequency locks onto the spring frequency, f ≈ f_n, for U\* ≈ 4–7;
 (c) the motion at Re 150 inside (U\* = 4) and outside (U\* = 8) lock-in.
 Data and script: [docs/viv](../viv/README.md).
+
+## Bodies that the flow turns
+
+In 2D the flow can turn a body about its centre. `inertia` is its moment of inertia, `torsion` the torque per radian of a
+spring against turning (default 0). In the script of a `Simulation`:
+
+```python
+flap = sim.add_geometry(shape,                        # it only turns
+                        spring=dict(inertia=0.5, torsion=2.0))
+sim.run(time=5.0)
+h = sim.body_history(flap)   # also "angle", "angular_velocity", "torque"
+```
+
+The body obeys I a'' + c_t a' + k_t a = T with the angle a since it was added, the torque T of the fluid and
+c_t = 2 ζ √(k_t I) (`damping` = ζ). With `mass`, `stiffness` and `dof` as well it shifts and turns. It turns about the
+centre of its outline, which for a circle, an ellipse or a rectangle is the middle. There is no hinge at another point.
+
+## Bodies that fall or rise freely
+
+With `density` in place of a spring the body is free. It moves by its weight, less that of the fluid in its place, and by
+the force and torque of the fluid. A leaf that falls through water:
+
+```python
+import lattiflow as lf
+import numpy as np
+
+a = np.linspace(0, 2 * np.pi, 200, endpoint=False)
+leaf = np.stack([0.5 * np.cos(a), 0.125 * np.sin(a)], axis=1)  # an ellipse
+c, s = np.cos(0.5), np.sin(0.5)
+leaf = leaf @ [[c, s], [-s, c]] + (2.0, 7.2)          # tilted, near the top
+
+sim = lf.Simulation((4.0, 8.0), ref_length=1.0, cells=32, ref_velocity=1.0,
+                    viscosity=0.005, density=1.0, periodic=(True, False))
+sim.set_boundary("y-", "wall")
+sim.set_boundary("y+", "wall")
+sim.set_gravity((0.0, -4.0))
+
+body = sim.add_geometry(leaf, density=2.0)            # your free body
+
+sim.run(time=7.0)
+h = sim.body_history(body)
+x, y = h["displacement"].T
+print(f"it fell by {-y[-1]:.1f}, moved sideways between {x.min():.1f} "
+      f"and {x.max():.1f}, and turned between {h['angle'].min():.1f} "
+      f"and {h['angle'].max():.1f} rad")
+```
+
+It prints `it fell by 4.4, moved sideways between -0.5 and 0.1, and turned between -1.2 and 0.3 rad`, after about a minute
+on a GPU or on 4 CPU threads.
+
+```{image} ../pictures/bodies_leaf.png
+:alt: Left, the outline of the leaf at eighteen times: it slides to the left, tips over, slides to the right and tips back while it falls. Right, its angle against time for 32 and for 64 cells per length: two curves of the same shape, the one with 64 cells a little ahead at the end
+:width: 100%
+```
+
+*Left: the leaf at equal steps of time, and the vortices that it leaves behind. Right: with twice as many cells it falls in
+the same way, and swings back a little earlier at the end.*
+
+In 3D the call is the same:
+
+```python
+sim.set_gravity((0, 0, -9.81))
+ball = sim.add_geometry(lf.sphere((0.05, 0.05, 0.1275), 0.0075),
+                        density=1120.0)               # kg/m3
+```
+
+- **Motion.** The body turns about its centre of mass, in 3D about every axis. The density is the same everywhere in it.
+  `velocity` and `angular_velocity` are those at the start.
+- **No contact.** The run stops with a message when the body comes within about two cells of a wall or three of another
+  body.
+- **Density.** Checked from half the density of the fluid upwards.
+- **Refined grids.** With `refine="adaptive"` the small cells go with the body.
+- **Not in one run** with a porous shape or with the argument `buoyancy=` of a scalar; give the scalar `expansion=` in its
+  place.
+- **Accuracy.** In 3D free bodies are experimental ([feature status](../feature-status.md)). The largest speed of a sphere
+  that sinks in a closed box was 4 % below the measured one at Re 1.4 and equal to it at Re 30 with 18 cells across the
+  sphere, and 8 % and 5 % below with 9 cells ([table](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction)).

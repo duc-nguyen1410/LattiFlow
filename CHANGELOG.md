@@ -39,6 +39,9 @@ All notable changes to LattiFlow are listed here. The format follows
 - Bodies that fall or rise freely, in 2D and 3D: `add_geometry(shape, density=1120.0)` (kg/m³) with the gravity of `set_gravity()`. The
   body shifts and turns by its weight and the force of the fluid, about every axis in 3D; `body_history()` returns the path. No model
   for contact: the run stops with a message within about two cells of a wall or three of another body. C++: `GeometryOptions::density`.
+- User guide: pages "Ice that melts and freezes" and "Dye and grains", and sections about warm shapes and about bodies that fall freely, with
+  complete scripts, pictures drawn from the scripts as printed (`docs/pictures/*_runs.py`), accuracy and limits.
+- Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py` and `dam_break.py`.
 
 ### Fixed
 
