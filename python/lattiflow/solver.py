@@ -578,6 +578,36 @@ def _start_points(start, dim):
     return _np.pad(x, ((0, 0), (0, 3 - dim)))
 
 
+def _grain(diameter, density, cell):
+    """diameter= and density= of add_particles() as two numbers, 0 for tracers. cell: the smallest cell, in cells."""
+    if diameter is None and density is None:
+        return 0.0, 0.0
+    if diameter is None or density is None or not (0 < float(diameter) < _np.inf and 0 < float(density) < _np.inf):
+        raise ValueError("add_particles: give both diameter= and density=, each above 0, for particles with a weight, "
+                         f"or none of them, got diameter={diameter!r}, density={density!r}")
+    if diameter > 0.5 * cell:
+        _warnings.warn(f"add_particles: a diameter of {diameter / cell:.2g} cells; the drag is that of a sphere much "
+                       "smaller than a cell (up to about half a cell). Use larger cells, or a body (add_geometry).",
+                       stacklevel=4)
+    return float(diameter), float(density)
+
+
+def _check_grains(sim):
+    """After a run: one warning for each group of particles that leaves the range of its equation."""
+    for id in sorted(sim._grains):
+        reynolds, speed = sim._c.particle_limits(id)
+        if reynolds > 800:
+            text = (f"a Reynolds number of {reynolds:.3g} (slip times diameter over viscosity); their drag "
+                    "(Schiller and Naumann) holds up to 800")
+        elif speed > 1:
+            text = (f"a speed of {speed:.3g} cells per time step; above 1 they can pass through a thin wall. "
+                    "Use a smaller lattice_velocity (smaller time steps)")
+        else:
+            continue
+        sim._grains.discard(id)
+        _warnings.warn(f"the particles {id} (add_particles) reach {text}.", stacklevel=4)
+
+
 def _profile_values(fn, dim, x, y, z):
     """A profile callable's velocity at the points, as a flat (dim * n) array."""
     pts = (x, y) if dim == 2 else (x, y, z)
@@ -807,6 +837,7 @@ class Solver:
         self._kinds = {}        # boundary id -> kind
         self._contact_angles = {}  # boundary id -> contact angle of two fluids
         self._in_use = set()    # features that leave no other trace here (combinations.py)
+        self._grains = set()    # numbers of the particles with a weight, without those that gave a warning
         self._moving_bodies = set()
         self._timed_sources = set()  # scalars with a source formula that reads the time
         self._force_field = False  # a force per cell is set
@@ -1218,16 +1249,21 @@ class Solver:
         self._c.set_body_motion(int(id), v, w)
         self._note_motion(int(id), v, w)
 
-    def add_particles(self, start) -> int:
+    def add_particles(self, start, diameter: float | None = None, density: float | None = None) -> int:
         """Particles that follow the flow from the points ``start``, shape
         ``(n, dim)``, in cells (cell ``i`` spans ``i`` to ``i + 1``), as
         :meth:`Simulation.add_particles <lattiflow.Simulation.add_particles>`,
-        which has the rules at walls and outlets. Returns their number for
-        :meth:`particle_positions`."""
+        which has the rules at walls and outlets. With ``diameter`` (cells)
+        and ``density`` (over that of the fluid) they settle or rise under
+        :attr:`gravity`. Returns their number for :meth:`particle_positions`."""
         x = _start_points(start, self.dim)
-        _combinations.adding(self, "particles")
-        id = self._c.add_particles(x.ravel())
+        diameter, density = _grain(diameter, density, 1.0)
+        _combinations.adding(self, "particles", *["grains"] * (diameter > 0))
+        id = self._c.add_particles(x.ravel(), diameter, density)
         self._in_use.add("particles")
+        if diameter:
+            self._in_use.add("grains")
+            self._grains.add(id)
         return id
 
     def particle_positions(self, id: int = 0):
@@ -2368,6 +2404,7 @@ class Solver:
         if self._c.ice_needles() > 0.1:
             _warnings.warn("strong freezing: the surface of the ice has needles one cell thin, which the grid does not "
                            "resolve. Use averages over them only, and compare with finer cells.", stacklevel=3)
+        _check_grains(self)
         if self._viscosity_note is not None:
             self._check_viscosity()
         if self._reference:

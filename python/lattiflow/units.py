@@ -90,6 +90,8 @@ _VTK_FIELDS = ("velocity", "pressure", "cell_id", "scalar")   # default of the f
 _USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the same per volume in both: "
                 "for an acceleration, which acts as density * acceleration in each fluid, use "
                 "set_gravity; for a force per volume use set_body_force(pressure_gradient=...)")
+_GRAIN_GRAVITY = ("particles with a weight (add_particles) need the gravity itself: call set_gravity and give expansion= "
+                  "to add_scalar in place of buoyancy=")
 _FLUID_FACES = "two fluids (add_phase_field) need walls or periodic faces, not '{}' on face {}"
 _FLUID_FOLLOW = ("set_adaptive_refinement(): with two fluids (add_phase_field) the finest level lies "
                  "around the interface; vorticity has no effect then, leave it out")
@@ -2557,15 +2559,18 @@ class Simulation:
         self.solver.set_body_motion(id, **self._motion(velocity, angular_velocity))
         self._moving.add(id)
 
-    def add_particles(self, start) -> Particles:
+    def add_particles(self, start, diameter: float | None = None, density: float | None = None) -> Particles:
         """Particles that follow the flow (tracers) from the points ``start``
-        (m), an array of shape ``(n, dim)``::
+        (m), an array of shape ``(n, dim)``, or with a diameter (m) and a
+        density (kg/m³) grains that settle or rise in it::
 
             dye = sim.add_particles(start)
+            sim.set_gravity((0, -9.81))
+            sand = sim.add_particles(start, diameter=1e-4, density=2650.0)
             sim.run(time=10.0)
             x = dye.positions()                    # (n, dim), m
 
-        They have no weight and no size and do not act on the flow. They move
+        **Tracers.** They have no weight and no size and do not act on the flow. They move
         after every time step with the velocity between the cell centres
         (linear), second order in time. On a refined grid they move in the
         steps of the level they are on; the blocks may be fixed or follow the
@@ -2588,10 +2593,39 @@ class Simulation:
           cells of its own, so they follow the velocity there, and a few may
           get into the body.
 
+        **Grains.** Small spheres that the flow carries and that do not act on
+        it or on each other. The forces are the drag, the weight less that of
+        the displaced fluid, and the force of the fluid that speeds up or
+        slows down, with the added mass::
+
+            m dv/dt = 3 pi mu d (u - v) (1 + 0.15 Re**0.687) + (m - m_f) g
+                      + m_f Du/Dt + m_f/2 (Du/Dt - dv/dt),    Re = |u - v| d / nu
+
+        ``m_f`` is the mass of the displaced fluid: give its density to the
+        constructor (water: ``density=1000.0``; the default is 1). ``g`` is
+        that of :meth:`set_gravity`; without it they have inertia but no
+        weight. The term with ``Re`` is the law of Schiller and Naumann for
+        ``Re`` up to 800. They start with the velocity of the flow. The time
+        step may be much longer than the time a grain needs to reach its speed.
+
+        - Wall and body at rest: a grain that meets one stays there for good,
+          also under a ceiling, on a free-slip side or on a wall that moves.
+          At a velocity boundary it stays on the face.
+        - Range: a diameter of at most half a cell, ``Re`` up to 800, less than
+          one cell per time step. Beyond it there is a warning, for the last
+          two at the end of :meth:`run`.
+        - Left out: the change of the density of the fluid with temperature or
+          salt, lift, the slower fall near a wall, and the history of the
+          motion (Basset force), which makes grains of about the density of
+          the fluid slower to reach their speed.
+        - Not with two fluids, :meth:`set_viscosity`, :meth:`set_rotation` and
+          ``buoyancy=`` of :meth:`add_scalar` (give ``expansion=`` there, with
+          :meth:`set_gravity`).
+
         In the files of a :class:`~lattiflow.runner.Runner`:
         ``NpzSeries("out/dye", {"dye": lambda s: dye.positions()})``; for ParaView
         :meth:`write_vtk <lattiflow.particles.Particles.write_vtk>`. A
-        checkpoint holds the positions: add the same particles before
+        checkpoint holds the positions and the velocities of the grains: add the same particles before
         :meth:`load_checkpoint`.
 
         Not with porous zones or porous shapes, ``set_brinkman``, the adjoint
@@ -2606,7 +2640,13 @@ class Simulation:
                     raise ValueError(f"add_particles: point {k}, {tuple(x[k].tolist())}, is outside the domain, "
                                      f"{tuple(self.lower)} to {tuple(lo + s for lo, s in zip(self.lower, self.size))} m")
             x = (x - _np.asarray(self.lower)) / self.units.dx + _np.asarray(self.origin)
-        return Particles(self, self.solver.add_particles(x))
+        if diameter is None and density is None:
+            return Particles(self, self.solver.add_particles(x))
+        if self._buoyancy is not None:
+            raise ValueError(_GRAIN_GRAVITY)
+        id = self.solver.add_particles(x, None if diameter is None else diameter / self.units.dx,
+                                       None if density is None else density / self.units.rho0)
+        return Particles(self, id, diameter, density)
 
     def body_position(self, id: int) -> _np.ndarray:
         """Centre (m) of the body ``id`` (from :meth:`add_geometry`; method "ibm",
@@ -2768,6 +2808,7 @@ class Simulation:
         if around is not None:
             if expansion != 0.0:
                 raise ValueError("give either expansion= (with set_gravity) or buoyancy=, not both")
+            _combinations.adding(self.solver, "buoyancy_field")
             around = self._in_lattice(self._vector_function(around, "buoyancy"), "acceleration")
             if not self._refined:
                 around = self._on_solver_cells(around)
@@ -2807,6 +2848,8 @@ class Simulation:
                              f"got {buoyancy!r}")
         if not b.any():
             return 0.0
+        if "grains" in self.solver._in_use:
+            raise ValueError(_GRAIN_GRAVITY)
         if self._buoyancy is None:  # the first one fixes the direction
             self._buoyancy = b
             self._check_free_body(self._free)

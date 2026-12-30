@@ -222,6 +222,7 @@ The C++ interface gives no notice.
 | Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform, refined | Python | `test_postprocess.py`, `test_refined_post.py` | |
 | Time series, dominant frequency, Strouhal number | uniform | Python | `test_postprocess.py` | |
 | Particles that follow the flow, without weight (`add_particles`) | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_particles.py` | Second order in time. A curved wall of radius `R` cells lies for them about `dim / (8 R)` cells too deep. Immersed bodies (`method="ibm"`) are not walls for them. |
+| Grains: small heavy or light particles that settle or rise (`add_particles(start, diameter=, density=)`) | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_grains.py` | One way: the flow does not feel them. Diameter up to half a cell, particle Reynolds number up to 800, a warning beyond. No history force, no lift. They stay where they meet a wall. Not with two fluids, a viscosity per cell or a rotation. |
 | Probes (`probe`, `run_probes`) | uniform, refined, MPI | C++, Python | `test_device_arrays.py`, `test_refined.cpp`, `test_mpi.cpp` | Cell values, no interpolation. |
 | Zero-copy device arrays (DLPack) | uniform, refined | C++, Python | `test_device_arrays.py` | |
 

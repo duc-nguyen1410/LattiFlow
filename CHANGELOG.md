@@ -19,6 +19,11 @@ All notable changes to LattiFlow are listed here. The format follows
   with the velocity between the cells, second order in time, on regular and refined grids, adaptive refinement included; they do not
   enter walls and bodies at rest, and stay where they leave the domain through an outlet. In checkpoints. Not with porous zones, `set_brinkman`,
   the adjoint or `lattiflow.ecs`, which raise an error. Example `dye_in_convection.py`.
+- Grains that settle or rise: `sand = sim.add_particles(start, diameter=1e-4, density=2650.0)` with `sim.set_gravity(...)`. Small
+  spheres with drag (Stokes, with the correction of Schiller and Naumann up to a particle Reynolds number of 800), weight, inertia and added
+  mass; the flow does not feel them. The time step can be much longer than their response time. They stay where they meet a wall.
+  Regular and refined grids, adaptive refinement included; in checkpoints. A warning says when a grain is too large or too fast for the law. Not
+  with two fluids, `set_viscosity`, `set_rotation` and `buoyancy=` of `add_scalar` (use `expansion=`). Example `settling_grains.py`.
 - Heat on shapes: `Simulation.add_geometry(shape, scalar={"T": 1.0})` holds a scalar at a value on the surface of a shape at rest, and
   `scalar_bc="flux"` with it gives a flux per area of the shape, in the units and with the sign of `set_boundary`. Lattice and
   finite-volume scalars, 2D and 3D, regular and refined grids. Moving and porous shapes raise an error, and so does a flux with

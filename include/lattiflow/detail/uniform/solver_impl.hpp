@@ -26,7 +26,7 @@
 //   ibm.hpp ............... immersed boundary method (moving bodies): kernels
 //   ibm_markers.hpp ....... IBM markers and body motion (host)
 //   spring.hpp ............ dynamics of spring-mounted bodies (host)
-//   particles.hpp ......... tracers: points that follow the velocity
+//   particles.hpp ......... tracers, points that follow the velocity, and grains with a weight
 // This file: the Solver class that owns the memory and runs the time loop
 // (KokkosSolver::run_steps).
 //
@@ -271,7 +271,8 @@ class KokkosSolver final
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
   double boundary_flow(CellId id) const override;
 
-  int add_particles(const std::vector<double>& start) override;
+  int add_particles(const std::vector<double>& start, double diameter, double density) override;
+  std::array<double, 2> particle_limits(int id) const override { return tracers_.limits(id, viscosity()); }
   std::vector<double> particle_positions(int id) const override { return tracers_.positions(id); }
 
   double scalar_flux(CellId id, int s) override;
@@ -916,7 +917,7 @@ class KokkosSolver final
   void stream_collide_set(const Force& F, const Model& model);
 
   // ---- tracers (solver_particles.hpp) -------------------------------------------
-  void check_tracers() const;  // throws if a feature in use does not know them
+  void check_tracers(bool grains) const;  // throws if a feature in use does not know them
   template <class Fn>
   void with_tracer_sampler(const Fn& fn);
   void start_tracers();  // before the first step of a run: the velocity at the tracers

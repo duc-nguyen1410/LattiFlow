@@ -73,6 +73,7 @@ SWITCH = {
     "profile": boundary("velocity", velocity=lambda x, *y: (0.001 + 0.0 * x,) + (0.0 * x,) * len(y)),
     "averages": lambda s: s.start_averaging("velocity", every=1),
     "particles": lambda s: s.add_particles(np.full((1, s.dim), 4.5)),
+    "grains": lambda s: s.add_particles(np.full((1, s.dim), 4.5), diameter=0.1, density=2.0),
     "ice": ice,
     "timed": timed_force,
     "force_formula": lambda s: s.set_body_force_field(
@@ -123,7 +124,7 @@ def run(s):
 def row(grid, a, b, dim):
     """The rows of the table that hold for the pair; a feature brings those that it implies."""
     implied = {"fv": {"scalars"}, "reaction": {"scalars"}, "source": {"scalars"}, "drag_per_axis": {"drag"},
-               "force_formula": {"force_field"}}
+               "force_formula": {"force_field"}, "grains": {"particles"}}
     one, two = {a} | implied.get(a, set()), {b} | implied.get(b, set())
     return [r for r in co.NOT_TOGETHER if r[2] in ("", grid, f"{dim}D")
             and ((r[0] in one and r[1] in two) or (r[1] in one and r[0] in two))]
