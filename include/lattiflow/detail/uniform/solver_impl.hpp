@@ -656,7 +656,7 @@ class KokkosSolver final
     Formula q_formula;        // set_scalar_source_formula: fills q before every step, or empty
     Formula reaction;         // set_reaction, or empty
     CView q_react;            // finite-volume scalar with a reaction: its rate in the window, with q
-    CView q_wall;             // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react
+    CView q_wall;             // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react (cells of fine)
     CView buoyancy[3];        // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
     CView fine, fine_to;      // of a scalar on finer cells (solver_fine_scalar.hpp), or empty
@@ -1219,12 +1219,10 @@ class KokkosSolver final
   void fine_mean(const CView& fine, const CView& c);
   template <int R>
   double fine_split();
+  CoarseOf<CView> fine_source(int s);
   void fine_update(int s, int m);
   std::vector<double> finer_scalar(int s) const override;
   int scalar_finer(int s) const override { return field(s, "scalar_finer").fine.data() ? fine_.r : 1; }
-
-  // Source per cell of a finite-volume scalar in the window: its own, a reaction, the walls with flux_by_area; or empty.
-  CView fv_source(int s);
 
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;

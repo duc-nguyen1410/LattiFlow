@@ -146,6 +146,24 @@ def test_a_shape_with_a_given_flux(dim, finer, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim, finer", CASES)
+def test_the_flux_of_a_shape_enters_at_its_surface(dim, finer, device):
+    """While the layer is much thinner than a cell of the flow, no fine cell falls below the start value 0."""
+    n = 32 if dim == 2 else 16
+    sim = lf.Simulation((1.0,) * dim, ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=0.005,
+                        periodic=(True,) * dim, device=device)
+    sim.add_scalar(1e-5, name="S", scheme="weno5", finer=finer)
+    shape = lf.circle((0.5, 0.5), 0.25) if dim == 2 else lf.sphere((0.5, 0.5, 0.5), 0.25)
+    sim.add_geometry(shape, scalar={"S": 1.0}, scalar_bc="flux")
+    sim.run(time=1.0)
+    wet = np.asarray(sim.solver.geometry[sim._inner] == 0)
+    for a in range(dim):
+        wet = np.repeat(wet, finer, a)
+    S = sim.scalar("S", finer=True)[wet]
+    assert S.min() > -1e-9 and S.max() > 10
+
+
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("precision", ["double", "single"])
 def test_values_of_the_start(precision, device):
     """A function and an array on the finer cells, an array on those of the flow, and noise on top of fine values."""

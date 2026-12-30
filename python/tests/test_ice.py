@@ -173,14 +173,14 @@ def test_finer_cells_for_the_salt_help_the_front(device, monkeypatch):
     assert 0 < off[1] < 0.9 * off[0]
 
 
-def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1):
+def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1, scheme="weno5"):
     """Salt water between a plate and ice, insulated for salt: a flow melts or freezes."""
     n = 32 if dim == 2 else 16
     sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=0.003, lattice_velocity=0.05,
                         periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision)
     up = (0.0,) * (dim - 1)
     T = sim.add_scalar(0.003, name="T", buoyancy=up + (1.0,))
-    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme="weno5", finer=finer)
+    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme=scheme, finer=finer)
     face = "xyz"[dim - 1]
     sim.set_boundary(face + "-", "wall")
     sim.set_boundary(face + "+", "wall")
@@ -192,10 +192,12 @@ def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("plate, dim, finer", [(2.0, 2, 1), (2.0, 3, 1), (-0.4, 2, 1), (-0.4, 3, 1), (2.0, 2, 4), (2.0, 3, 2), (-0.4, 2, 2), (-0.4, 3, 2)])
-def test_heat_and_salt_are_kept_in_a_flow(plate, dim, finer, device):
+@pytest.mark.parametrize("plate, dim, finer, scheme", [
+    (2.0, 2, 1, "weno5"), (2.0, 3, 1, "weno5"), (-0.4, 2, 1, "weno5"), (-0.4, 3, 1, "weno5"), (2.0, 2, 4, "weno5"),
+    (2.0, 3, 2, "weno5"), (-0.4, 2, 2, "weno5"), (-0.4, 3, 2, "weno5"), (2.0, 2, 1, "fv"), (-0.4, 3, 1, "fv")])
+def test_heat_and_salt_are_kept_in_a_flow(plate, dim, finer, scheme, device):
     """finer: the salt on finer cells than the flow and the ice (add_scalar)."""
-    sim = salty(device, dim, plate, finer=finer)
+    sim = salty(device, dim, plate, finer=finer, scheme=scheme)
     heat, salt, water = sim.solver.total_scalar(0), sim.solver.total_scalar(1), sim.liquid_fraction().sum()
     sim.run(time=6.0)
     more = sim.liquid_fraction().sum() / water - 1
