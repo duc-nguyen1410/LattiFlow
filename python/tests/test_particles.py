@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
-from lattiflow import runner
+from lattiflow import adjoint, ecs, runner
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 ALL = pytest.mark.parametrize("device", DEVICES)
@@ -168,6 +168,18 @@ def test_refined_grid_as_a_fine_regular_grid(dim, grid, device):
     assert way > 0.3 and fine < coarse < 0.01
 
 
+def above(shape, x):
+    """The distance of the points x to the polygon or the triangles of a convex shape around 0; < 0: inside."""
+    if x.shape[1] == 2:
+        a, side = np.asarray(shape), np.roll(shape, -1, axis=0) - shape
+        n = np.stack([side[:, 1], -side[:, 0]], axis=1)
+    else:
+        a, b, c = (np.asarray(shape.vertices)[np.asarray(shape.triangles)[:, k]] for k in range(3))
+        n = np.cross(b - a, c - a)
+    n = n / np.linalg.norm(n, axis=1)[:, None]
+    return (x @ n.T - (n * a).sum(axis=1)).max(axis=1)
+
+
 # ---- walls ---------------------------------------------------------------------------------------------------
 @ALL
 @pytest.mark.parametrize("grid", ["regular", "refined"])
@@ -248,7 +260,8 @@ def test_a_flow_into_a_corner(dim, device):
 @pytest.mark.parametrize("method", ["interpolated", "staircase"])
 @pytest.mark.parametrize("dim", [2, 3])
 def test_no_tracer_enters_a_body_at_rest(dim, method, grid, device):
-    """A periodic row of cylinders (spheres): a cloud of tracers is driven onto the body."""
+    """A periodic row of cylinders (spheres): a cloud of tracers is driven onto the body. The distance to the wall is
+    linear between the cells, so a wall of radius R lies about h^2 / (8 R) per axis too deep for them."""
     if grid != "regular" and method == "staircase" or (dim, grid) == (3, "adaptive"):
         pytest.skip("one body of cells is enough; 3D adaptive is slow")
     sim = box(dim, 32, grid, device, viscosity=5e-3, u=0.1)
@@ -269,13 +282,14 @@ def test_no_tracer_enters_a_body_at_rest(dim, method, grid, device):
         x = dye.positions()
         assert np.isfinite(x).all()
         if method == "interpolated":
-            least = min(least, (np.linalg.norm((x % 1.0) - c, axis=1).min() - R) / h)
+            x = x % 1.0 - c
+            least = min(least, above(shape, x[np.linalg.norm(x, axis=1) < R + h]).min(initial=np.inf) / h)
         else:
             cell = tuple(np.minimum((x % 1.0) * 32, 31.999).astype(int).T)
             assert not sim.geometry()[cell].any()
     if method == "interpolated":
         print(f"{dim}D {grid}: smallest distance to the surface {least:.4f} cells")
-        assert -0.05 < least < 1.0
+        assert -dim * h / (8 * R) < least < 1.0
 
 
 @ALL
@@ -421,8 +435,12 @@ def test_a_point_that_is_not_in_the_fluid():
 def test_errors_of_what_does_not_go_together():
     sim = box(2, 32)
     sim.add_particles([[0.2, 0.2]])
-    with pytest.raises(NotImplementedError, match="particles.*cannot be combined with porous|porous.*particles"):
+    with pytest.raises(ValueError, match="particles.*porous"):
         sim.add_geometry(lf.circle((0, 0), 0.1), offset=(0.5, 0.5), porosity=0.5, permeability=1e-4)
+    with pytest.raises(ValueError, match="cannot be combined with lattiflow.ecs"):
+        ecs.FlowMap(sim.solver, gpu_arrays=False)
+    with pytest.raises(RuntimeError, match="particles"):
+        sim.solver.adjoint(adjoint.dissipation())
 
 
 def test_shapes_added_after_the_particles_on_a_refined_grid():

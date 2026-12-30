@@ -8,7 +8,8 @@ __all__ = ["Particles"]
 
 
 class Particles:
-    """Particles that follow the flow; made by :meth:`lattiflow.Simulation.add_particles`."""
+    """Particles that follow the flow; made by :meth:`lattiflow.Simulation.add_particles`: those with
+    the number ``id`` in the solver of ``sim``."""
 
     def __init__(self, sim, id: int):
         self._sim, self._id = sim, id

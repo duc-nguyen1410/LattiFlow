@@ -2478,8 +2478,9 @@ class Simulation:
           <lattiflow.particles.Particles.positions>` counts the crossings.
         - Wall and body at rest: they do not enter it. Near a wall that does
           not slip the velocity goes to that of the wall; at a free-slip wall
-          they slide along it. A curved wall is known to them to some hundredths
-          of a cell, and a sharp edge of a shape with an interpolated wall is
+          they slide along it. A curved wall of radius ``R`` lies for them about
+          ``dim * dx**2 / (8 R)`` too deep (0.05 cells in 2D for ``R`` of 5 cells),
+          and a sharp edge of a shape with an interpolated wall is
           rounded over about one cell.
         - Outlet: one that gets there has left the flow and stays where it is,
           just outside the domain. The same at a velocity boundary with a

@@ -217,7 +217,7 @@ The C++ interface gives no notice.
 | Time averages, RMS, Reynolds stress | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py`; script `docs/turbulence/channel_re180.py` | Refined grids: not stored in a checkpoint. |
 | Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform, refined | Python | `test_postprocess.py`, `test_refined_post.py` | |
 | Time series, dominant frequency, Strouhal number | uniform | Python | `test_postprocess.py` | |
-| Particles that follow the flow, without weight (`add_particles`) | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_particles.py` | Second order in time. A curved wall is known to them to some hundredths of a cell. Immersed bodies (`method="ibm"`) are not walls for them. |
+| Particles that follow the flow, without weight (`add_particles`) | uniform, refined | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_particles.py` | Second order in time. A curved wall of radius `R` cells lies for them about `dim / (8 R)` cells too deep. Immersed bodies (`method="ibm"`) are not walls for them. |
 | Probes (`probe`, `run_probes`) | uniform, refined, MPI | C++, Python | `test_device_arrays.py`, `test_refined.cpp`, `test_mpi.cpp` | Cell values, no interpolation. |
 | Zero-copy device arrays (DLPack) | uniform, refined | C++, Python | `test_device_arrays.py` | |
 

@@ -3,6 +3,7 @@
 //
 //   between ....... the velocity between two points of the grid, one of them maybe in a wall
 //   wall_number ... what a cell is for the tracers: fluid, inside a curved wall, wall, slip wall, outlet
+//   Square ........ the cells around a point, and the value between them
 //   GridSampler ... velocity and wall number at a point of the regular grid
 //   BlockSampler .. the same on a refined grid
 //   TracerStep .... one time step of a tracer
@@ -66,22 +67,50 @@ KOKKOS_INLINE_FUNCTION void between(int axis, double t, TracerValue& A, const Tr
     A.d = inside ? Kokkos::fmin(F.d + s * (W.d - F.d), -1e-12) : Kokkos::fmax(F.d + s * (W.d - F.d), 1e-12);
 }
 
-// The value inside the square or cube of the 2^D cells c (bit a of the index: the upper one along axis a).
-template <int D, bool Walls>
-KOKKOS_INLINE_FUNCTION TracerValue mix(TracerValue (&c)[1 << D], const double* t) {
-  bool plain = true;
-  if constexpr (Walls)
-    for (const TracerValue& v : c) plain = plain && v.d >= 1.0;
-  for (int a = 0; a < D; ++a)
-    for (int k = 0; k < (1 << (D - 1 - a)); ++k) {
-      if (plain)
-        for (int j = 0; j < D; ++j) c[2 * k].u[j] += t[a] * (c[2 * k + 1].u[j] - c[2 * k].u[j]);
-      else
-        between(a, t[a], c[2 * k], c[2 * k + 1]);
-      c[k] = c[2 * k];
+// The square or cube of 2^D cells that a point was in (bit a of the index: the upper one along axis a). The
+// two places of a step nearly always lie in the same one, which is then read once.
+template <int D>
+struct Square {
+  TracerValue c[1 << D];
+  int lo[3];
+  int lev = -1;  // of the cells; -1: nothing read yet
+  double time;
+  KOKKOS_INLINE_FUNCTION bool is(int l, const int* i) const {
+    bool same = l == lev;
+    for (int a = 0; a < D; ++a) same = same && lo[a] == i[a];
+    return same;
+  }
+  KOKKOS_INLINE_FUNCTION void set(int l, const int* i) {
+    lev = l;
+    for (int a = 0; a < D; ++a) lo[a] = i[a];
+  }
+  // The value at the fractions t.
+  template <bool Walls>
+  KOKKOS_INLINE_FUNCTION TracerValue mix(const double* t) const {
+    bool plain = true;
+    if constexpr (Walls)
+      for (const TracerValue& v : c) plain = plain && v.d >= 1.0;
+    if (plain) {
+      TracerValue r{{0.0, 0.0, 0.0}, 1.0};
+      for (int j = 0; j < D; ++j) {
+        double e[1 << D];
+        for (int k = 0; k < (1 << D); ++k) e[k] = c[k].u[j];
+        for (int a = 0; a < D; ++a)
+          for (int k = 0; k < (1 << (D - 1 - a)); ++k) e[k] = e[2 * k] + t[a] * (e[2 * k + 1] - e[2 * k]);
+        r.u[j] = e[0];
+      }
+      return r;
     }
-  return c[0];
-}
+    TracerValue e[1 << D];
+    for (int k = 0; k < (1 << D); ++k) e[k] = c[k];
+    for (int a = 0; a < D; ++a)
+      for (int k = 0; k < (1 << (D - 1 - a)); ++k) {
+        between(a, t[a], e[2 * k], e[2 * k + 1]);
+        e[k] = e[2 * k];
+      }
+    return e[0];
+  }
+};
 
 // The two cells (periodic, n of them) around position p, and where p lies between their centres.
 KOKKOS_INLINE_FUNCTION void around(double p, int n, int& lo, int& hi, double& t) {
@@ -155,13 +184,15 @@ struct GridSampler {
   Cell cell;
   int n[3];
   KOKKOS_INLINE_FUNCTION int parts(const double*) const { return 1; }
-  KOKKOS_INLINE_FUNCTION TracerValue at(const double* p, double) const {
+  KOKKOS_INLINE_FUNCTION TracerValue at(const double* p, double, Square<D>& s) const {
     int i[2][3] = {{0, 0, 0}, {0, 0, 0}};
     double t[3];
     for (int a = 0; a < D; ++a) around(p[a], n[a], i[0][a], i[1][a], t[a]);
-    TracerValue c[1 << D];
-    for (int k = 0; k < (1 << D); ++k) c[k] = cell(i[k & 1][0], i[(k >> 1) & 1][1], i[k >> 2][2]);
-    return mix<D, Walls>(c, t);
+    if (!s.is(0, i[0])) {
+      for (int k = 0; k < (1 << D); ++k) s.c[k] = cell(i[k & 1][0], i[(k >> 1) & 1][1], i[k >> 2][2]);
+      s.set(0, i[0]);
+    }
+    return s.template mix<Walls>(t);
   }
 };
 
@@ -264,10 +295,15 @@ struct BlockSampler {
     inside(p, w);
     return 1 << find(w, b);
   }
-  KOKKOS_INLINE_FUNCTION TracerValue at(const double* p, double time) const {
+  KOKKOS_INLINE_FUNCTION TracerValue at(const double* p, double time, Square<D>& s) const {
     double w[3], t[3];
     int b;
     inside(p, w);
+    if (s.lev >= 0 && s.time == time) {
+      int lo[3], hi;
+      for (int a = 0; a < D; ++a) around(w[a] * (1 << s.lev), (nb[a] * B) << s.lev, lo[a], hi, t[a]);
+      if (s.is(s.lev, lo)) return s.template mix<true>(t);
+    }
     const int own = find(w, b);
     for (int lev = own;; --lev) {
       int i[2][3] = {{0, 0, 0}, {0, 0, 0}};
@@ -276,12 +312,14 @@ struct BlockSampler {
         around(w[a] * (1 << lev), (nb[a] * B) << lev, i[0][a], i[1][a], t[a]);
         here = here && i[0][a] / B == i[1][a] / B;
       }
-      TracerValue c[1 << D];
       for (int k = 0; k < (1 << D); ++k) {
         const int j[3] = {i[k & 1][0], i[(k >> 1) & 1][1], i[k >> 2][2]};
-        c[k] = here ? cell(lev, b, j, time) : value(lev, j, time, coarser);
+        s.c[k] = here ? cell(lev, b, j, time) : value(lev, j, time, coarser);
       }
-      if (!coarser || lev == 0) return mix<D, true>(c, t);
+      if (coarser && lev > 0) continue;
+      s.time = time;
+      s.set(here ? lev : -1, i[0]);  // here: every point between these cells is in this block
+      return s.template mix<true>(t);
     }
   }
 };
@@ -301,24 +339,25 @@ struct TracerStep {
     const int m = U.parts(p);
     const double h = 1.0 / m;
     bool gone = false;
+    Square<D> s;
     for (int part = 1; part <= m && !gone; ++part) {
       const double t = part * h;
       double q[3] = {p[0], p[1], p[2]};
       for (int k = 0; k < D; ++k) q[k] = p[k] + h * w[k];
-      TracerValue a = U.at(q, t);
+      TracerValue a = U.at(q, t, s);
       for (int k = 0; k < D; ++k) q[k] = p[k] + 0.5 * h * (w[k] + a.u[k]);
-      a = U.at(q, t);
+      a = U.at(q, t, s);
       if (a.d > 0.0) {
         for (int k = 0; k < D; ++k) p[k] = q[k];
       } else {
         for (int k = 0; k < D && !gone; ++k) {
           const double before = p[k];
           p[k] = q[k];
-          a = U.at(p, t);
+          a = U.at(p, t, s);
           gone = a.d == kAtOpen || (a.d == kAtInlet && a.u[k] != 0.0);  // through an outlet or an inlet
           if (!(a.d > 0.0) && !gone) p[k] = before;
         }
-        a = U.at(p, t);
+        a = U.at(p, t, s);
       }
       for (int k = 0; k < D; ++k) w[k] = a.u[k];
     }
@@ -328,14 +367,15 @@ struct TracerStep {
 };
 
 // The velocity at the tracers from `first` on, and how many of them are not in the fluid.
-template <class Sampler, class XView>
+template <int D, class Sampler, class XView>
 struct TracerStart {
   Sampler U;
   XView x, v;
 
   KOKKOS_INLINE_FUNCTION void operator()(const int n, int& outside) const {
     const double p[3] = {x(n, 0), x(n, 1), x(n, 2)};
-    const TracerValue a = U.at(p, 1.0);
+    Square<D> s;
+    const TracerValue a = U.at(p, 1.0, s);
     for (int k = 0; k < 3; ++k) v(n, k) = a.u[k];
     if (a.d > 0.0) return;
     v(n, 0) = kTracerGone;
@@ -399,7 +439,7 @@ class Tracers {
   int start(const Sampler& U, int first = 0) const {
     int outside = 0;
     Kokkos::parallel_reduce("lattiflow::tracers_start", Kokkos::RangePolicy<Exec>(first, count()),
-                            TracerStart<Sampler, XView>{U, x_, v_}, outside);
+                            TracerStart<D, Sampler, XView>{U, x_, v_}, outside);
     return outside;
   }
   template <class Sampler>
