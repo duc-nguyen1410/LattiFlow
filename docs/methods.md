@@ -1219,7 +1219,7 @@ $s$ of 0.5 and 2). A brick $10^6$ times heavier than the fluid that tumbles abou
 
 | Fluid | measured, end speed | measured, largest | 9 cells per diameter | 12 cells | 18 cells |
 |---|---|---|---|---|---|
-| 970 kg/m³, 0.373 Pa s, Re 1.4 | 0.038 | 0.036 | 0.0332 | 0.0339 | not run |
+| 970 kg/m³, 0.373 Pa s, Re 1.4 | 0.038 | 0.036 | 0.0332 | 0.0339 | 0.0344 |
 | 960 kg/m³, 0.058 Pa s, Re 30 | 0.128 | 0.120 | 0.1146 | 0.1171 | 0.1197 |
 
 The measured values are those of Table 1 of arXiv:2601.19804, which cites the paper: $u_t$, and $u_t$ times its $u_{max}/u_t$ (0.95 and
