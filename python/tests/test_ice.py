@@ -298,8 +298,9 @@ def test_errors():
     sim.add_ice(ice, "T", latent_heat=1.0)
     with pytest.raises(ValueError, match="already"):
         sim.add_ice(ice, "T", latent_heat=1.0)
-    sim.set_scalar_source("T", rate=1.0)
-    with pytest.raises(RuntimeError, match="source"):
-        sim.run(steps=1)
+    with pytest.raises(NotImplementedError, match="source"):
+        sim.set_scalar_source("T", rate=1.0)
+    with pytest.raises(NotImplementedError, match="particles"):
+        sim.add_particles([(0.5, 0.2)])
     with pytest.raises(RuntimeError, match="add_ice"):
         box().liquid_fraction()
