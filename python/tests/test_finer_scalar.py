@@ -119,6 +119,33 @@ def test_the_walls_give_what_the_total_gains(dim, finer, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim, finer", CASES)
+def test_a_shape_with_a_given_flux(dim, finer, device):
+    """The flux per area of a round shape: of the salt (the same as with finer=1), or of the heat alone. At rest:
+    a flow past an interpolated wall loses a little fluid, with its salt."""
+    heat = {}
+    for r in (1, finer):
+        for given in ("S", "T"):
+            sim = lf.Simulation((1.0,) * dim, ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.005,
+                                periodic=(True,) * dim, device=device)
+            sim.add_scalar(5e-3, name="T")
+            sim.add_scalar(5e-3, name="S", scheme="weno5", finer=r)
+            shape = lf.circle((0.5, 0.5), 0.27) if dim == 2 else lf.sphere((0.5, 0.5, 0.5), 0.27)
+            body = sim.add_geometry(shape, scalar={given: 0.03}, scalar_bc="flux")
+            sim.set_scalar(lambda *p: 1.0 + 0.2 * np.sin(2 * np.pi * p[0]), "S")
+            sim.scalar_flux(body, "S")
+            sim.run(time=0.5)
+            before = sim.solver.total_scalar(1)
+            sim.run(steps=1)
+            gain = (sim.solver.total_scalar(1) - before) * sim.units.dx**dim / sim.units.dt
+            heat[r, given] = sim.scalar_flux(body, "S")
+            assert gain == pytest.approx(heat[r, given], rel=1e-6, abs=1e-9)
+    area = 2 * np.pi * 0.27 if dim == 2 else 4 * np.pi * 0.27**2
+    assert heat[finer, "S"] == pytest.approx(heat[1, "S"], rel=1e-9) == pytest.approx(0.03 * area, rel=0.05)
+    assert abs(heat[finer, "T"]) < 1e-12
+
+
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("precision", ["double", "single"])
 def test_values_of_the_start(precision, device):
     """A function and an array on the finer cells, an array on those of the flow, and noise on top of fine values."""

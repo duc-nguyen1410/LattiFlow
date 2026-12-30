@@ -232,9 +232,8 @@ double KokkosSolver<S, Exec, Real>::fine_split() {
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::fine_update(int s, int m) {
   ScalarField& sc = scalars_[s];
-  if (sc.bounded() || area_flux_.cells.extent(0) > 0)
-    throw std::logic_error("lattiflow::run: a scalar on finer cells (finer of add_scalar) does not work with "
-                           "bounds or Boundary::flux_by_area");
+  if (sc.bounded())
+    throw std::logic_error("lattiflow::run: a scalar on finer cells (finer of add_scalar) does not work with bounds");
   for (int id = 1; id < next_id_; ++id)
     if (types_[id] != BoundaryType::Wall && types_[id] != BoundaryType::FreeSlip && types_[id] != BoundaryType::PartialSlip)
       throw std::logic_error("lattiflow::run: a scalar on finer cells (finer of add_scalar) works with walls, free-slip "
@@ -250,7 +249,7 @@ void KokkosSolver<S, Exec, Real>::fine_update(int s, int m) {
   st.ex = {fv_ex_, lg};
   st.flags = {flags_, lg};
   st.table = table_;
-  st.q = {sc.reaction.op.empty() ? sc.q : sc.q_react, lg};
+  st.q = {fv_source(s), lg};
   if (sc.relax) st.sig = {sponge_sig_, lg};
   st.tf = {sc.target_field, lg};
   st.target = Real(sc.target);
