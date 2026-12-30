@@ -1,4 +1,4 @@
-// RefinedKokkosSolver: tracers (particles.hpp).
+// RefinedKokkosSolver: tracers and grains (particles.hpp).
 // The functions are declared, with comments, in refined_impl.hpp.
 #pragma once
 
@@ -7,13 +7,17 @@
 namespace lattiflow::detail {
 
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::check_tracers() const {
+void RefinedKokkosSolver<S, Exec, Real, B>::check_tracers(bool grains) const {
   if (next_porous_ > kFirstPorousId || ibm_.any_porous())
     throw std::logic_error("lattiflow::RefinedSolver::add_particles: particles cannot be combined with porous "
                            "zones or porous shapes yet");
   if (brinkman_)
     throw std::logic_error("lattiflow::RefinedSolver::add_particles: particles cannot be combined with a "
                            "Brinkman field (set_brinkman)");
+  if (grains && (two_.on || has_viscosity() || rotation_on() || sponge_w_[3] != 0.0 || sponge_w_[4] != 0.0 ||
+                 sponge_w_[5] != 0.0))
+    throw std::logic_error("lattiflow::RefinedSolver::add_particles: particles with a weight cannot be combined "
+                           "with two fluids, a viscosity per cell or a rotation");
 }
 
 // What the tracers need of the blocks: the tree, the wall numbers, room for the velocity.
@@ -76,25 +80,26 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_tracer_field() {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::start_tracers() {
-  check_tracers();
+  check_tracers(tracers_.any_grains());
   if (!tracer_blocks_known_) find_tracer_blocks();
   fill_tracer_field();
-  tracers_.start(tracer_sampler_);
+  tracers_.start_run(tracer_sampler_);
 }
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::step_tracers() {
   std::swap(tracer_sampler_.old, tracer_sampler_.now);
   fill_tracer_field();
-  tracers_.step(tracer_sampler_);
+  tracers_.step(tracer_sampler_, gravity_, tracer_viscosity());
 }
 
 template <class S, class Exec, class Real, int B>
-int RefinedKokkosSolver<S, Exec, Real, B>::add_particles(const std::vector<double>& start) {
+int RefinedKokkosSolver<S, Exec, Real, B>::add_particles(const std::vector<double>& start, double diameter,
+                                                          double density) {
   require_built("add_particles");
-  check_tracers();
+  check_tracers(diameter != 0.0);
   if (!tracer_blocks_known_) find_tracer_blocks();
-  return tracers_.add(start, [&](const auto& fn) {
+  return tracers_.add(start, diameter, density, [&](const auto& fn) {
     fill_tracer_field();
     fn(tracer_sampler_);
   });

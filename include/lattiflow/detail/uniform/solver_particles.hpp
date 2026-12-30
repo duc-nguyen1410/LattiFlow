@@ -1,4 +1,4 @@
-// KokkosSolver: tracers (particles.hpp).
+// KokkosSolver: tracers and grains (particles.hpp).
 // The functions are declared, with comments, in solver_impl.hpp.
 #pragma once
 
@@ -26,7 +26,7 @@ struct PopulationCell {
 };
 
 template <class S, class Exec, class Real>
-void KokkosSolver<S, Exec, Real>::check_tracers() const {
+void KokkosSolver<S, Exec, Real>::check_tracers(bool grains) const {
   if (next_porous_ > kFirstPorousId)
     throw std::logic_error("lattiflow::add_particles: particles cannot be combined with porous zones or "
                            "porous shapes yet");
@@ -34,6 +34,10 @@ void KokkosSolver<S, Exec, Real>::check_tracers() const {
     throw std::logic_error("lattiflow::add_particles: particles cannot be combined with a Brinkman field "
                            "(set_brinkman) or the adjoint");
   if (ice_.on) throw std::logic_error("lattiflow::add_particles: particles cannot be combined with ice (add_ice) yet");
+  if (grains && (phase_on_ || has_viscosity() || rot_.data() != nullptr || sponge_w_[3] != 0.0 || sponge_w_[4] != 0.0 ||
+                 sponge_w_[5] != 0.0))
+    throw std::logic_error("lattiflow::add_particles: particles with a weight cannot be combined with two fluids, "
+                           "a viscosity per cell or a rotation");
 }
 
 template <class S, class Exec, class Real>
@@ -103,21 +107,22 @@ void KokkosSolver<S, Exec, Real>::with_tracer_sampler(const Fn& fn) {
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::start_tracers() {
-  check_tracers();
+  check_tracers(tracers_.any_grains());
   if (!tracer_walls_known_) find_tracer_walls();
-  with_tracer_sampler([&](const auto& U) { tracers_.start(U); });
+  with_tracer_sampler([&](const auto& U) { tracers_.start_run(U); });
 }
 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::step_tracers() {
-  with_tracer_sampler([&](const auto& U) { tracers_.step(U); });
+  with_tracer_sampler([&](const auto& U) { tracers_.step(U, gravity(), viscosity()); });
 }
 
 template <class S, class Exec, class Real>
-int KokkosSolver<S, Exec, Real>::add_particles(const std::vector<double>& start) {
-  check_tracers();
+int KokkosSolver<S, Exec, Real>::add_particles(const std::vector<double>& start, double diameter,
+                                                double density) {
+  check_tracers(diameter != 0.0);
   if (!tracer_walls_known_) find_tracer_walls();
-  return tracers_.add(start, [&](const auto& fn) { with_tracer_sampler(fn); });
+  return tracers_.add(start, diameter, density, [&](const auto& fn) { with_tracer_sampler(fn); });
 }
 
 }  // namespace lattiflow::detail

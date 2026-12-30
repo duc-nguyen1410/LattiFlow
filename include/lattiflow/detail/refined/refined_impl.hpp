@@ -390,7 +390,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
                        std::array<double, 3> angular_velocity) override {
     ibm_.set_motion(id, velocity, angular_velocity);
   }
-  int add_particles(const std::vector<double>& start) override;
+  int add_particles(const std::vector<double>& start, double diameter, double density) override;
+  std::array<double, 2> particle_limits(int id) const override { return tracers_.limits(id, tracer_viscosity()); }
   std::vector<double> particle_positions(int id) const override { return tracers_.positions(id); }
   std::array<double, 3> body_position(CellId id) const override { return ibm_.position(id); }
   std::array<double, 3> body_displacement(CellId id) const override {
@@ -1109,7 +1110,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   using TreeView = Kokkos::View<int* [2], Kokkos::LayoutRight, DeviceT>;
   using TracerWalls = Kokkos::View<float**, Kokkos::LayoutRight, DeviceT>;
   using TracerSampler = BlockSampler<D, B, ValuesView, TracerWalls, TreeView>;
-  void check_tracers() const;  // throws if a feature in use does not know them
+  double tracer_viscosity() const { return (cfg_.tau - 0.5) / 3.0; }  // of the flow, level-0 units
+  void check_tracers(bool grains) const;  // throws if a feature in use does not know them
   void fill_tracer_field();    // the velocity of all cells as it is
   void start_tracers();        // before the first step of a run, and after a change of the blocks
   void step_tracers();         // after a level-0 step of the flow

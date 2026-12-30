@@ -252,6 +252,14 @@ def test_dye_in_convection(tmp_path):
     picture(tmp_path / "dye_in_convection.png")
 
 
+def test_settling_grains(tmp_path):
+    out = run(tmp_path, "settling_grains.py", "--cells", "16", "--spin-up", "200", "--time", "300", "--grains", "16")
+    silt, sand = (numbers(rf"\n{name}, .*mm/s: {NUM} % still up after 300 s, closed lines hold {NUM} %", out)
+                  for name in ("silt", "sand"))
+    assert 20 < silt[0] < 60 and abs(silt[0] - silt[1]) < 5 and sand == [0, 0]
+    picture(tmp_path / "settling_grains.png")
+
+
 def test_viv_cylinder(tmp_path):
     # at 40 time units the motion still grows, and the two grids start it at slightly different times
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "100", timeout=900)

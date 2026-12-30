@@ -11,11 +11,13 @@ class Particles:
     """Particles that follow the flow; made by :meth:`lattiflow.Simulation.add_particles`: those with
     the number ``id`` in the solver of ``sim``."""
 
-    def __init__(self, sim, id: int):
-        self._sim, self._id = sim, id
+    def __init__(self, sim, id: int, diameter: float | None = None, density: float | None = None):
+        self._sim, self._id, self._grain = sim, id, (diameter, density)
 
     def __repr__(self) -> str:
-        return f"{len(self.positions())} particles that follow the flow"
+        text = f"{len(self.positions())} particles that follow the flow"
+        d, rho = self._grain
+        return text if d is None else f"{text}, diameter {d:g} m, density {rho:g} kg/m³, {rho / self._sim.units.rho0:g} times that of the fluid"
 
     def positions(self) -> _np.ndarray:
         """The positions now (m), shape ``(n, dim)``, in the order of ``start``.

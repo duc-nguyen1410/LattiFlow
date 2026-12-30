@@ -63,6 +63,7 @@ FEATURES = {
     "profile": ("an inlet with a velocity profile", _used("profile")),
     "averages": ("time averages (start_averaging)", _used("averages")),
     "particles": ("particles (add_particles)", _used("particles")),
+    "grains": ("particles with a weight (diameter= and density= of add_particles)", _used("grains")),
     "ice": ("ice that melts and freezes (add_ice)", _used("ice")),
     "moving": ("a body or a porous shape that moves (velocity=, angular_velocity= or spring= of add_geometry)",
                lambda s: bool(s._moving_bodies)),
@@ -162,6 +163,10 @@ NOT_TOGETHER = [
     ("particles", "porous", "", "their velocity between the grains of a medium is not known", ""),
     ("particles", "moving_porous", "", "their velocity between the grains of a medium is not known", ""),
     ("particles", "brinkman", "", "its solid cells are not walls for them", "add a shape with add_geometry"),
+    ("grains", "two_fluids", "", "their weight and drag are those in one fluid", "leave diameter= and density= out"),
+    ("grains", "viscosity", "", _NU, "leave diameter= and density= out"),
+    ("grains", "rotation", "", "the Coriolis force on them is not there yet", "leave diameter= and density= out"),
+    ("grains", "buoyancy_field", "", "their weight has one direction", "use set_gravity and expansion="),
     # ice
     ("ice", "two_fluids", "", _FLUIDS, ""),
     ("ice", "immersed", "", _ICE, _STAIRCASE),

@@ -1,5 +1,5 @@
-// Tracers: points that follow the velocity (Solver::add_particles), for both solvers. A step of its own
-// after each flow step; the kernels of the flow do not know them.
+// Particles (Solver::add_particles), for both solvers: tracers, points that follow the velocity, and grains,
+// small spheres with a weight. A step of its own after each flow step; the kernels of the flow do not know them.
 //
 //   between ....... the velocity between two points of the grid, one of them maybe in a wall
 //   wall_number ... what a cell is for the tracers: fluid, inside a curved wall, wall, slip wall, outlet
@@ -7,11 +7,13 @@
 //   GridSampler ... velocity and wall number at a point of the regular grid
 //   BlockSampler .. the same on a refined grid
 //   TracerStep .... one time step of a tracer
+//   GrainLaw ...... the forces on a grain
+//   GrainStep ..... one time step of a grain
 //   Tracers ....... the positions, in groups (one per add_particles)
 //
 // Positions are in level-0 cells (cell i spans [i, i + 1]), in double, and count the crossings of
 // periodic sides. Time scheme (Heun, second order), with v the velocity at the tracer before the step and
-// U the velocity after it: x* = x + v, x' = x + (v + U(x*)) / 2, then v = U(x').
+// U the velocity after it: x* = x + v, x' = x + (v + U(x*)) / 2, then v = U(x'). Grains: docs/algorithms/particles.md.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -383,6 +385,165 @@ struct TracerStart {
   }
 };
 
+// ---- grains -----------------------------------------------------------------------------------------
+constexpr double kGrainNew = 2e300;  // in place of the velocity: that of the flow at the next start of a run
+
+// The equation of a grain, V its velocity and U that of the flow at its place (docs/algorithms/particles.md):
+//   dV/dt = (U - V) phi / tau + a + beta DU/Dt,   phi = 1 + 0.15 Re^0.687,   Re = |U - V| d / nu.
+struct GrainLaw {
+  double tau;   // response time of a slow grain, with the added mass
+  double beta;  // 3 / (2 density + 1), the density over that of the fluid
+  double re;    // d / nu
+  double a[3];  // (1 - beta) times gravity
+  GrainLaw(double diameter, double density, const std::array<double, 3>& g, double nu)
+      : beta(3.0 / (2.0 * density + 1.0)), re(diameter / nu) {
+    tau = diameter * diameter / (12.0 * beta * nu);
+    for (int k = 0; k < 3; ++k) a[k] = (1.0 - beta) * g[k];
+  }
+  KOKKOS_INLINE_FUNCTION double response(double slip) const {
+    return tau / (1.0 + 0.15 * Kokkos::pow(slip * re, 0.687));
+  }
+};
+
+// The exact solution of dV/dt = (R - V) / tau over a step h, z = h / tau, for R linear in time from R0 to R1:
+//   V' = V + e (R0 - V) + c (R1 - R0),   x' = x + h (V + c (R0 - V) + b (R1 - R0)).
+struct Relax {
+  double e, c, b;
+  KOKKOS_INLINE_FUNCTION explicit Relax(double z) {
+    e = -Kokkos::expm1(-z);
+    if (z > 0.02) {
+      c = 1.0 - e / z;
+      b = 0.5 - c / z;
+    } else {
+      c = z * (1.0 / 2 - z * (1.0 / 6 - z * (1.0 / 24 - z * (1.0 / 120 - z / 720))));
+      b = z * (1.0 / 6 - z * (1.0 / 24 - z * (1.0 / 120 - z / 720)));
+    }
+  }
+};
+
+template <int D>
+KOKKOS_INLINE_FUNCTION double length(const double* a) {
+  double s = 0.0;
+  for (int k = 0; k < D; ++k) s += a[k] * a[k];
+  return Kokkos::sqrt(s);
+}
+
+// (S . grad) U at the point p, where U is A: the change over a thousandth of S.
+template <int D, class Sampler>
+KOKKOS_INLINE_FUNCTION void along(const Sampler& U, const double* p, const double* S, const TracerValue& A, double t,
+                                  Square<D>& s, double* out) {
+  double q[3] = {p[0], p[1], p[2]};
+  for (int k = 0; k < D; ++k) q[k] += 1e-3 * S[k];
+  const TracerValue B = U.at(q, t, s);
+  for (int k = 0; k < D; ++k) out[k] = (B.u[k] - A.u[k]) / 1e-3;
+}
+
+// One time step of grain n, in U.parts() parts. w: its velocity; v: that of the flow at its place; g: the change of
+// v along the slip v - w. A grain that meets a wall stays there for good (w = kTracerGone), and so does one that
+// has left through an outlet.
+template <int D, class Sampler, class XView>
+struct GrainStep {
+  Sampler U;
+  XView x, v, w, g;
+  GrainLaw law;
+
+  KOKKOS_INLINE_FUNCTION void operator()(const int n) const {
+    if (w(n, 0) == kTracerGone) return;
+    double p[3] = {x(n, 0), x(n, 1), x(n, 2)}, u[3], V[3], G[3];
+    for (int k = 0; k < 3; ++k) u[k] = v(n, k), V[k] = w(n, k), G[k] = g(n, k);
+    const int m = U.parts(p);
+    const double h = 1.0 / m;
+    bool gone = false;
+    Square<D> s;
+    for (int part = 1; part <= m && !gone; ++part) {
+      const double t = part * h;
+      double q[3] = {p[0], p[1], p[2]}, S[3], G1[3] = {G[0], G[1], G[2]}, R0[3], R1[3];
+      for (int k = 0; k < D; ++k) S[k] = u[k] - V[k];
+      const double slip = length<D>(S);
+      double tau = law.response(slip);
+      const Relax r(h / tau);
+      for (int k = 0; k < D; ++k)  // first with the flow as it was
+        q[k] = p[k] + h * (V[k] + r.c * (u[k] + tau * law.a[k] - V[k]));
+      const TracerValue A = U.at(q, t, s);
+      const auto ends = [&](const TracerValue& E, int k) {  // R at both ends of the step, U going from u to E
+        const double f = law.a[k] + law.beta * (E.u[k] - u[k]) / h;
+        R0[k] = u[k] + tau * (f + law.beta * G[k]);
+        R1[k] = E.u[k] + tau * (f + law.beta * G1[k]);
+      };
+      for (int k = 0; k < D; ++k) {
+        ends(A, k);
+        S[k] = A.u[k] - V[k] - r.e * (R0[k] - V[k]) - r.c * (R1[k] - R0[k]);
+      }
+      along<D>(U, q, S, A, t, s, G1);
+      tau = law.response(0.5 * (slip + length<D>(S)));
+      const Relax c(h / tau);
+      for (int k = 0; k < D; ++k) {
+        ends(A, k);
+        q[k] = p[k] + h * (V[k] + c.c * (R0[k] - V[k]) + c.b * (R1[k] - R0[k]));
+      }
+      const TracerValue E = U.at(q, t, s);
+      if (!(E.d > 0.0)) {
+        gone = true;
+        stop(p, q, t, s);
+        break;
+      }
+      for (int k = 0; k < D; ++k) {
+        ends(E, k);
+        V[k] += c.e * (R0[k] - V[k]) + c.c * (R1[k] - R0[k]);
+        p[k] = q[k];
+        u[k] = E.u[k];
+        S[k] = u[k] - V[k];
+      }
+      along<D>(U, p, S, E, t, s, G);
+    }
+    for (int k = 0; k < D; ++k) x(n, k) = p[k], v(n, k) = u[k], w(n, k) = V[k], g(n, k) = G[k];
+    if (gone) w(n, 0) = kTracerGone;
+  }
+
+  // p becomes the last point in the fluid on the way from p to q, exactly on the face of the cells if the wall
+  // is one, or the first point in an outlet.
+  KOKKOS_INLINE_FUNCTION void stop(double* p, const double* q, double t, Square<D>& s) const {
+    double in = 0.0, out = 1.0, to[3] = {p[0], p[1], p[2]};
+    bool open = U.at(q, t, s).d == kAtOpen;
+    for (int i = 0; i < 40; ++i) {
+      const double mid = 0.5 * (in + out);
+      for (int k = 0; k < D; ++k) to[k] = p[k] + mid * (q[k] - p[k]);
+      const double d = U.at(to, t, s).d;
+      (d > 0.0 ? in : out) = mid;
+      if (!(d > 0.0)) open = d == kAtOpen;
+    }
+    for (int k = 0; k < D; ++k) {
+      p[k] += (open ? out : in) * (q[k] - p[k]);
+      const double face = Kokkos::round(128.0 * p[k]) / 128.0;  // of a cell of level 7 or coarser
+      if (!open && Kokkos::fabs(p[k] - face) < 2.0 * kWallSlack) p[k] = face;
+    }
+  }
+};
+
+// v and g of the grains from the state, as at the end of a step.
+template <int D, class Sampler, class XView>
+struct GrainStart {
+  Sampler U;
+  XView x, v, w, g;
+
+  KOKKOS_INLINE_FUNCTION void operator()(const int n) const {
+    if (w(n, 0) == kTracerGone) return;
+    const double p[3] = {x(n, 0), x(n, 1), x(n, 2)};
+    Square<D> s;
+    const TracerValue A = U.at(p, 1.0, s);
+    if (!(A.d > 0.0)) {  // the wall has come to it
+      w(n, 0) = kTracerGone;
+      return;
+    }
+    double S[3] = {0.0, 0.0, 0.0}, G[3] = {0.0, 0.0, 0.0};
+    if (w(n, 0) == kGrainNew)
+      for (int k = 0; k < 3; ++k) w(n, k) = A.u[k];
+    for (int k = 0; k < D; ++k) S[k] = A.u[k] - w(n, k);
+    along<D>(U, p, S, A, 1.0, s, G);
+    for (int k = 0; k < 3; ++k) v(n, k) = A.u[k], g(n, k) = G[k];
+  }
+};
+
 template <int D, class Exec>
 class Tracers {
  public:
@@ -390,10 +551,14 @@ class Tracers {
 
   bool any() const { return count() > 0; }
   int count() const { return int(x_.extent(0)); }
+  bool any_grains() const { return w_.extent(0) > 0; }
 
-  // with(fn) calls fn with the sampler of the flow as it is.
+  // with(fn) calls fn with the sampler of the flow as it is. diameter, density: 0 for tracers.
   template <class With>
-  int add(const std::vector<double>& start, const With& with) {
+  int add(const std::vector<double>& start, double diameter, double density, const With& with) {
+    const bool grains = diameter != 0.0 || density != 0.0;
+    if (grains && !(diameter > 0.0 && density > 0.0 && std::isfinite(diameter) && std::isfinite(density)))
+      throw std::invalid_argument("lattiflow::add_particles: give both the diameter and the density, each > 0, or none");
     if (start.empty() || start.size() % 3 != 0)
       throw std::invalid_argument("lattiflow::add_particles: the positions must be a list of points (x, y, z), "
                                   "at least one");
@@ -411,7 +576,7 @@ class Tracers {
       for (int a = 0; a < 3; ++a) h(old + k, a) = start[std::size_t(k) * 3 + a];
     Kokkos::deep_copy(x_, h);
     int outside = 0;
-    with([&](const auto& U) { outside = this->start(U, old); });
+    with([&](const auto& U) { outside = this->start(U, old, old + n); });
     if (outside > 0) {
       const auto hv = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), v_);
       int k = added.first;
@@ -421,6 +586,12 @@ class Tracers {
       not_in_the_fluid(k - old, &start[std::size_t(k - old) * 3]);
     }
     size_.push_back(n);
+    grain_.push_back({diameter, density});
+    if (grains || any_grains()) {
+      Kokkos::resize(w_, old + n);
+      Kokkos::resize(g_, old + n);
+      Kokkos::deep_copy(Kokkos::subview(w_, added, Kokkos::ALL), kGrainNew);
+    }
     return int(size_.size()) - 1;
   }
 
@@ -433,32 +604,73 @@ class Tracers {
     return std::vector<double>(h.data() + 3 * std::size_t(first), h.data() + 3 * std::size_t(first + size_[group]));
   }
 
-  // The velocity at the tracers from `first` on, from the state before a run. Returns how many are not in
+  // Over the grains that move: the largest Reynolds number, and the largest speed (cells per step). 0: tracers.
+  std::array<double, 2> limits(int group, double nu) const {
+    double slip = 0.0, speed = 0.0;
+    int first = 0;
+    for (int k = 0; k < group; ++k) first += size_.at(k);
+    if (grain_.at(group)[0] == 0.0) return {0.0, 0.0};
+    const XView v = v_, w = w_;
+    Kokkos::parallel_reduce(
+        "lattiflow::grain_limits", Kokkos::RangePolicy<Exec>(first, first + size_[group]),
+        KOKKOS_LAMBDA(const int n, double& a, double& b) {
+          if (w(n, 0) >= kTracerGone) return;
+          const double V[3] = {w(n, 0), w(n, 1), w(n, 2)}, S[3] = {v(n, 0) - V[0], v(n, 1) - V[1], v(n, 2) - V[2]};
+          a = Kokkos::fmax(a, length<D>(S));
+          b = Kokkos::fmax(b, length<D>(V));
+        },
+        Kokkos::Max<double>(slip), Kokkos::Max<double>(speed));
+    return {slip * grain_[group][0] / nu, speed};
+  }
+
+  // The velocity at the tracers `first` to `last`, from the state before a run. Returns how many are not in
   // the fluid: those stay where they are.
   template <class Sampler>
-  int start(const Sampler& U, int first = 0) const {
+  int start(const Sampler& U, int first, int last) const {
     int outside = 0;
-    Kokkos::parallel_reduce("lattiflow::tracers_start", Kokkos::RangePolicy<Exec>(first, count()),
+    Kokkos::parallel_reduce("lattiflow::tracers_start", Kokkos::RangePolicy<Exec>(first, last),
                             TracerStart<D, Sampler, XView>{U, x_, v_}, outside);
     return outside;
   }
+  // Before the first step of a run.
   template <class Sampler>
-  void step(const Sampler& U) const {
-    Kokkos::parallel_for("lattiflow::tracers", Kokkos::RangePolicy<Exec>(0, count()),
-                         TracerStep<D, Sampler, XView>{U, x_, v_});
+  void start_run(const Sampler& U) const {
+    each_kind([&](int first, int last, int grain) {
+      if (grain < 0)
+        this->start(U, first, last);
+      else
+        Kokkos::parallel_for("lattiflow::grains_start", Kokkos::RangePolicy<Exec>(first, last),
+                             GrainStart<D, Sampler, XView>{U, x_, v_, w_, g_});
+    });
+  }
+  // gravity and the viscosity nu of the flow: for the grains.
+  template <class Sampler>
+  void step(const Sampler& U, const std::array<double, 3>& gravity, double nu) const {
+    each_kind([&](int first, int last, int grain) {
+      if (grain < 0)
+        Kokkos::parallel_for("lattiflow::tracers", Kokkos::RangePolicy<Exec>(first, last),
+                             TracerStep<D, Sampler, XView>{U, x_, v_});
+      else
+        Kokkos::parallel_for("lattiflow::grains", Kokkos::RangePolicy<Exec>(first, last),
+                             GrainStep<D, Sampler, XView>{
+                                 U, x_, v_, w_, g_, GrainLaw(grain_[grain][0], grain_[grain][1], gravity, nu)});
+    });
   }
 
-  // In a checkpoint: the positions alone; run() starts from the velocity of the state.
+  // In a checkpoint: the positions, and the velocities of the grains; run() starts from the velocity of the state.
   std::string summary() const {
     std::string s;
-    for (int n : size_) s += (s.empty() ? "" : " + ") + std::to_string(n);
+    for (std::size_t k = 0; k < size_.size(); ++k)
+      s += (s.empty() ? "" : " + ") + std::to_string(size_[k]) + (grain_[k][0] > 0.0 ? " with a weight" : "");
     return s;
   }
   void save(CheckpointWriter& w) const {
     if (any()) write_view(w, x_);
+    if (any_grains()) write_view(w, w_);
   }
   void load(CheckpointReader& r) const {
     if (any()) read_view(r, x_, "positions of the particles");
+    if (any_grains()) read_view(r, w_, "velocities of the particles");
   }
 
  private:
@@ -468,8 +680,25 @@ class Tracers {
     throw std::invalid_argument("lattiflow::add_particles: point " + std::to_string(k) + ", (" + at +
                                 ") in cells, is not in the fluid (in a wall or a body, or outside the domain)");
   }
+  // fn(first, last, group) for each group of grains, and with group = -1 for the tracers between them.
+  template <class Fn>
+  void each_kind(const Fn& fn) const {
+    int first = 0, last = 0;
+    for (std::size_t k = 0; k < size_.size(); ++k) {
+      if (grain_[k][0] > 0.0) {
+        if (last > first) fn(first, last, -1);
+        fn(last, last + size_[k], int(k));
+        first = last + size_[k];
+      }
+      last += size_[k];
+    }
+    if (last > first) fn(first, last, -1);
+  }
+
   XView x_, v_;
+  XView w_, g_;            // GrainStep; empty without grains
   std::vector<int> size_;  // of each group
+  std::vector<std::array<double, 2>> grain_;  // diameter and density of each group, 0: tracers
 };
 
 }  // namespace lattiflow::detail

@@ -731,8 +731,12 @@ class Solver {
   // wall, to that of the wall. They do not enter walls and bodies with cells of their own; one that gets
   // into an outlet, or through a Velocity boundary, stays there. Not with porous zones, a Brinkman field
   // or the adjoint. std::invalid_argument if a point is not in the fluid.
-  virtual int add_particles(const std::vector<double>& start) {
-    (void)start;
+  //
+  // With a diameter (cells) and a density (over that of the fluid) they are small spheres that settle or
+  // rise under set_gravity() and lag behind the flow (docs/algorithms/particles.md). The flow does not feel
+  // them. One that meets a wall stays there for good. Not with two fluids, a viscosity per cell or a rotation.
+  virtual int add_particles(const std::vector<double>& start, double diameter = 0.0, double density = 0.0) {
+    (void)start, (void)diameter, (void)density;
     throw std::logic_error("lattiflow::add_particles: not available on this solver");
   }
   // Their positions now, as given to add_particles(). Crossings of periodic sides count: a tracer that
@@ -740,6 +744,12 @@ class Solver {
   virtual std::vector<double> particle_positions(int id) const {
     (void)id;
     throw std::logic_error("lattiflow::particle_positions: not available on this solver");
+  }
+  // Of the particles with a weight that still move, now: the largest Reynolds number |u - v| d / nu (the drag
+  // holds up to 800) and the largest speed in cells per step (above 1 they can pass through a thin wall).
+  virtual std::array<double, 2> particle_limits(int id) const {
+    (void)id;
+    throw std::logic_error("lattiflow::particle_limits: not available on this solver");
   }
   // ids: nx*ny*nz values, kFluid or an id from add_boundary() / add_porous().
   virtual void set_geometry(const std::vector<CellId>& ids) = 0;
