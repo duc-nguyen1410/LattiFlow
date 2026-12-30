@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <set>
 #include <tuple>
 #include <vector>
 
@@ -139,6 +140,41 @@ inline MarkerSet make_markers(const Polygon& poly, const Placement& p, double ma
     }
   }
   return merge_markers(m, max_spacing);
+}
+
+// Spring-mounted bodies: markers of a small weight on the fluid deep inside, one per 2^dim
+// cells (the delta function sums to 1 on that spacing too). They keep it from sloshing: sound
+// that runs to and fro inside the body, which the force on the body would feel through the
+// smooth surface; without them light bodies become unstable after some 10^4 steps. What they
+// give to the fluid inside is not part of the force on the body (spring_coupling.hpp).
+// inside: the centres of the cells inside; deep: the cells a quarter of the body (at least 3
+// cells) further along each axis are inside too. Nearer to the surface they would hold the
+// fluid there as well and change the motion of the body.
+inline constexpr double kInnerWeight = 0.0125;  // per cell
+inline void add_inner_markers(MarkerSet& ms, const std::vector<std::array<double, 3>>& inside, int dim) {
+  const auto cell = [](const std::array<double, 3>& p) {
+    return std::array<int, 3>{int(std::floor(p[0])), int(std::floor(p[1])), int(std::floor(p[2]))};
+  };
+  std::set<std::array<int, 3>> cells;
+  for (const auto& p : inside) cells.insert(cell(p));
+  int step[3] = {0, 0, 0};
+  for (int a = 0; a < dim && !inside.empty(); ++a) {
+    const auto [lo, hi] = std::minmax_element(inside.begin(), inside.end(),
+                                              [a](const auto& p, const auto& q) { return p[a] < q[a]; });
+    step[a] = std::max(3, int(((*hi)[a] - (*lo)[a] + 1) / 4));
+  }
+  for (const auto& p : inside) {
+    bool deep = true;
+    for (int a = 0; a < dim; ++a) {
+      std::array<int, 3> lo = cell(p), hi = lo;
+      lo[a] -= step[a];
+      hi[a] += step[a];
+      deep = deep && cell(p)[a] % 2 == 0 && cells.count(lo) && cells.count(hi);
+    }
+    if (!deep) continue;
+    ms.pos.push_back(p);
+    ms.weight.push_back(kInnerWeight * (1 << dim));
+  }
 }
 
 // Rigid motion of one body during the current time step.

@@ -10,8 +10,8 @@
 //                      dF_m = 2 rho_m (U_m - u_m)     (U_m: velocity of the body surface)
 //   3. IbmSpread       F_m += dF_m,  f(x) += dF_m w_m delta(x - X_m)
 // then stream-collide with f added to the body force, and
-//   4. IbmMove         move the markers with the body (spring-mounted bodies:
-//                      first IbmBodyForce and the dynamics of spring.hpp).
+//   4. IbmMove         move the markers with the body.
+// Spring-mounted bodies: spring_coupling.hpp, after the iterations.
 // The force on the body is -sum_m F_m w_m (plus the inertia of the fluid
 // enclosed by the body). Details: docs/algorithms/ibm.md, docs/methods.md §13.
 #pragma once
@@ -69,9 +69,12 @@ struct IbmMoments {
   FView f;  // post-collision populations of the previous step
   FlagView flags;
   ForcingT forcing;  // every force except the IBM field
-  MomView mom;       // (x, y, z, 4): rho, u0
+  MomView mom;       // (x, y, z, 4): rho, u0; with `change` (x, y, z, 7)
   int x0, y0, z0, bx, by;  // box origin (may be negative) and size in x, y
   int nx, ny, nz;
+  // Components 4..6: j + F_other - j*, the momentum the cell gains in this step by streaming
+  // and the other forces (j*: post-collision, step before). For spring_coupling.hpp.
+  bool change = false;
 
   KOKKOS_FUNCTION void operator()(const int idx) const {
     const int x = ((x0 + idx % bx) % nx + nx) % nx;
@@ -96,6 +99,13 @@ struct IbmMoments {
     mom(x, y, z, 1) = Real(ux);
     mom(x, y, z, 2) = Real(uy);
     mom(x, y, z, 3) = Real(uz);
+    if (!change) return;
+    for (int i = 0; i < S::Q; ++i) fs[i] = double(f(x, y, z, i));
+    double r, px, py, pz;
+    density_momentum<S>(fs, r, px, py, pz);
+    mom(x, y, z, 4) = Real(jx + fx - px);
+    mom(x, y, z, 5) = Real(jy + fy - py);
+    mom(x, y, z, 6) = Real(jz + fz - pz);
   }
 };
 
@@ -185,7 +195,7 @@ struct IbmMove {
 };
 
 // Force of the markers of body b on the body, -sum_m F_m w_m (an array
-// reduction over the markers; spring-mounted bodies, spring.hpp).
+// reduction over the markers; spring-mounted bodies).
 template <class MView, class WView, class IView>
 struct IbmBodyForce {
   using value_type = double[];

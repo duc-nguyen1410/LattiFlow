@@ -439,22 +439,28 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ibm_forcing(int L) {
 template <class S, class Exec, class Real, int B>
 template <class Body>
 auto RefinedKokkosSolver<S, Exec, Real, B>::inside_cells(const Body& body,
-    const Placement& place) const -> typename RefinedIbm<S, Exec, Real, B>::VolumeFn {
+    const Placement& place) const -> typename RefinedIbm<S, Exec, Real, B>::InsideFn {
   return [this, w = make_wall_body(kFluid, body, place)](int L) {
     Directions rest;
     rest.q = 1;
     const WallRaster r = rasterize_body(w, L, grid(L), D, rest);
-    return double(std::count(r.inside.begin(), r.inside.end(), 1));
+    std::vector<std::array<double, 3>> cells;
+    std::size_t c = 0;
+    for (int x = 0; x < r.n[0]; ++x)
+      for (int y = 0; y < r.n[1]; ++y)
+        for (int z = 0; z < r.n[2]; ++z)
+          if (r.inside[c++]) cells.push_back({r.lo[0] + x + 0.5, r.lo[1] + y + 0.5, r.lo[2] + z + 0.5});
+    return cells;
   };
 }
 
 template <class S, class Exec, class Real, int B>
 auto RefinedKokkosSolver<S, Exec, Real, B>::add_ibm(typename RefinedIbm<S, Exec, Real,
     B>::MarkerFn markers,
-    typename RefinedIbm<S, Exec, Real, B>::VolumeFn volume, const GeometryOptions& o) -> CellId {
+    typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const GeometryOptions& o) -> CellId {
   const CellId id = add_boundary({BoundaryType::Wall});  // an id only: no cell is marked
   try {
-    ibm_.add(id, std::move(markers), std::move(volume), o);
+    ibm_.add(id, std::move(markers), std::move(inside), o);
   } catch (...) {
     --next_id_;
     throw;

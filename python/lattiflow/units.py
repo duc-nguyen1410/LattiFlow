@@ -2194,9 +2194,8 @@ class Simulation:
               ``mass`` and ``stiffness``. Default: no damping;
             - ``dof``: the free axes, "y" (default), "x", "xy", ...
 
-            The motion is returned by :meth:`body_history`. Light bodies
-            (mass ratio about 1 and below) can be unstable:
-            docs/methods.md section 13.1.
+            The motion is returned by :meth:`body_history`. Checked in 2D
+            for a mass ratio of 0.5 and above: docs/methods.md section 13.1.
         porosity : float, optional
             Fraction eps of the volume that holds fluid, above 0 and at most 1.
             The cells with their centre in the shape become a porous zone:

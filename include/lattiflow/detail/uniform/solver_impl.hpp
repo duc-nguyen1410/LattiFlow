@@ -82,6 +82,7 @@
 
 #include "lattiflow/detail/bodies/ibm.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/bodies/spring_coupling.hpp"
 
 namespace lattiflow::detail {
 
@@ -1228,10 +1229,11 @@ class KokkosSolver final
     double volume;        // enclosed volume (cells)
     double radius;        // largest distance of a marker from the centre
     double v_last[3];     // velocity in the previous step
-    double inertia[3];    // volume * change of velocity in the last step
+    double inertia[3];    // of the enclosed fluid in the last step: volume * change of velocity
     double c0[3];         // centre when the body was added
     bool spring;          // spring-mounted: free axes follow dyn
     SpringBody dyn;
+    MView inside;  // spring-mounted: a point in each cell inside, from the centre
     std::vector<BodyRecord> history;  // spring-mounted bodies: one record per step
   };
 
@@ -1252,8 +1254,7 @@ class KokkosSolver final
 
   CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const GeometryOptions& o);
 
-  // Spring mount (spring.hpp); the fluid inside the body (density 1,
-  // volume = cells inside) moves with it.
+  // Spring mount (spring.hpp).
   static void check_spring(const SpringMount& sp) {
     if (sp.stiffness < 0 || sp.damping < 0)
       throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
@@ -1270,9 +1271,9 @@ class KokkosSolver final
   // the forces were computed at for boundary_force().
   void ibm_move();
 
-  // Spring-mounted bodies: advance the dynamics (spring.hpp) over the step
-  // just taken under the IBM force of that step, and put the displacement of
-  // the step in V for IbmMove (ibm_move() then restores the velocity).
+  // Spring-mounted bodies, after the IBM force at their old velocity: their new
+  // velocity and the IBM force at it (spring_coupling.hpp). Puts the displacement
+  // of the step in V for IbmMove (ibm_move() then restores the velocity).
   void spring_step();
 
   std::array<double, 6> ibm_force(int b, std::array<double, 3> centre) const;
@@ -1359,7 +1360,9 @@ class KokkosSolver final
   BView ib_state_;
   typename BView::host_mirror_type ib_state_host_;
   CView ib_field_[3];
-  FView ib_mom_;  // (x, y, z, 4): rho and velocity without the IBM force
+  CView ib_unit_[3];     // spring-mounted bodies: IBM force field and marker
+  MView ib_unit_force_;  // forces for the velocity 1 (spring_coupling.hpp)
+  FView ib_mom_;  // (x, y, z, 4 or 7): rho and velocity without the IBM force (IbmMoments)
   bool has_springs_ = false;
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};

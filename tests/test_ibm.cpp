@@ -16,8 +16,11 @@
 //     (R2): it oscillates at f_n sqrt(m / (m + C_A m_f)), with the potential-
 //     flow added mass C_A = (R2^2 + R1^2) / (R2^2 - R1^2) plus the Stokes-Wang
 //     viscous part 4 / sqrt(pi beta), beta = D^2 / (nu T).
+//  7. The same cylinder at the mass ratios 0.5, 1 and 2: the first swing against the
+//     exact solution of the linear flow equations.
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <vector>
 
 #include "lattiflow/geometry.hpp"
@@ -253,11 +256,13 @@ void spring_free_decay() {
           "max error ratio for dt / 2 = %.3f (second order: 4)", err_max[0][z] / err_max[1][z]);
 }
 
-void spring_in_fluid(Device d) {
-  // T_n far above the acoustic crossing time of the box (about 200 steps)
-  constexpr int N = 128, steps = 12000;
-  constexpr double R1 = 12, R2 = 60, tau = 0.52, mstar = 2, Tn = 3000, v0 = 0.005;
-  const double c = N / 2.0, mf = M_PI * R1 * R1, m = mstar * mf;
+// A spring-mounted cylinder (R1 = 12) in fluid at rest inside a circular wall (R2 = 60)
+// starts with the velocity v0. T_n is far above the acoustic crossing time of the box
+// (about 200 steps).
+std::unique_ptr<lattiflow::Solver> release_in_circle(Device d, double mstar, CellId& cyl, int steps) {
+  constexpr int N = 128;
+  constexpr double R1 = 12, R2 = 60, tau = 0.52, Tn = 3000, v0 = 0.005;
+  const double c = N / 2.0, m = mstar * M_PI * R1 * R1;
   auto sim = lattiflow::make_solver(config2d(d, N, N, tau));
   const CellId wall = sim->add_boundary({BoundaryType::Wall});
   std::vector<CellId> ids(sim->num_cells(), lattiflow::kFluid);
@@ -270,8 +275,16 @@ void spring_in_fluid(Device d) {
   o.velocity = {0, v0, 0};  // initial velocity on the free axis y
   o.spring.mass = m;
   o.spring.stiffness = m * std::pow(2 * M_PI / Tn, 2);
-  const CellId cyl = sim->add_geometry(lattiflow::circle_polygon({c, c}, R1, 256), o);
+  cyl = sim->add_geometry(lattiflow::circle_polygon({c, c}, R1, 256), o);
   sim->run(steps);
+  return sim;
+}
+
+void spring_in_fluid(Device d) {
+  constexpr int steps = 12000;
+  constexpr double R1 = 12, R2 = 60, tau = 0.52, mstar = 2, Tn = 3000;
+  CellId cyl;
+  const auto sim = release_in_circle(d, mstar, cyl, steps);
   const auto h = sim->body_history(cyl);
   // moving average over 101 steps: removes the step-to-step jitter of the
   // explicit coupling before the zero crossings are taken
@@ -298,6 +311,27 @@ void spring_in_fluid(Device d) {
         "4 / sqrt(pi beta))", std::abs(CA - CA_ref));
 }
 
+// 7. First swing against the exact solution of the linear flow equations between two
+// cylinders (Bessel functions; the body starts with v0, the fluid at rest).
+void light_bodies(Device d) {
+  struct Case { double mstar, peak, trough; };  // y / (v0 T_n)
+  std::printf("Light spring-mounted cylinders, first swing y / (v0 T_n) against the exact linear flow:\n");
+  for (const Case& c : {Case{0.5, 0.0609, -0.0343}, Case{1, 0.0836, -0.0555}, Case{2, 0.1070, -0.0819}}) {
+    CellId cyl;
+    const auto sim = release_in_circle(d, c.mstar, cyl, 5000);
+    double hi = 0, lo = 0;
+    for (const auto& r : sim->body_history(cyl)) {
+      hi = worst(hi, r.displacement[1]);
+      lo = -worst(-lo, -r.displacement[1]);
+    }
+    hi /= 0.005 * 3000;
+    lo /= 0.005 * 3000;
+    std::printf("  m* = %g: %.4f, then %.4f (exact %.4f, %.4f)\n", c.mstar, hi, lo, c.peak, c.trough);
+    check(std::abs(hi / c.peak - 1) < 0.05, "first maximum: %.3f relative", std::abs(hi / c.peak - 1));
+    check(std::abs(lo / c.trough - 1) < 0.05, "first minimum: %.3f relative", std::abs(lo / c.trough - 1));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -310,6 +344,7 @@ int main(int argc, char** argv) {
   galilean(Device::CPU);  // the CPU backend runs the same kernels
   spring_free_decay();
   spring_in_fluid(fast);
+  light_bodies(fast);
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }

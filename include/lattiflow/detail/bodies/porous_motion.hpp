@@ -423,7 +423,6 @@ class PorousMotion {
         throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
       b.spring = true;
       b.dyn.m = o.spring.mass;  // the solid matrix; the pore fluid acts through the drag
-      b.dyn.m_fluid = 0;
       b.dyn.k = o.spring.stiffness;
       b.dyn.c = 2 * o.spring.damping * std::sqrt(o.spring.stiffness * o.spring.mass);
       for (int a = 0; a < 3; ++a) {
