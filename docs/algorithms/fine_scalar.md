@@ -64,6 +64,19 @@ through the last four cells of 0.8 lengths
 
 Here the gain is small: the ice still freezes in coarse cells.
 
+Ice above salt water that a warm plate stirs: Rayleigh number $10^6$, Prandtl number 7, salt 100 times slower than heat, two dimensions,
+values after 30 units of time, the speed and the spread of the salinity as means over the second half; one run each on an RTX 2000
+Ada, double precision:
+
+| Cells across the height | Water gained | Mean speed | Spread of the salinity | Run time |
+|---|---|---|---|---|
+| 64 | 0.0880 | 0.0749 | 0.183 | 10 s |
+| 64, the salt 2 times finer | 0.0887 | 0.0862 | 0.200 | 11 s |
+| 64, the salt 4 times finer | 0.0887 | 0.0871 | 0.209 | 20 s |
+| 128 | 0.0893 | 0.0895 | 0.209 | 34 s |
+| 128, the salt 2 times finer | 0.0891 | 0.0893 | 0.219 | 44 s |
+| 256 | 0.0893 | 0.0920 | 0.221 | 95 s |
+
 ## Limits
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
