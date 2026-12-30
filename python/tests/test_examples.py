@@ -174,6 +174,13 @@ def test_dam_break(tmp_path):
     picture(tmp_path / "build" / "dam_break.png")
 
 
+def test_dam_break_3d(tmp_path):
+    out = run(tmp_path, "dam_break.py", "--cells", "12", "--reynolds", "150", "--time", "1.5", "--width", "0.5")
+    front, change = numbers(rf"Z = {NUM}; the amount of water changed by {NUM} %", out)
+    assert 1.5 < front < 1.61 and abs(change) < 1e-9        # measured 1.555 (2D, without side walls: 1.683)
+    picture(tmp_path / "build" / "dam_break.png")
+
+
 def test_rising_bubble(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--cells", "16", "--time", "1")
     speed, _, _, _, height, _, round_start = numbers(

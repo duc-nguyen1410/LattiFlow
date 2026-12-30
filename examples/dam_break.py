@@ -1,13 +1,14 @@
 """Dam break: a column of water falls and runs along the floor, against the measurements of Martin & Moyce (1952).
 
     python examples/dam_break.py [--device gpu|cpu] [--reynolds 500] [--cells 32] [--time 4]
-                                 [--adaptive] [--max-level 2] [--gif PATH]
+                                 [--width 1] [--adaptive] [--max-level 2] [--gif PATH]
 
 A column of water, width a = 0.05715 m (2.25 inches) and height 2 a, stands in
 the left corner of a tank with air above it. At time 0 it is let go: it falls,
 and a thin tongue of water runs along the floor. The surface is that of two
 fluids with the density ratio of water and air (Simulation.add_phase_field):
-the air is computed too. Two dimensions, no-slip walls on all sides.
+the air is computed too. Two dimensions, no-slip walls on all sides. With
+--width W the run is in 3D: a channel W a wide, with a no-slip wall on each side.
 
     Z = z / a            distance of the front from the left wall
     T = t sqrt(2 g / a)  time
@@ -47,6 +48,7 @@ p.add_argument("--device", default="auto")
 p.add_argument("--reynolds", type=float, default=500.0, help="sqrt(2 g a) a / viscosity of the water")
 p.add_argument("--cells", type=int, default=32, help="cells across the width a of the column")
 p.add_argument("--time", type=float, default=4.0, help="length of the run, in T = t sqrt(2 g / a)")
+p.add_argument("--width", type=float, help="run in 3D, in a channel this wide between two side walls, in units of a")
 p.add_argument("--adaptive", action="store_true", help="fine cells only around the surface, in blocks that follow it")
 p.add_argument("--max-level", type=int, default=2, help="with --adaptive: how often the cells are halved")
 p.add_argument("--gif", metavar="PATH", help="also save an animation")
@@ -61,21 +63,29 @@ Re, a, g = args.reynolds, 0.05715, 9.81
 U, t_unit = np.sqrt(2 * g * a), np.sqrt(a / (2 * g))
 water = U * a / Re                                      # kinematic viscosity
 level = args.max_level if args.adaptive else 0
+side = (args.width * a,) if args.width else ()          # the third direction, in 3D only
 
-sim = lf.Simulation((8 * a, 3 * a), ref_length=a, cells=args.cells // 2**level, ref_velocity=U, lattice_velocity=0.02,
-                    viscosity=water, density=1.2, periodic=(False, False), collision="trt",
+sim = lf.Simulation((8 * a, 3 * a, *side), ref_length=a, cells=args.cells // 2**level, ref_velocity=U, lattice_velocity=0.02,
+                    viscosity=water, density=1.2, periodic=(False,) * (2 + len(side)), collision="trt",
                     refine=[] if args.adaptive else None, device=args.device, precision="double")
 # air first, then water; surface tension in N/m
 sim.add_phase_field(density=(1.2, 1000.0), viscosity=(100 * water, water), surface_tension=0.072, scheme="weno5")
-sim.set_gravity((0.0, -g))
+sim.set_gravity((0.0, -g, 0.0)[:2 + len(side)])
 if args.adaptive:
     sim.set_adaptive_refinement(max_level=level)        # the finest level lies around the surface
-sim.set_phase(distance=lambda x, y: np.minimum(a - x, 2 * a - y))   # positive in the water
+sim.set_phase(distance=lambda x, y, *z: np.minimum(a - x, 2 * a - y))   # positive in the water
 print(sim)
 
-x, y = (np.ravel(c) / a for c in sim.coordinates())
+x, y = (np.ravel(c) / a for c in sim.coordinates()[:2])
 start = sim.phase().sum()
-rows, shapes = [], [(0.0, sim.phase())]
+
+
+def middle(f):
+    """In 3D the plane in the middle of the channel, in 2D all of f."""
+    return f[:, :, f.shape[2] // 2].copy() if side else f
+
+
+rows, shapes = [], [(0.0, middle(sim.phase()))]
 
 
 def front(f):
@@ -87,8 +97,8 @@ def front(f):
 
 def sample(run):
     f = sim.phase()
-    rows.append((sim.time / t_unit, front(f), f.sum() / start - 1))
-    shapes.append((rows[-1][0], f))
+    shapes.append((sim.time / t_unit, middle(f)))
+    rows.append((shapes[-1][0], front(shapes[-1][1]), f.sum() / start - 1))
 
 
 every = sim.units.steps(0.1 * t_unit)
