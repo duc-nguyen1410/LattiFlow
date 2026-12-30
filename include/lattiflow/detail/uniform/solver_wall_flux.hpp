@@ -46,6 +46,18 @@ double KokkosSolver<S, Exec, Real>::fv_wall_flux(CellId id, int s, const CView& 
   const TableView table = table_;
   const CView nut = eddy > 0 ? fv_nut_ : CView();
   const Real step = Real(dt), D = Real(scalars_[s].diffusivity), share = Real(eddy);
+  if (scalars_[s].fine.data() != nullptr) {  // c: on the finer cells
+    const int r = fine_.r;
+    const FineCells<S::dim, CView> cells{c, r};
+    return sum_wall_faces(id, KOKKOS_LAMBDA(int x, int y, int z, int i) {
+      double sum = 0;
+      int n = 0;
+      cells.side(x, y, z, {-SS::cx(i), -SS::cy(i), -SS::cz(i)}, [&](const Real& value) {
+        sum += detail::fv_wall_flux<Real>(table(id), s, value, step * D * r, step), ++n;
+      });
+      return sum / n;
+    });
+  }
   return sum_wall_faces(id, KOKKOS_LAMBDA(int x, int y, int z, int) {
     const Real d = step * D + (nut.data() != nullptr ? share * nut(x, y, z) : Real(0));
     return detail::fv_wall_flux<Real>(table(id), s, c(x, y, z), d, step);
@@ -180,7 +192,7 @@ double KokkosSolver<S, Exec, Real>::scalar_flux(CellId id, int s) {
     if (r.id == id && r.s == s) {
       if (r.end == time_step_) return r.sum / r.steps;
       return area_flux_sum(id, s) +
-             (sc.fv ? fv_wall_flux(id, s, sc.c, 1.0, fv_eddy_share(s)) : lattice_wall_flux(id, s, sc.h));
+             (sc.fv ? fv_wall_flux(id, s, sc.fine.data() ? sc.fine : sc.c, 1.0, fv_eddy_share(s)) : lattice_wall_flux(id, s, sc.h));
     }
   fluxes_.entries.push_back({id, s, sc.fv});
   return scalar_flux(id, s);

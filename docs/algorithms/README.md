@@ -68,6 +68,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [scalar.md](scalar.md) | `detail/cell/scalar.hpp`, `detail/cell/eddy_diffusivity.hpp` | temperature / concentration; eddy diffusivity with the Smagorinsky model |
 | [formula.md](formula.md) | `detail/formula/formula.hpp`, `force_formula.hpp`, `viscosity.hpp`; `python/lattiflow/reactions.py` | functions of the user in every cell: reactions, viscosity, force, source |
 | [weno_scalar.md](weno_scalar.md) | `detail/cell/weno_scalar.hpp`, `link_flux.hpp`, `scalar_bounds.hpp`, `refined_weno.hpp`, `refined_weno_advance.hpp`, `refined_weno_bounds.hpp` | finite-volume scalars (MUSCL with a limiter, WENO5-Z and others; a Runge-Kutta step every few flow steps) |
+| [fine_scalar.md](fine_scalar.md) | `detail/uniform/solver_fine_scalar.hpp`, `detail/cell/fine_scalar.hpp` | a finite-volume scalar on cells 2 or 4 times finer than those of the flow |
 
 **Around the time step**
 

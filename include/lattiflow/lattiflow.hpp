@@ -813,7 +813,12 @@ class Solver {
   // scalar diffuses with diffusivity + nu_t / turbulent_prandtl, nu_t the eddy viscosity of the flow
   // in the same cell and step (for salt it is the turbulent Schmidt number). 0: none, the scalar
   // keeps its diffusivity.
-  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0) {
+  // finer: 2 or 4 puts the scalar on cells that many times finer in each direction than those of the flow
+  // (docs/algorithms/fine_scalar.md). Weno5 without turbulent_prandtl; all scalars with finer > 1 have the
+  // same number. The run needs walls, free-slip or periodic sides, and no bounds for this scalar. The flow, the
+  // other scalars, a reaction and the output see the mean over the finer cells, ice the finer cells beside it.
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0, int finer = 1) {
+    if (finer != 1) throw std::logic_error("lattiflow::add_scalar: finer needs the regular Solver on one device");
     if (scheme == ScalarScheme::Lattice && turbulent_prandtl == 0.0) return add_scalar(diffusivity);
     if (scheme == ScalarScheme::Lattice)
       throw std::logic_error("lattiflow::add_scalar: an eddy diffusivity (turbulent_prandtl) needs "
@@ -847,8 +852,14 @@ class Solver {
   virtual ScalarScheme scalar_scheme(int /*s*/ = 0) const { return ScalarScheme::Lattice; }
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;
-  virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;  // (nx, ny, nz)
+  // (nx, ny, nz) values, or for a scalar with finer = r > 1 also (r nx, r ny, r nz), in 2D (r nx, r ny, 1)
+  virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;
   virtual std::vector<double> scalar(int s = 0) const = 0;                   // (nx, ny, nz)
+  virtual int scalar_finer(int /*s*/ = 0) const { return 1; }                // finer of add_scalar()
+  // The values on the finer cells of a scalar with finer > 1.
+  virtual std::vector<double> finer_scalar(int /*s*/ = 0) const {
+    throw std::logic_error("lattiflow::finer_scalar: the scalar has no finer cells (finer of add_scalar)");
+  }
   // sum over fluid cells (finite-volume scalar: of rho C)
   virtual double total_scalar(int s = 0) const = 0;
   // Source term of scalar s (ScalarSource above); a default ScalarSource
@@ -1018,9 +1029,6 @@ class Solver {
   // fv_adaptive_window(): the m that run() would choose for the present state; margin: a
   // shorter one for a window that will be fixed, from the sum above.
   virtual void set_fv_window(int /*steps*/) { no_fv("set_fv_window"); }
-  // Internal, trial of plan 0.6.0 B5 (solver_fine_scalar.hpp): the values on the finer cells.
-  virtual std::vector<double> fine_scalar(int /*s*/) const { throw std::logic_error("fine_scalar: not here"); }
-  virtual void set_fine_scalar(const std::vector<double>&, int /*s*/) { throw std::logic_error("set_fine_scalar: not here"); }
   virtual int fv_window() const { return 0; }
   virtual int fv_adaptive_window(bool /*margin*/ = false) {
     no_fv("fv_adaptive_window");

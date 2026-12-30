@@ -38,6 +38,7 @@ FEATURES = {
     "scalars": ("scalars", lambda s: s._c.num_scalars > 0),
     "fv": ('a finite-volume scalar (scheme="fv", "weno5", ...)',
            lambda s: bool(getattr(s, "_weno_scalars", ()))),
+    "finer": ("a scalar on finer cells (finer= of add_scalar)", _used("finer")),
     "reaction": ("a reaction (set_reaction)", lambda s: bool(s._reactions)),
     "source": ("a scalar source (set_scalar_source)", lambda s: any(s._sources.values())),
     "two_fluids": ("two fluids (a phase field, add_phase_field)", lambda s: s._c.has_phase_field),
@@ -55,6 +56,7 @@ FEATURES = {
     "interpolated": ("a shape with an interpolated wall (add_geometry)", _used("interpolated")),
     "porous": ("porous zones and porous shapes", _used("porous")),
     "moving_porous": ("a porous shape that moves", _used("moving_porous")),
+    "inlet": ('a "velocity" boundary (an inlet)', _kind("inlet")),
     "pressure": ("a pressure boundary", _kind("pressure")),
     "pressure_extrapolated": ('a "pressure_extrapolated" boundary', _kind("pressure_extrapolated")),
     "outflow": ('an "outflow" boundary', _kind("outflow")),
@@ -82,6 +84,7 @@ _LAYER = "both act through the same force of the time step, not together"
 _NU = "it reads one viscosity for all cells"
 _ECS = "its state holds only the flow and the scalars, without it"
 _WALLS = 'use walls or periodic faces'
+_FINER = "the fluid that crosses the boundary has no value on the finer cells"
 _STAIRCASE = 'use method="staircase" for a shape at rest'
 _BGK = 'use collision="bgk" or "trt"'
 _ICE = "its cells change between water and ice, which the feature does not know"
@@ -126,6 +129,13 @@ NOT_TOGETHER = [
     ("porous", "fv", "", "its fluxes do not see the porosity", 'use scheme="lattice"'),
     ("moving_porous", "fv", "", "its fluxes do not see the porosity", 'use scheme="lattice"'),
     ("brinkman", "fv", "", "its fluxes do not see the solid cells", 'use scheme="lattice"'),
+    # a scalar on finer cells
+    ("finer", "inlet", "", _FINER, _WALLS),
+    ("finer", "pressure", "", _FINER, _WALLS),
+    ("finer", "pressure_extrapolated", "", _FINER, _WALLS),
+    ("finer", "outflow", "", _FINER, _WALLS),
+    ("finer", "zero_gradient", "", _FINER, _WALLS),
+    ("finer", "ecs", "", "its state holds the scalars on the cells of the flow", "leave finer= out"),
     # sponge, drag, rotation
     ("sponge", "drag", "", _LAYER, ""),
     ("sponge", "rotation", "2D", _LAYER, ""),
@@ -246,7 +256,7 @@ def conflicts(solver) -> list:
     return [row for row in NOT_TOGETHER if row[0] in now and row[1] in now and _applies(row[2], solver)]
 
 
-_KIND_KEYS = {"pressure": "pressure", "outlet": "pressure", "outflow": "outflow", "zero_gradient": "zero_gradient",
+_KIND_KEYS = {"velocity": "inlet", "inlet": "inlet", "pressure": "pressure", "outlet": "pressure", "outflow": "outflow", "zero_gradient": "zero_gradient",
               "pressure_extrapolated": "pressure_extrapolated", "free_slip": "slip", "symmetry": "slip",
               "stress_free": "slip", "partial_slip": "slip"}
 

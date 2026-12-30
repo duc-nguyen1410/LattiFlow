@@ -37,8 +37,15 @@ int KokkosSolver<S, Exec, Real>::add_scalar(double diffusivity) {
 
 template <class S, class Exec, class Real>
 int KokkosSolver<S, Exec, Real>::add_scalar(double diffusivity, ScalarScheme scheme,
-    double turbulent_prandtl) {
+    double turbulent_prandtl, int finer) {
   check_turbulent_prandtl(turbulent_prandtl, cfg_.smagorinsky);
+  if (finer != 1 && finer != 2 && finer != 4)
+    throw std::invalid_argument("lattiflow::add_scalar: finer must be 1, 2 or 4");
+  if (finer > 1 && (scheme != ScalarScheme::Weno5 || turbulent_prandtl > 0.0))
+    throw std::invalid_argument("lattiflow::add_scalar: finer needs the scheme weno5 without turbulent_prandtl");
+  if (finer > 1 && fine_.r > 1 && fine_.r != finer)
+    throw std::invalid_argument("lattiflow::add_scalar: all scalars on finer cells need the same finer, here " +
+                                std::to_string(fine_.r));
   if (scheme == ScalarScheme::Lattice) {
     const int s = add_scalar(diffusivity);
     scalars_[s].prandtl = turbulent_prandtl;
@@ -50,7 +57,8 @@ int KokkosSolver<S, Exec, Real>::add_scalar(double diffusivity, ScalarScheme sch
   if (int(scalars_.size()) >= kMaxScalars)
     throw std::runtime_error("lattiflow::add_scalar: at most " + std::to_string(kMaxScalars) +
                              " scalars are supported");
-  const std::size_t need = fv_scalar_bytes() + (any_fv() ? 0 : fv_work_bytes());
+  const std::size_t need = fv_scalar_bytes() + (any_fv() ? 0 : fv_work_bytes()) +
+                           (finer > 1 ? fine_bytes(finer, fine_.r == 1) : 0);
   const std::size_t avail = free_device_bytes<Exec>();
   if (need > avail)
     throw std::runtime_error("lattiflow::add_scalar: needs " + std::to_string(need / 1073741824.0) +
@@ -79,7 +87,7 @@ int KokkosSolver<S, Exec, Real>::add_scalar(double diffusivity, ScalarScheme sch
     fv_ex_ = CView("lattiflow::fv_exchange", cfg_.nx, cfg_.ny, cfg_.nz);
     fv_js_ = FView("lattiflow::fv_links", cfg_.nx, cfg_.ny, cfg_.nz, S::dim);
   }
-  fine_setup(f);
+  if (finer > 1) fine_setup(f, finer);
   scalars_.push_back(f);
   return int(scalars_.size()) - 1;
 }
@@ -130,6 +138,12 @@ void KokkosSolver<S, Exec, Real>::set_scalar_uniform(double value, int s) {
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_scalar(const std::vector<double>& values, int s) {
   ScalarField& sc = field(s, "set_scalar");
+  if (sc.fine.data() && values.size() == sc.fine.size()) {
+    set_fine_scalar(values, sc);
+    if (is_ice_salt(s)) fill_heat(true);
+    Kokkos::fence();
+    return;
+  }
   if (values.size() != std::size_t(cells_))
     throw std::invalid_argument("lattiflow::set_scalar: got " + std::to_string(values.size()) +
                                 " values, expected nx*ny*nz = " + std::to_string(cells_));

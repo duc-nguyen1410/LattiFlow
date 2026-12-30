@@ -51,6 +51,7 @@ def ice(s):
 SWITCH = {
     "scalars": lambda s: s.add_scalar(0.05),
     "fv": lambda s: s.add_scalar(0.04, scheme="weno5"),
+    "finer": lambda s: s.add_scalar(0.01, scheme="weno5", finer=2),
     "reaction": lambda s: s.set_reaction(s.add_scalar(0.05), lambda c0: -0.01 * c0),
     "source": lambda s: s.set_scalar_source(s.add_scalar(0.05), rate=1e-4),
     "two_fluids": lambda s: s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3),
@@ -65,6 +66,7 @@ SWITCH = {
     "interpolated": body(0, 1),
     "porous": body(1, 1, porosity=0.5, permeability=1.0),
     "moving_porous": body(1, 0, moves=True, porosity=0.5, permeability=1.0),
+    "inlet": boundary("velocity", velocity=(0.001, 0.0, 0.0)),
     "pressure": boundary("pressure"),
     "pressure_extrapolated": boundary("pressure_extrapolated"),
     "outflow": boundary("outflow"),
@@ -80,7 +82,7 @@ SWITCH = {
         lf.formula(lambda x: (1e-7 + 0.0 * x, 0.0 * x, 0.0 * x)[:s.dim])),
     "adaptive": lambda s: s.set_adaptive_refinement(vorticity=0.01, velocity=0.1, max_level=1, every=1),
 }
-FACES = {"pressure", "pressure_extrapolated", "outflow", "zero_gradient", "slip", "profile"}
+FACES = {"inlet", "pressure", "pressure_extrapolated", "outflow", "zero_gradient", "slip", "profile"}
 NAMES = [*CONFIG, *SWITCH]
 ELSEWHERE = {"corrected", "planes", "buoyancy_field", "sponge_scalar", "moving", "ecs"}
 
@@ -102,7 +104,7 @@ def build(grid, keys, dim=2, device="cpu"):
     for key in keys:
         if key == "adaptive" and "two_fluids" in keys:  # the blocks follow the interface: no limit of the vorticity
             s.set_adaptive_refinement(max_level=1)
-        elif key == "reaction" and "fv" in keys:  # beside such a scalar only one of its kind can react
+        elif key == "reaction" and {"fv", "finer"} & set(keys):  # beside such a scalar only one of its kind can react
             s.set_reaction(s.add_scalar(0.04, scheme="weno5"), lambda c0: -0.01 * c0)
         elif key in SWITCH and key not in FACES:
             SWITCH[key](s)
@@ -123,7 +125,7 @@ def run(s):
 
 def row(grid, a, b, dim):
     """The rows of the table that hold for the pair; a feature brings those that it implies."""
-    implied = {"fv": {"scalars"}, "reaction": {"scalars"}, "source": {"scalars"}, "drag_per_axis": {"drag"},
+    implied = {"fv": {"scalars"}, "finer": {"fv", "scalars"}, "profile": {"inlet"}, "reaction": {"scalars"}, "source": {"scalars"}, "drag_per_axis": {"drag"},
                "force_formula": {"force_field"}, "grains": {"particles"}}
     one, two = {a} | implied.get(a, set()), {b} | implied.get(b, set())
     return [r for r in co.NOT_TOGETHER if r[2] in ("", grid, f"{dim}D")
@@ -148,10 +150,11 @@ def test_every_pair(device, dim, grid, key, monkeypatch):
     for other in NAMES[NAMES.index(key) + 1:]:
         if CONFIG.get(key, {}).keys() & CONFIG.get(other, {}).keys() or {key, other} == {"drag", "drag_per_axis"}:
             continue
-        if (grid == "regular" and "adaptive" in (key, other)) or (  # not there at all: two fluids on it in 3D
+        if (grid == "regular" and "adaptive" in (key, other)) or (
+                grid == "refined" and "finer" in (key, other)) or (  # not there at all: two fluids on it in 3D
                 (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):
             continue
-        if "ice" in (key, other) and {key, other} & ({"scalars", "fv"} | ({"source", "reaction"} if grid == "refined" else set())):
+        if "ice" in (key, other) and {key, other} & ({"scalars", "fv", "finer"} | ({"source", "reaction"} if grid == "refined" else set())):
             continue  # no scalars but the temperature and the salt (test_ice.py)
         no = row(grid, key, other, dim)
         for keys in ([key, other], [other, key]):

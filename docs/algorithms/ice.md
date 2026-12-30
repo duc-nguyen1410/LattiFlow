@@ -53,6 +53,8 @@ a quadratic equation for $\varphi$ (`IceLaw::state()`). The step has these addit
   (`ice_exchange()`).
 - **Corners.** Between two ice cells that touch at a corner the flow passes on a diagonal link, but the finite volumes
   have no face there. `ice_corners()` moves the salt of that water.
+- **Salt on finer cells** (`finer=` of `add_scalar`): the melting point and the exchange use the fine cells at the ice
+  ([fine_scalar.md](fine_scalar.md#with-ice)).
 - **Freezing starts at ice or a wall.** Water away from them stays water and can be colder than its melting point.
 
 The salt of water and ice together, `total_scalar()` of the salinity, is kept to round-off. Strong freezing makes

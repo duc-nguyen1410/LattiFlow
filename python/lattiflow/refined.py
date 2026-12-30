@@ -1523,7 +1523,7 @@ class RefinedSolver:
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
                    reference: float = 0.0, scheme="lattice", bounds=None,
-                   turbulent_prandtl: float | None = None) -> int:
+                   turbulent_prandtl: float | None = None, finer: int = 1) -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
         Returns its index. Before or after :meth:`build`.
@@ -1544,7 +1544,12 @@ class RefinedSolver:
         ``turbulent_prandtl``: an eddy diffusivity ``nu_t / turbulent_prandtl``
         on top of ``diffusivity``, with ``smagorinsky`` > 0 (see
         :meth:`Solver.add_scalar`); the filter width of ``nu_t`` is the cell
-        size of each level."""
+        size of each level.
+
+        ``finer``: only 1; cells of its own for a scalar need a regular grid."""
+        if finer != 1:
+            raise NotImplementedError("a scalar on finer cells (finer= of add_scalar) needs a regular grid: "
+                                      "leave refine= or finer= out")
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"))
         i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))

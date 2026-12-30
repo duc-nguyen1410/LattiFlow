@@ -760,9 +760,10 @@ class Simulation:
         :meth:`Units.to_lattice`) as one of the solver's cell coordinates."""
         return lambda *pts: self.units.to_lattice(f(*self._in_metres(pts)), kind)
 
-    def _on_solver_cells(self, f):
-        """A function of the solver's cell coordinates at its (level-0) cell centres."""
-        return f(*_np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
+    def _on_solver_cells(self, f, finer=1):
+        """A function of the solver's cell coordinates at its (level-0) cell centres, or at those of cells
+        ``finer`` times finer."""
+        return f(*_np.meshgrid(*((_np.arange(finer * n) + 0.5) / finer for n in self.solver.shape), indexing="ij"))
 
     def _background_on_cells(self):
         """The background on the array of :meth:`velocity`: where the grid is
@@ -1057,17 +1058,18 @@ class Simulation:
                          "(level-0 cells; they hold no fluid): " + "; ".join(fill))
         return "\n".join(lines)
 
-    def coordinates(self, level: int | None = None) -> tuple[_np.ndarray, ...]:
+    def coordinates(self, level: int | None = None, finer: int = 1) -> tuple[_np.ndarray, ...]:
         """Cell-centre positions (m) along each axis: a tuple of 1D arrays
         ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters. On a
         refined grid: of the uniform grid of the finest level, or of
-        ``level``."""
+        ``level``. ``finer=2`` or ``4``: the finer cells of a scalar with this
+        ``finer`` (:meth:`add_scalar`)."""
         if self._refined:
             level = self._level(level)
             return tuple(lo + (_np.arange(n << level) + 0.5) * self.units.dx / 2 ** level
                          for n, lo in zip(self.shape, self.lower))
         self._level(level)
-        return tuple(lo + (_np.arange(n) + 0.5) * self.units.dx
+        return tuple(lo + (_np.arange(finer * n) + 0.5) * self.units.dx / finer
                      for n, lo in zip(self.shape, self.lower))
 
     # ---- boundaries -----------------------------------------------------------
@@ -2315,8 +2317,12 @@ class Simulation:
             through the surface into the fluid, in the scalar's unit times
             m/s, positive into the fluid, as in :meth:`set_boundary`. It is
             per area of the shape itself, although the cell faces of a slanted
-            surface have more: the heat of a circle was right to 1 per cent
-            from a radius of 7 cells on. "flux" needs ``method="auto"``.
+            surface have more. The heat of a circle was up to 3 per cent too
+            large with a radius of 7 to 10 cells and up to 1.2 per cent from
+            12 cells on, but 4 to 7 per cent where the centres of cells lay
+            exactly on the circle: move it by a small part of a cell then.
+            :meth:`scalar_flux` gives the heat of the run. "flux" needs
+            ``method="auto"``.
         """
         if max_level is not None and not self._refined:
             raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
@@ -2701,7 +2707,7 @@ class Simulation:
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
                    name: str | None = None, scheme="lattice", bounds=None,
-                   turbulent_prandtl: float | None = None) -> int:
+                   turbulent_prandtl: float | None = None, finer: int = 1) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -2797,6 +2803,22 @@ class Simulation:
             eddy viscosity of the Smagorinsky model in the same cell. No
             unit; 0.4 to 1 are common. None (default): the scalar keeps its
             ``diffusivity`` alone, also with ``smagorinsky``.
+        finer : int, optional
+            2 or 4: this scalar on cells that many times finer in each direction
+            than those of the flow, with ``scheme="weno5"``. For salt beside
+            heat: its layers are much thinner, and finer cells for the salt
+            alone cost far less than finer cells for everything::
+
+                T = sim.add_scalar(kappa, name="T")
+                S = sim.add_scalar(kappa / 100, name="S", scheme="weno5", finer=2)
+
+            The flow, the other scalars and ``sim["S"]`` get the mean over the
+            finer cells; ice (:meth:`add_ice`) takes the values beside it.
+            ``sim.scalar("S", finer=True)`` gives the values on the finer cells,
+            :meth:`coordinates` with ``finer=2`` their positions. On a regular
+            grid with walls, free-slip or periodic sides, without ``bounds`` and
+            ``turbulent_prandtl``; all scalars with ``finer`` have the same one.
+            Default 1: the cells of the flow.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -2831,7 +2853,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference),
-                                   scheme=scheme, bounds=bounds, turbulent_prandtl=turbulent_prandtl)
+                                   scheme=scheme, bounds=bounds, turbulent_prandtl=turbulent_prandtl, finer=finer)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
@@ -2916,17 +2938,22 @@ class Simulation:
         an array of shape ``shape`` (on a refined grid the level-0 cells, as
         ``coordinates(level=0)``: finer cells take the value of the level-0
         cell that holds them), or a function ``f(x, y[, z])`` of position (m),
-        given arrays, e.g. ``lambda x, y: 1.0 - y``, evaluated on every level.
+        given arrays, e.g. ``lambda x, y: 1.0 - y``, evaluated on every level. A scalar with
+        ``finer`` takes the function on its finer cells, or an array with their shape.
         The same argument order as :meth:`Solver.set_scalar`."""
         i = self._scalar_index(i)
         if callable(values):
             f = self._cell_function(values)
-            self.solver.set_scalar(f if self._refined else self._on_solver_cells(f), i)
+            self.solver.set_scalar(f if self._refined else self._on_solver_cells(f, self._finer(i)), i)
             return
         if _np.ndim(values) == 0:
             self.solver.set_scalar(float(values), i)
             return
         v = _np.asarray(values, dtype=_np.float64)
+        r = self._finer(i)
+        if r > 1 and v.shape == tuple(r * n for n in self.shape):
+            self.solver.set_scalar(_np.pad(v, [(r * a, r * b) for a, b in self._pads], mode="edge"), i)
+            return
         if v.shape != self.shape:
             raise ValueError(f"scalar field must have shape {self.shape} (the fluid cells"
                              + (" of level 0, as coordinates(level=0)" if self._refined
@@ -3010,7 +3037,11 @@ class Simulation:
             return self._cells(self.solver.liquid_fraction(level), level)
         return self.solver.liquid_fraction()[self._inner]
 
-    def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
+    def _finer(self, i):
+        return 1 if self._refined else self.solver._c.scalar_finer(int(i))
+
+    def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False,
+               finer: bool = False) -> _np.ndarray:
         """Scalar ``i`` (its number or its name) in its own unit, shape
         ``shape`` (refined grid, and ``level``: as :meth:`velocity`).
 
@@ -3019,9 +3050,18 @@ class Simulation:
         background: ``G . x + C'`` with x the cell centres of
         :meth:`coordinates`, so the background is zero at the origin of the
         coordinates of the domain. Without a background gradient ``total``
-        changes nothing."""
-        i = self._scalar_index(i)
-        if self._refined:
+        changes nothing.
+
+        ``finer=True``: on its own cells, for a scalar added with ``finer=2`` or
+        ``4``; :meth:`coordinates` with the same ``finer`` gives their positions."""
+        i, r = self._scalar_index(i), 1
+        if finer:
+            r = self._finer(i)
+            if r == 1:
+                raise ValueError(f"scalar {i} is on the cells of the flow (finer= of add_scalar)")
+            self._level(level)
+            c = self.solver.scalar(i, finer=True)[tuple(slice(r * a.start, r * a.stop) for a in self._inner)]
+        elif self._refined:
             level = self._level(level)
             c = self._cells(self.solver.scalar(i, level), level)
         else:
@@ -3029,7 +3069,7 @@ class Simulation:
             level = None
             c = self.solver.scalar(i)[self._inner]
         if total and i in self._background:
-            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates(level))):
+            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates(level, r))):
                 c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
         return c
 
@@ -3111,8 +3151,16 @@ class Simulation:
             self._restart_timed()
             self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho, u)
         for i, size in enumerate(sizes[1:]):
-            c = self.solver.scalar(i)
-            if size:
+            c, r = self.solver.scalar(i), self._finer(i)
+            if r > 1:  # the same noise in all finer cells of a cell
+                new = self.solver.scalar(i, finer=True)
+                if size:
+                    more = on_top(c, (fade * smooth_noise())[None], size) - c
+                    for axis in range(self.dim):
+                        more = _np.repeat(more, r, axis)
+                    new = new + more
+                self.solver.set_scalar(new, i)
+            elif size:
                 self.solver.set_scalar(on_top(c, (fade * smooth_noise())[None], size), i)
             elif sizes[0]:  # the same values, in equilibrium with the new velocity
                 self.solver.set_scalar((lambda *pts: at(c, pts)) if self._refined else c, i)
