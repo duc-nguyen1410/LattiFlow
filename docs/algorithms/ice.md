@@ -129,8 +129,10 @@ error of the melting rate at the end, in double precision:
 | the first case, lower half on level 1 | 0.036 % | 0.0094 % |
 
 What heat and salt lose is what the wall takes, to $10^{-13}$ of it on one grid. On a refined grid this holds for the salt;
-where levels meet, a lattice scalar keeps its total only nearly, with ice as with a wall of a fixed
-temperature (`test_where_levels_meet_the_ice_loses_what_a_wall_loses`).
+where levels meet, a lattice scalar keeps its total only nearly. In fresh water the difference is that of a wall of a fixed
+temperature (`test_where_levels_meet_the_ice_loses_what_a_wall_loses`); with salt it is 0.15 % of the heat that the ice takes in 2D and
+0.04 % in 3D, 2 and 1.4 times that of such a wall.
+
 ## Accuracy
 
 Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus exact front in cells:

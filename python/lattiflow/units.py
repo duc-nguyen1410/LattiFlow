@@ -3028,7 +3028,8 @@ class Simulation:
         temperature and the salinity on the surface follow from the melting there: the surface is at the
         melting point, the heat from the water melts the ice, and the melt water has no salt.
         :meth:`melting_rate` gives the speed of the melting, :meth:`scalar_flux` with the id that
-        ``sim.set_boundary("z+", "wall")`` returns the heat and the salt that the wall gives. One call per face. The face stays a wall at rest without a value or a flux for these two scalars.
+        ``sim.set_boundary("z+", "wall")`` returns the heat and the salt that the wall gives. One call per
+        face. The face stays a wall at rest without a value or a flux for these two scalars.
 
         - Good for water up to about 1 K above the melting point. In warmer water the ice moves too
           fast for this, then give a ``region``.
@@ -3076,7 +3077,7 @@ class Simulation:
     def melting_rate(self, face: str) -> _np.ndarray:
         """How fast the flat ice at ``face`` (:meth:`add_ice` with the name of a face) melts now: the thickness that
         it loses per time (m/s), negative where water freezes, in every cell of the face. The array has the shape of
-        the box without the axis of the face; refined grid: in the cells of the finest level. The melted thickness is the sum over a run::
+        the box without the axis of the face; refined grid: in the cells of the finest level::
 
             sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)
             ...

@@ -67,6 +67,7 @@ FEATURES = {
     "particles": ("particles (add_particles)", _used("particles")),
     "grains": ("particles with a weight (diameter= and density= of add_particles)", _used("grains")),
     "ice": ("ice that melts and freezes (add_ice)", _used("ice")),
+    "flat_ice": ("flat ice at a wall (add_ice with a face)", _used("flat_ice")),
     "moving": ("a body or a porous shape that moves (velocity=, angular_velocity=, spring= or density= of add_geometry)",
                lambda s: bool(s._moving_bodies)),
     "timed": ("a force, a source or an inlet that depends on time",
@@ -189,6 +190,9 @@ NOT_TOGETHER = [
     ("ice", "reaction", "", _HEAT, ""),
     ("ice", "sponge_scalar", "", _HEAT, "relax only the velocity"),
     ("ice", "particles", "", _ICE, ""),
+    ("ice", "flat_ice", "", "both set the state of the water at the ice", ""),
+    ("flat_ice", "two_fluids", "", _FLUIDS, ""),
+    ("flat_ice", "brinkman", "regular", _ADJOINT, ""),
     # lattiflow.ecs
     ("timed", "ecs", "", "it needs equations that do not change in time", ""),
     ("moving", "ecs", "", "its state does not hold the place of the body", ""),

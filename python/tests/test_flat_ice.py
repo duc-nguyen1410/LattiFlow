@@ -257,7 +257,7 @@ def test_blocks_that_follow_the_heat_at_the_ice(finer, device):
     assert 0 < seen[0] < seen[2] and no_blocks[2] == 0
     assert follow.shape == none.shape == (128,)
     assert off[0] < 1.5e-5  # measured: 9.5e-6
-    assert off[1] < 3.5e-4  # measured: 2.4e-4, the salt has other windows there; fresh water: the same bits
+    assert off[1] < 3.5e-4  # measured: 2.4e-4, probably because the salt has other windows there; fresh water: the same bits
 
 
 def test_what_flat_ice_does_not_take():

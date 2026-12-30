@@ -112,6 +112,9 @@ These are properties of the methods as implemented. They are not errors in the c
 - **Ice** (`add_ice`): a flat surface at rest stands on an edge between two cells, up to half a cell from its exact place (seen: 0.0059 of the
   height with 85 cells). In single precision a slow or steady case loses some heat: conduction through water and ice differed by 1.5 % between the two
   plates with 80 cells (double: 0.03 % or less). Use `precision="double"` there.
+- **Flat ice** (`add_ice` with a face): the volume of the melt water is left out, so it is for water up to about 1 K above the melting point (an
+  estimate from the 1D solution). On a refined grid whose levels meet at the ice, with salt, the heat that the water loses and the heat that the ice takes differ by 0.15 %
+  in 2D and 0.04 % in 3D, up to twice as much as beside a wall of a fixed temperature.
 - **ECS**: by default a continuation keeps the parameter fixed while Newton corrects the state, so a
   branch stops at a fold; `arclength=True` goes around it. See the [ECS guide](ecs-guide.md).
 - **Optimization**: the heat-sink example does not converge at conductivity ratios of $10^3$ and

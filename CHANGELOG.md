@@ -17,6 +17,10 @@ All notable changes to LattiFlow are listed here. The format follows
   Melting under convection against two papers at a Rayleigh number of 10⁶: Toppaladoddi (2021), heat flux 1.1 % and effective Rayleigh number 3 %
   below; Purseed et al. (2020), height of the water at the end within 2 %.
 - Example `melting_ice.py`: ice above warm water, fresh or salty.
+- Flat ice: `sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)` makes a wall the surface of
+  ice that melts slowly and stays in place. The temperature and the salinity on it follow from the melting, and `sim.melting_rate("z+")`
+  gives its speed (m/s, negative where water freezes). Regular, refined and adaptive grids, also with `finer=`. For water up to about 1 K above
+  the melting point; the volume of the melt water is not added (C++: `Solver::add_ice` with the id of a wall, `Solver::melting_rate`).
 - Adaptive refinement that follows a scalar: `sim.set_adaptive_refinement(scalars={"S": 0.1})` makes the cells small where S changes by more
   than 0.1 across a cell, alone or beside the rule of the vorticity (C++: `AdaptiveRefinement::scalars`).
 - Ice in salt water on refined grids: `sim.add_ice(..., salt="S")` with `refine=`, also with adaptive refinement.
