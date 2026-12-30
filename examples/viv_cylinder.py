@@ -41,7 +41,7 @@ third of the run, and its largest value there) and the frequency ratio
 f / f_n of the motion; --out saves the time history, and --gif PATH an
 animation of the vorticity and the cylinder during the last 15 D / U of the
 run (50 frames; needs matplotlib and Pillow). The default (12 cells per diameter, 60 D / U) takes about 30 s on 8 CPU
-threads and prints A/D = 0.42 and f/f_n = 0.95. The finer and longer case is
+threads and prints A/D = 0.38 and f/f_n = 0.93; the motion still grows then. The finer and longer case is
 
     python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --gif viv_cylinder.gif
 """

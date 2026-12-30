@@ -31,11 +31,11 @@ GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/col
                        "docs/boundaries/boundary-guide.md",
                        "docs/refined-ibm-guide.md",
                        "docs/user-guide/equations.md", "docs/user-guide/own-terms.md", "docs/user-guide/ready-formulas.md",
-                       "docs/units-guide.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
+                       "docs/units-guide.md", "docs/user-guide/domains.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
                        "docs/viz-guide.md",
                        "docs/user-guide/running.md", "docs/user-guide/preflight.md",
                        "docs/user-guide/checkpoint.md", "docs/user-guide/scalars.md",
-                       "docs/user-guide/bodies.md", "docs/user-guide/porous-media.md",
+                       "docs/user-guide/ice.md", "docs/user-guide/bodies.md", "docs/user-guide/particles.md", "docs/user-guide/porous-media.md",
                        "docs/user-guide/two-phase.md", "docs/user-guide/grid-refinement.md",
                        "docs/user-guide/post-processing.md", "docs/user-guide/paraview-output.md")
           if (ROOT / g).exists()]
