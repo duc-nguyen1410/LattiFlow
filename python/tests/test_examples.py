@@ -494,3 +494,10 @@ def test_gif(tmp_path):
     run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "1", "--gif", "movie.gif")
     with Image.open(tmp_path / "movie.gif") as movie:
         assert movie.format == "GIF" and movie.n_frames > 1    # 13 frames
+
+
+def test_heated_cylinder(tmp_path):
+    out = run(tmp_path, "heated_cylinder.py", "--cells", "16", "--time", "20")
+    (nusselt,) = numbers(rf"Nusselt number {NUM}", out)
+    assert 5.2 < nusselt < 5.8                             # measured 5.480; 5.26 with 32 cells, published 5.02 and 5.09
+    picture(tmp_path / "heated_cylinder.png")
