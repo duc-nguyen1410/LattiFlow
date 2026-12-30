@@ -155,6 +155,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
+| `add_scalar(diffusivity, scheme="weno5", finer=2)`: cells 2 (or 4) times [finer than those of the flow](user-guide/scalars.md#finer-cells-for-the-salt-alone) for this scalar; its values there are `scalar("S", finer=True)`, their positions `coordinates(finer=2)` | the scalar's unit; m | `add_scalar`, `scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
 | `add_phase_field(density, surface_tension, viscosity, width, mobility, scheme)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |

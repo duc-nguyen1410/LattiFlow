@@ -182,7 +182,7 @@ its name, meaning, unit and default.
 | `add_particles` | works: [dye and grains](particles.md) move in the steps of the level they are on, also with adaptive refinement |
 | `add_ice`, `liquid_fraction(level=)` | work in fresh water. The surface of the [ice](ice.md#small-cells-only-at-the-ice) must stay on the finest level; with adaptive refinement the blocks follow it |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)` | works; the zone must lie inside one level. With `velocity=`, `angular_velocity=` or `spring=` the porous shape moves like a body, under the rules of the row above ([porous media](porous-media.md#a-porous-shape-that-moves)) |
-| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)); not with `finer=` |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level. A sponge layer together with `set_rotation`: in 3D |
 | `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
@@ -919,7 +919,8 @@ Not yet on refined grids:
 - MPI and the adjoint solvers;
 - the reference state of `lattiflow.ecs` (`set_reference_state`) and
   `equilibrium="corrected"`;
-- [ice](ice.md) in salt water.
+- [ice](ice.md) in salt water, and a scalar on
+  [finer cells than the flow](scalars.md#finer-cells-for-the-salt-alone) (`finer=`).
 
 The two tables above show input by input what works, for `Simulation` and for
 `Solver`.

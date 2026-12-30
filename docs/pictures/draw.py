@@ -2746,6 +2746,62 @@ def body_kinds():
             say(x + 0.70, cy + 0.38, "g", fs=12, ha="center", style="italic")
 
 
+@picture(5.20)
+def finer_scalar():
+    """Salt on finer cells than the flow (user guide, scalars; algorithms, fine_scalar)."""
+    band(0.15, 5.05, "Only the salt gets smaller cells")
+    y, w, h = 2.42, 3.62, 4.15
+    x1, x2, x3 = 2.12, 6.00, 9.88
+    for x, colour, title in ((x1, BLUE, "1  Salt has thin layers"), (x2, GREEN, "2  The flow carries the salt"), (x3, AMBER, "3  The flow gets the mean")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+
+    e, n, x0, y0, top = 0.35, 8, x1 - 4 * 0.35, 1.72, 2.10       # 1: heat and salt across the same layer
+    ax.add_patch(Rectangle((x0, y0), n * e, top, fc="white", ec="none", zorder=2))
+    for i in range(n + 1):
+        ax.plot([x0 + i * e] * 2, [y0, y0 + top], color=tint(GREY, 0.45), lw=1.0, zorder=3)
+    s = np.linspace(-4, 4, 801)
+    for half, colour in ((2.0, RED), (0.2, BLUE)):
+        ax.plot(x1 + e * s, y0 + 0.20 + 1.70 * (0.5 + 0.5 * np.tanh(s / half)), color=colour, lw=2.8, zorder=6)
+    say(x0 + 0.62, y0 + 0.88, "heat", RED, 12, weight="bold", ha="center", zorder=7)
+    say(x1 + 0.52, y0 + 0.62, "salt", BLUE, 12, weight="bold", ha="center", zorder=7)
+    say(x1, y0 - 0.19, "cells of the flow", GREY, 10.5, ha="center")
+    say(x1, 0.98, "Salt spreads 100 times more slowly", ha="center", fs=11)
+    say(x1, 0.74, "than heat: layers 10 times thinner", ha="center", fs=11)
+
+    a = 1.50                                                     # 2: the mass through the sides, shared out
+    left, low = x2 - a / 2, 2.86 - a / 2
+    ax.add_patch(Rectangle((left, low), a, a, fc="white", ec=INK, lw=2.4, zorder=3))
+    ax.plot([left + a / 2] * 2, [low, low + a], color=BLUE, lw=1.4, zorder=4)
+    ax.plot([left, left + a], [low + a / 2] * 2, color=BLUE, lw=1.4, zorder=4)
+    for side, start, parts in ((left, left - 0.90, (0.66, 0.40)), (left + a, left + a + 0.44, (0.48, 0.58))):
+        arrow((start, low + a / 2), (start + 0.50, low + a / 2), GREEN, lw=7, mutation_scale=22)
+        for part, k in zip(parts, (0.25, 0.75)):
+            arrow((side - part / 2, low + k * a), (side + part / 2, low + k * a), GREEN, lw=2.4)
+    say(left - 0.66, low + a / 2 + 0.30, "flow", GREEN, 11, weight="bold", ha="center")
+    say(x2, 1.80, "one cell of the flow,", GREY, 10.5, ha="center")
+    say(x2, 1.58, "four cells of the salt", GREY, 10.5, ha="center")
+    say(x2, 0.98, "The mass through a side of the cell", ha="center", fs=11)
+    say(x2, 0.74, "is shared out to the small sides", ha="center", fs=11)
+
+    b, xl, xr, ym = 1.12, x3 - 0.98, x3 + 0.98, 3.05             # 3: the mean
+    for i, j, v in ((0, 1, 1.0), (1, 1, 0.7), (0, 0, 0.3), (1, 0, 0.0)):
+        ax.add_patch(Rectangle((xl - b / 2 + i * b / 2, ym - b / 2 + j * b / 2), b / 2, b / 2, fc=tint(BLUE, 0.45 * v), ec=BLUE, lw=1.4, zorder=3))
+        say(xl - b / 4 + i * b / 2, ym - b / 4 + j * b / 2, f"{v:g}", INK, 11, ha="center", zorder=5)
+    ax.add_patch(Rectangle((xr - b / 2, ym - b / 2), b, b, fc=tint(BLUE, 0.45 * 0.5), ec=INK, lw=2.4, zorder=3))
+    say(xr, ym, "0.5", INK, 13, ha="center", zorder=5, weight="bold")
+    arrow((xl + b / 2 + 0.12, ym), (xr - b / 2 - 0.12, ym), AMBER, lw=2.4)
+    say(x3, ym + 0.20, "mean", AMBER, 11, ha="center", weight="bold")
+    say(xl, ym + b / 2 + 0.17, "salt", weight="bold", ha="center", fs=11)
+    say(xr, ym + b / 2 + 0.17, "flow, heat", weight="bold", ha="center", fs=11)
+    say(x3, 1.96, 'sim.scalar("S", finer=True)', BLUE, 10.5, ha="center", **MONO)
+    say(x3, 1.72, "the small cells", GREY, 10.5, ha="center")
+    say(x3, 1.36, 'sim["S"]', AMBER, 10.5, ha="center", **MONO)
+    say(x3, 1.12, "the mean", GREY, 10.5, ha="center")
+    say(x3, 0.74, "The mean also gives the buoyancy", ha="center", fs=11)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

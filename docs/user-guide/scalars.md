@@ -124,6 +124,83 @@ A call that does not work with such a scalar stops with an error that says so. A
 [what works together](combinations.md). The [interface of two fluids](two-phase.md#finite-volumes-for-the-interface)
 can move by finite volumes too.
 
+## Finer cells for the salt alone
+
+Salt spreads about 100 times more slowly than heat in water, so its layers are about 10 times thinner. A grid that
+resolves the flow and the heat can still blur the salt. With `finer=4` this one scalar gets cells that are 4 times
+smaller in each direction. Everything else keeps its cells:
+
+```{image} ../pictures/finer_scalar.png
+:alt: Three panels. The heat changes over many cells of the flow and the salt within one, because salt spreads 100 times more slowly. One cell of the flow holds four cells of the salt, and the mass through a side of the cell is shared out to the small sides. The flow and the heat get the mean of the four small cells
+:width: 100%
+:target: ../_images/finer_scalar.png
+```
+
+*Small cells for one scalar, drawn for `finer=2`. Click the picture to enlarge it.*
+
+In this script warm, salty water lies above cold, fresh water. The salty water sinks in fingers:
+
+```python
+import lattiflow as lf
+import numpy as np
+
+Ra, Pr, Le = 1e6, 7.0, 100.0     # Rayleigh, Prandtl and Lewis number
+nu = (Pr / Ra)**0.5              # viscosity
+kappa = (Ra * Pr)**-0.5          # diffusivity of heat, 100 times that of salt
+
+sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=64, ref_velocity=0.5,
+                    viscosity=nu, density=1.0, periodic=(True, False))
+sim.set_boundary("y-", "wall")
+sim.set_boundary("y+", "wall")
+sim.add_scalar(kappa, name="T", buoyancy=(0.0, 1.0))     # warm water rises
+sim.add_scalar(kappa / Le, name="S", buoyancy=(0.0, -0.8),
+               scheme="weno5", finer=4)                  # salty water sinks
+
+def layers(x, y):                # 1 in the upper half, 0 in the lower one
+    return 0.5 + 0.5 * np.tanh(50 * (y - 0.5 - 0.01 * np.cos(8 * np.pi * x)))
+
+sim.set_scalar(layers, "T")
+sim.set_scalar(layers, "S")
+sim.run(time=12.0)
+
+S = sim.scalar("S", finer=True)                          # 256 x 256 values
+x, y = sim.coordinates(finer=4)
+sunk = S[:, y < 0.5].sum() / S.sum()
+print(f"{100 * sunk:.1f} % of the salt is in the lower half")
+```
+
+It prints `38.9 % of the salt is in the lower half`. With 256 cells for everything it is 39.6 %, and with 64 cells for
+everything 36.2 %:
+
+```{image} ../pictures/scalars_finer.png
+:alt: Three pictures of the salinity, with fingers of salty water that sink from the upper half. With 64 cells for everything the edges of the fingers are blurred. With the salt on cells 4 times finer they are as sharp as with 256 cells for everything
+:width: 100%
+```
+
+*The salinity at time 12, salty water in yellow. The cells of the flow are the same in the first two pictures.*
+
+| Cells across the box | Salt in the lower half | Run time |
+|---|---|---|
+| 64 for everything | 36.2 % | 0.8 s |
+| 64, the salt 2 times finer | 38.2 % | 0.8 s |
+| 64, the salt 4 times finer | 38.9 % | 1.4 s |
+| 128 for everything | 38.7 % | 1.6 s |
+| 256 for everything | 39.6 % | 8.3 s |
+
+*Double precision on an NVIDIA RTX 2000 Ada.*
+
+- **Use it** when the grid resolves the flow and the heat, and only the salt is too thin for it. A flow that the grid does
+  not resolve stays wrong.
+- **The flow, the heat and reactions** see the mean over the small cells. `sim["S"]` and output files give this mean too.
+- **It needs** `scheme="weno5"` without `bounds` and `turbulent_prandtl`, and a regular grid whose sides are walls,
+  free-slip or periodic. `finer` is 2 or 4, the same for all scalars that have it.
+- **Not with** inlets, outlets, a shape that gives a flux (`scalar_bc="flux"`), `lattiflow.ecs` and checkpoints.
+- **Memory in 3D**: a run with heat and salt needs 1.7 times as much with `finer=2`, and 7 times as much with `finer=4`.
+  `print(lf.check(sim))` tells the amount for your run.
+
+It works with [ice in salt water](ice.md#ice-in-salt-water) too. The method, with more measurements:
+[a scalar on finer cells than the flow](../algorithms/fine_scalar.md).
+
 ## Source terms and sponge layers
 
 ```python

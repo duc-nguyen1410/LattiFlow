@@ -136,6 +136,12 @@ row of the picture above).
 The melting point is a straight line that falls. For sea water in °C, with the salinity in g/kg, take
 `lambda S: -0.057 * S`.
 
+In water, salt spreads about 100 times more slowly than heat, and its layers can be thinner than your cells. Then add
+`finer=2` to the call that adds the salt: only the salt gets [smaller cells](scalars.md#finer-cells-for-the-salt-alone).
+In a test with ice above a warm plate the mean speed of the water was 19 % too low with 64 cells for everything, and 6 %
+too low with `finer=2`, compared with 256 cells for everything. The amount of melted ice was right to 1.5 % in both runs
+([all numbers](../algorithms/fine_scalar.md#accuracy)).
+
 ## Small cells only at the ice
 
 In fresh water the finest cells can follow the surface of the ice. In the script of the ball change the grid:

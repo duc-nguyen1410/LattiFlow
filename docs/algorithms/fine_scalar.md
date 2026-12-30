@@ -2,7 +2,16 @@
 
 `add_scalar(D, scheme="weno5", finer=2)` (or 4) puts one [finite-volume scalar](weno_scalar.md) on cells $r$ times finer in
 each direction than those of the flow. Salt diffuses about 100 times more slowly than heat, so its layers are about 10
-times thinner: the flow and the heat are resolved long before the salt is. Regular grid, 2D and 3D.
+times thinner: the flow and the heat are resolved long before the salt is. Regular grid, 2D and 3D. How to use it:
+[finer cells for the salt alone](../user-guide/scalars.md#finer-cells-for-the-salt-alone).
+
+```{image} ../pictures/finer_scalar.png
+:alt: Three panels. The heat changes over many cells of the flow and the salt within one, because salt spreads 100 times more slowly. One cell of the flow holds four cells of the salt, and the mass through a side of the cell is shared out to the small sides. The flow and the heat get the mean of the four small cells
+:width: 100%
+:target: ../_images/finer_scalar.png
+```
+
+*The three ideas, drawn for `finer=2`. Click the picture to enlarge it.*
 
 ## One window
 
@@ -77,8 +86,17 @@ Ada, double precision:
 | 128, the salt 2 times finer | 0.0891 | 0.0893 | 0.219 | 44 s |
 | 256 | 0.0893 | 0.0920 | 0.221 | 95 s |
 
+```{image} ../pictures/fine_scalar_melting.png
+:alt: Three pictures of the salinity under a layer of ice. With 64 cells for everything the plumes of fresh water are short and blurred. With the salt on cells 2 times finer their shape is closer to that with 256 cells for everything
+:width: 100%
+```
+
+*The salinity at the end of three of these runs. Grey: ice, dark: fresh meltwater. `python docs/pictures/fine_scalar_runs.py`
+repeats them and draws the picture; with `64:4 128:1 128:2` it prints the other rows.*
+
 ## Limits
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
-`turbulent_prandtl`. All scalars on finer cells have the same $r$. No restart file, as for every finite-volume scalar, and not in
-`lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.
+`turbulent_prandtl`, and no shape that gives a flux (`scalar_bc="flux"` of `add_geometry`). All scalars on finer cells have the
+same $r$. No restart file, as for every finite-volume scalar, and not in `lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values
+per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.
