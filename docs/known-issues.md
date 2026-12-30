@@ -78,7 +78,7 @@ listed in the [changelog](../CHANGELOG.md).
 
 | No. | Issue | Status |
 |---|---|---|
-| 16 | [Performance page](resources/performance.md): "On the CPU both precisions run at about the same speed (memory-bound)", and a speed table 7 to 10 % above later measurements. | text corrected (the CPU step is limited by computation, [GPU guide, section 7.1](gpu-guide.md)); the table now names its age, measuring it again is open |
+| 16 | [Performance page](resources/performance-details.md): "On the CPU both precisions run at about the same speed (memory-bound)", and a speed table 7 to 10 % above later measurements. | text corrected (the CPU step is limited by computation, [GPU guide, section 7.1](gpu-guide.md)); the table now names its age, measuring it again is open |
 | 17 | [Quick start](getting-started/quickstart.md#using-it-from-python): the description of field getters understated the copies made per call. | fixed: text compared with the code, cost of a call added |
 | 18 | The default lattice differed between C++ (`Config`: D2Q9, also with `nz > 1`) and Python (D3Q19 in 3D). | fixed: `Config::lattice` defaults to `Lattice::Auto`, D2Q9 when `nz` is 1 and D3Q19 otherwise ([decision 13](decisions.md)); test in `test_taylor_green.cpp` |
 | 19 | `boundary.hpp`: the header comment for the zero-gradient outlet did not match the code. | fixed (comment only) |

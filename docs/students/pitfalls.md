@@ -336,7 +336,7 @@ lf.initialize(num_threads=6)
 
 or set the environment variable `LATTIFLOW_NUM_THREADS=6`. Too few threads cost
 time as well: see the last row, and for a large grid the page
-[Performance](../resources/performance.md).
+[Performance](../resources/performance-details.md).
 
 ## If none of this helps
 

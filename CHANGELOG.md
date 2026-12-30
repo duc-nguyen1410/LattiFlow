@@ -63,6 +63,12 @@ All notable changes to LattiFlow are listed here. The format follows
   (Re = 100, mass ratio 2 and 10, reduced velocity 5) is 4 % larger at 16 cells per diameter and 1 % at 32. A checkpoint of a run with a body on
   springs from an older version cannot be loaded, because such a body now has markers inside it as well.
 
+### Documentation
+
+- [Performance](https://duc-nguyen1410.github.io/LattiFlow/dev/resources/performance.html): speed of 0.4.0 and 0.5.0 for six small
+  cases on a GPU and a CPU, drawn by `scripts/plot_speed.py` from `docs/speed.csv`. The earlier tables are on a page of their own,
+  "More speed measurements".
+
 ## 0.5.0 (2026-12-30)
 
 ### Added

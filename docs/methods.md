@@ -1486,7 +1486,7 @@ $\sigma_{f\to c}$.
 
 Measured cost: on a GPU a refined run of version 0.4.0 reaches 62–71 % of the regular solver's
 speed per cell update in 2D and 41–62 % in 3D (NVIDIA A30,
-[performance](resources/performance.md)): more kernel launches and the interface
+[performance](resources/performance-details.md)): more kernel launches and the interface
 work. Later versions store the blocks in another way and are faster.
 
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
