@@ -98,11 +98,11 @@ double KokkosSolver<S, Exec, Real>::fine_split() {
 // The source per cell in the window: the scalar's own or a reaction; with a wall with flux_by_area also what that
 // gives beside its faces (AreaFlux::more), in the fine cells at the face only: r times as much in each.
 template <class S, class Exec, class Real>
-CoarseOf<typename KokkosSolver<S, Exec, Real>::CView> KokkosSolver<S, Exec, Real>::fine_source(int s) {
+CoarseOf<typename KokkosSolver<S, Exec, Real>::CView> KokkosSolver<S, Exec, Real>::fine_source(int s, int m) {
   ScalarField& sc = scalars_[s];
   const CView q = sc.reaction.op.empty() ? sc.q : sc.q_react;
   const int r = fine_.r;
-  bool more = false;
+  bool more = flat_ice_gives(s);
   for (int id = 1; id < next_id_; ++id)
     more = more || (table_host_(id).by_area && table_host_(id).scalar_type[s] == kScFlux);
   if (!more) return {q, r / 2};
@@ -119,6 +119,7 @@ CoarseOf<typename KokkosSolver<S, Exec, Real>::CView> KokkosSolver<S, Exec, Real
         for (int i = 1; i < SS::Q; ++i)
           cells.side(x, y, z, {-SS::cx(i), -SS::cy(i), -SS::cz(i)}, [&](Real& value) { value += r * a.more(j, s, i); });
       });
+  flat_ice_salt(s, sc.q_wall, m);
   return {sc.q_wall, 0};
 }
 
@@ -142,7 +143,7 @@ void KokkosSolver<S, Exec, Real>::fine_update(int s, int m) {
   st.ex = {fv_ex_, lg};
   st.flags = {flags_, lg};
   st.table = table_;
-  st.q = fine_source(s);
+  st.q = fine_source(s, m);
   if (sc.relax) st.sig = {sponge_sig_, lg};
   st.tf = {sc.target_field, lg};
   st.target = Real(sc.target);

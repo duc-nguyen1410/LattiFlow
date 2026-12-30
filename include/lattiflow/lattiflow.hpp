@@ -841,6 +841,17 @@ class Solver {
   virtual void add_ice(const Ice& /*ice*/, const std::vector<double>& /*share*/) {
     throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
   }
+  // Flat ice: the boundary `wall` (a Wall at rest, with no value or flux for the two scalars) stays where it is, and in
+  // every cell beside it the temperature and the salinity on the wall follow from the melting there: at the melting
+  // point, the heat from the water melts the ice, and the melt water has no salt (docs/algorithms/ice.md). Its volume
+  // is not added. No heat goes into the ice: Ice::conductivity and heat_capacity must be 1. One call per wall.
+  virtual void add_ice(const Ice& /*ice*/, CellId /*wall*/) {
+    throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
+  }
+  // How fast it melts now, in cells per step, < 0 where water freezes: nx*ny*nz values, 0 in the cells not beside it.
+  virtual std::vector<double> melting_rate(CellId /*wall*/) {
+    throw std::logic_error("lattiflow::melting_rate: call add_ice() with a wall first");
+  }
   // The part of the ice cells at the surface that have water on two opposite sides: ice one cell thin, which
   // the grid does not resolve. It grows in strong freezing of salt water.
   virtual double ice_needles() const { return 0.0; }

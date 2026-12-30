@@ -696,6 +696,17 @@ NB_MODULE(_core, m) {
                            to_vector(share));
            }, "temperature"_a, "share"_a, "latent_heat"_a, "melting_point"_a, "conductivity"_a, "heat_capacity"_a,
            "salt"_a, "melting_slope"_a)
+      .def("add_flat_ice",
+           [](PySolver& p, int wall, int temperature, double latent_heat, double melting_point, double conductivity,
+              double heat_capacity, int salt, double melting_slope) {
+             if (wall < 1 || wall > 255) throw std::invalid_argument("boundary id must be 1..255");
+             p.s().add_ice({temperature, latent_heat, melting_point, conductivity, heat_capacity, salt, melting_slope},
+                           lattiflow::CellId(wall));
+           })
+      .def("melting_rate", [](PySolver& p, int wall) {
+             if (wall < 1 || wall > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return to_numpy(p.s().melting_rate(lattiflow::CellId(wall)));
+           })
       .def("ice_needles", [](const PySolver& p) { return p.s().ice_needles(); })
       .def("liquid_fraction", [](const PySolver& p) { return to_numpy(p.s().liquid_fraction()); })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
@@ -1573,6 +1584,17 @@ NB_MODULE(_core, m) {
              p.s().add_ice(
                  {temperature, latent_heat, melting_point, conductivity, heat_capacity, salt, melting_slope},
                  refined_field(p.s(), cb));  // kept for the blocks of adaptive refinement
+           })
+      .def("add_flat_ice",
+           [](PyRefined& p, int wall, int temperature, double latent_heat, double melting_point, double conductivity,
+              double heat_capacity, int salt, double melting_slope) {
+             if (wall < 1 || wall > 255) throw std::invalid_argument("boundary id must be 1..255");
+             p.s().add_ice({temperature, latent_heat, melting_point, conductivity, heat_capacity, salt, melting_slope},
+                           lattiflow::CellId(wall));
+           })
+      .def("melting_rate", [](PyRefined& p, int wall, int level) {
+             if (wall < 1 || wall > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return to_numpy(p.s().melting_rate(lattiflow::CellId(wall), level));
            })
       .def("ice_needles", [](const PyRefined& p) { return p.s().ice_needles(); })
       .def("liquid_fraction", [](const PyRefined& p, int level) { return to_numpy(p.s().liquid_fraction(level)); })

@@ -1645,6 +1645,21 @@ class RefinedSolver:
                         float(conductivity), float(heat_capacity), -1 if salt is None else int(salt), float(melting_slope))
         self._in_use.add("ice")
 
+    @_setup(state=True)
+    def add_flat_ice(self, id: int, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,
+                     conductivity: float = 1.0, heat_capacity: float = 1.0, salt: int | None = None,
+                     melting_slope: float = 0.0) -> None:
+        """Flat ice at the wall ``id``, as :meth:`Solver.add_flat_ice`, after :meth:`build`. The cells beside it can
+        be on any level."""
+        self._c.add_flat_ice(int(id), int(temperature), float(latent_heat), float(melting_point), float(conductivity),
+                             float(heat_capacity), -1 if salt is None else int(salt), float(melting_slope))
+
+    def melting_rate(self, id: int) -> _np.ndarray:
+        """How fast the flat ice at wall ``id`` (:meth:`add_flat_ice`) melts now, in cells per step, negative where
+        water freezes, on the uniform grid of the finest level: 0 in the cells that are not beside it."""
+        level, shape = self._grid(None)
+        return self._c.melting_rate(int(id), level).reshape(shape)
+
     def liquid_fraction(self, level: int | None = None) -> _np.ndarray:
         """The share of water on the uniform grid of ``level`` (default: the finest): 1 water, 0 ice (:meth:`add_ice`)."""
         level, shape = self._grid(level)

@@ -99,6 +99,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_ice(const Ice& p, const ScalarFn
   };
   require_built("add_ice");
   need(!ice_.on, "the solver has ice already; give all of it in one call");
+  need(flat_ice_.empty(), "flat ice and ice of a region do not work together yet");
   need(bool(share), "empty function");
   need(p.latent_heat > 0.0, "latent_heat must be > 0");
   need(p.conductivity > 0.0, "conductivity must be > 0");
