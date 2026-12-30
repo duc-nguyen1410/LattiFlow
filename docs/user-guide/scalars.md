@@ -61,7 +61,7 @@ rod = sim.add_geometry(lf.circle(centre=(0, 0), radius=0.5),
 
 sim.set_velocity((1.0, 0.0))
 sim.run(time=60.0)
-heat = sim.scalar_flux(rod, "T")                         # what leaves it per time
+heat = sim.scalar_flux(rod, "T")                         # per unit time
 print(f"heat {heat:.3f}, Nusselt number {heat / (np.pi * kappa):.2f}")
 ```
 

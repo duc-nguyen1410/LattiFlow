@@ -28,10 +28,13 @@ The Rayleigh number $g \beta\, \Delta T H^3 / (\nu \kappa)$ is $10^4$, and two s
 in. A grain of diameter $d$ and mass $m$, with $m_f$ the mass of the water in its place, has the velocity $\mathbf V$:
 
 $$
-m \frac{d\mathbf V}{dt} = 3 \pi \rho \nu d\, \bigl(1 + 0.15\, Re^{0.687}\bigr) (\mathbf u - \mathbf V)
-  + (m - m_f)\, \mathbf g + m_f \frac{D\mathbf u}{Dt}
-  + \frac{m_f}{2} \Bigl( \frac{D\mathbf u}{Dt} - \frac{d\mathbf V}{dt} \Bigr), \qquad
-  Re = \frac{|\mathbf u - \mathbf V|\, d}{\nu} .
+\begin{aligned}
+m \frac{d\mathbf V}{dt} &= 3 \pi \rho \nu d\, \bigl(1 + 0.15\, Re^{0.687}\bigr) (\mathbf u - \mathbf V)
+  + (m - m_f)\, \mathbf g \\
+  &\quad + m_f \frac{D\mathbf u}{Dt}
+  + \frac{m_f}{2} \Bigl( \frac{D\mathbf u}{Dt} - \frac{d\mathbf V}{dt} \Bigr), \\
+Re &= \frac{|\mathbf u - \mathbf V|\, d}{\nu} .
+\end{aligned}
 $$
 
 These are the drag, the weight less that of the water in its place, and the force of water that speeds up or slows
@@ -107,7 +110,8 @@ the animation Pillow.
 
 ```bash
 python examples/settling_grains.py
-python examples/settling_grains.py --gif settling_grains.gif     # with the animation above
+# with the animation above
+python examples/settling_grains.py --gif settling_grains.gif
 ```
 
 | Option | Default | Meaning |

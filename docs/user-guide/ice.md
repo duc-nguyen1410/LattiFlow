@@ -79,12 +79,12 @@ The last column has rounded values.
 
 ## Ice on a lake in one cold night
 
-The same call in metres, seconds and degrees. The water is at 0 °C, its surface at −10 °C, and nothing flows:
+The same call in metres, seconds and degrees. The water is at 0 °C, cold air keeps its surface at −10 °C, and nothing flows:
 
 ```python
 import lattiflow as lf
 
-hours, air = 12, -10.0           # length of the night, its air (deg C)
+hours, air = 12, -10.0           # hours of the night, air in deg C
 
 sim = lf.Simulation((0.01, 0.15), ref_length=0.15, cells=60, ref_velocity=1e-4,
                     viscosity=1.8e-6, density=1000.0, periodic=(True, False))

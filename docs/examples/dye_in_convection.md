@@ -82,7 +82,8 @@ the animation Pillow.
 
 ```bash
 python examples/dye_in_convection.py
-python examples/dye_in_convection.py --gif dye_in_convection.gif     # with the animation above
+# with the animation above
+python examples/dye_in_convection.py --gif dye_in_convection.gif
 ```
 
 | Option | Default | Meaning |

@@ -21,8 +21,8 @@ in a wall is taken along one axis after the other, so a tracer slides along the 
 For a sphere of diameter $d$ and mass $m$ much smaller than a cell, $m_f$ the mass of the fluid in its place
 [1, 2]:
 
-$$ m \frac{d\mathbf V}{dt} = 3 \pi \mu d\, \phi\, (\mathbf U - \mathbf V) + (m - m_f)\, \mathbf g
-   + m_f \frac{D\mathbf U}{Dt} + \frac{m_f}{2} \left( \frac{D\mathbf U}{Dt} - \frac{d\mathbf V}{dt} \right). $$
+$$ \begin{aligned} m \frac{d\mathbf V}{dt} &= 3 \pi \mu d\, \phi\, (\mathbf U - \mathbf V) + (m - m_f)\, \mathbf g \\
+   &\quad + m_f \frac{D\mathbf U}{Dt} + \frac{m_f}{2} \left( \frac{D\mathbf U}{Dt} - \frac{d\mathbf V}{dt} \right). \end{aligned} $$
 
 | Term | Kept | Why |
 |---|---|---|
@@ -46,8 +46,8 @@ $$ \mathbf R = \mathbf U + \frac{\tau}{\phi} \left( (1 - \beta)\, \mathbf g + \b
 
 linear in time from $\mathbf R_0$ to $\mathbf R_1$ over a step $h$, and $z = h \phi / \tau$,
 
-$$ \mathbf V' = \mathbf V + e\,(\mathbf R_0 - \mathbf V) + c\,(\mathbf R_1 - \mathbf R_0), \qquad
-   \mathbf x' = \mathbf x + h \left( \mathbf V + c\,(\mathbf R_0 - \mathbf V) + b\,(\mathbf R_1 - \mathbf R_0) \right), $$
+$$ \begin{aligned} \mathbf V' &= \mathbf V + e\,(\mathbf R_0 - \mathbf V) + c\,(\mathbf R_1 - \mathbf R_0), \\
+   \mathbf x' &= \mathbf x + h \left( \mathbf V + c\,(\mathbf R_0 - \mathbf V) + b\,(\mathbf R_1 - \mathbf R_0) \right), \end{aligned} $$
 
 $$ e = 1 - \mathrm e^{-z}, \qquad c = 1 - e / z, \qquad b = \tfrac12 - c / z . $$
 

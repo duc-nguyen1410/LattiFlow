@@ -66,7 +66,7 @@ and the gravity:
 import lattiflow as lf
 
 nu, g = 1e-6, 9.81               # viscosity of water (m2/s), gravity (m/s2)
-d, rho = 1e-4, 2650.0            # a grain of sand: diameter (m), density (kg/m3)
+d, rho = 1e-4, 2650.0            # a grain: diameter (m), density (kg/m3)
 
 sim = lf.Simulation((0.01, 0.05), ref_length=0.01, cells=20, ref_velocity=0.01,
                     viscosity=nu, density=1000.0, periodic=(True, False))
