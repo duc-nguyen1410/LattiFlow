@@ -83,7 +83,8 @@ void check_flat_ice(const std::vector<FlatIce<Device>>& all, const Scalar& scala
     };
     const auto& e = table(w.id);
     bool insulated = true, eddy = false;
-    for (const int s : {w.ice.temperature, w.ice.salt}) {
+    const int used[] = {w.ice.temperature, w.ice.salt};
+    for (const int s : used) {
       if (s < 0) continue;
       insulated = insulated && e.scalar_type[s] == kScZeroFlux;
       eddy = eddy || scalar(s).prandtl > 0;
