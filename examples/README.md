@@ -117,6 +117,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Gray-Scott spots | [gray_scott.py](gray_scott.py) | `Simulation`, dimensionless | 22 s | largest difference to finite differences 0.032 with `--check` |
 | Sea surface with wind, waves and cooling (3D) | [ocean_surface.py](ocean_surface.py) | `Simulation`, SI | 14 s | mean current and cooling equal the exact totals to 4 digits |
 | Cold fresh water, heaviest at 4 °C: its real density drives the flow, convection beside a calm layer | [cold_water.py](cold_water.py) | `Simulation`, SI | 20 s | Nusselt number 6.83 in the volume, 6.87 and 6.92 at the walls, published 7.05; temperature in the middle 0.651 of the difference, published 0.649 |
+| Melting ice above warm water: cold plumes sink, the surface of the ice changes its shape; also in salt water with `--salinity 2` | [melting_ice.py](melting_ice.py) | `Simulation`, dimensionless | 1 min | 17.5 % of the ice melts in 60 free-fall times; the heat of water and ice stays the same to 10⁻¹², and the ice takes the heat that the water loses |
 | Mantle convection, viscosity that depends on the temperature | [mantle_convection.py](mantle_convection.py) | `Simulation`, dimensionless | 7 s | Nusselt number 4.897, benchmark 4.884 (constant viscosity) |
 | Smoke behind a building in a wind profile | [smoke_plume.py](smoke_plume.py) | `Simulation`, SI | 4 s | 99.9 % of the released smoke is in the box before it reaches the outlet |
 | Air between hot plates | [heated_channel.py](heated_channel.py) | `Simulation`, SI | 5 s | Nusselt number 7.576, exact 7.541 |
@@ -177,7 +178,7 @@ an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`, `dam_break.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
 `gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`,
-`branching_vessel.py`, `cold_water.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`branching_vessel.py`, `cold_water.py`, `melting_ice.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

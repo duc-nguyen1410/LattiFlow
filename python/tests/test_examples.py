@@ -494,3 +494,12 @@ def test_gif(tmp_path):
     run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "1", "--gif", "movie.gif")
     with Image.open(tmp_path / "movie.gif") as movie:
         assert movie.format == "GIF" and movie.n_frames > 1    # 13 frames
+
+
+@pytest.mark.parametrize("salinity", ["0", "0.5"])
+def test_melting_ice(tmp_path, salinity):
+    out = run(tmp_path, "melting_ice.py", "--cells", "32", "--time", "8", "--salinity", salinity)
+    (melted,), (share,) = numbers(rf"ice melted: {NUM} %", out), numbers(rf"heat lost by the water: {NUM}", out)
+    assert 2 < melted < 6 and abs(share - 1) < 1e-3           # measured 3.10 without salt, 3.71 with it
+    assert all(float(v) < 1e-10 for v in re.findall(rf"changed by {NUM}", out))
+    picture(tmp_path / "melting_ice.png")
