@@ -20,7 +20,7 @@ the weight of both fluids, and the conservative Allen-Cahn equation for the
 share of water.
 
 Not real water: its Re is 61000, and there the run breaks up. The viscosity
-follows from --reynolds instead. Stable were Re 500 with 32 cells across a, 2000 with
+follows from --reynolds instead. Stable were Re 1500 with 32 cells across a, 2000 with
 64 and 4000 with 128. The kinematic viscosity of the air is 100 times that of
 the water, which keeps the surface smooth; for the real fluids it is about 15.
 
@@ -101,6 +101,8 @@ def front(f):
 
 def sample(run):
     f = sim.phase()
+    if not np.isfinite(f).all():
+        raise SystemExit(f"the run broke up before T = {sim.time / t_unit:.1f}: take more --cells or a smaller --reynolds")
     shapes.append((sim.time / t_unit, middle(f)))
     rows.append((shapes[-1][0], front(shapes[-1][1]), f.sum() / start - 1))
 

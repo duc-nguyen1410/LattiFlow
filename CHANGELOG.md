@@ -33,6 +33,7 @@ All notable changes to LattiFlow are listed here. The format follows
   Regular and refined grids, adaptive refinement included; in checkpoints. A warning says when a grain is too large or too fast for the law. Not
   with two fluids, `set_viscosity`, `set_rotation` and `buoyancy=` of `add_scalar` (use `expansion=`). Example `settling_grains.py`.
 - Example `dam_break.py`: water and air as two fluids, the front against measurements; up to Re 4000 with 128 cells across the column.
+  `--width` runs it in 3D, in a channel with side walls: at Re 500 the front is 6.8 % behind the measurements on average (2D: 4.9 %).
 - Heat on shapes: `Simulation.add_geometry(shape, scalar={"T": 1.0})` holds a scalar at a value on the surface of a shape at rest, and
   `scalar_bc="flux"` with it gives a flux per area of the shape, in the units and with the sign of `set_boundary`. Lattice and
   finite-volume scalars, 2D and 3D, regular and refined grids. Moving and porous shapes raise an error, and so does a flux with
@@ -64,6 +65,8 @@ All notable changes to LattiFlow are listed here. The format follows
   ratio of the displaced mass to its own mass: 50 % at mass ratio 2, 10 % at 10), and the amplitude of a cylinder in a stream
   (Re = 100, mass ratio 2 and 10, reduced velocity 5) is 4 % larger at 16 cells per diameter and 1 % at 32. A checkpoint of a run with a body on
   springs from an older version cannot be loaded, because such a body now has markers inside it as well.
+  The cylinder in a stream of `docs/viv` at Re = 150: amplitudes 1 to 10 % below the published values at reduced velocities 5 to 8 (before,
+  6 to 15 %), 5 % and 2.5 % above them at 3 and 4 (before, equal and 0.4 % above).
 
 ### Documentation
 
