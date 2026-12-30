@@ -167,6 +167,15 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
     if (!sc.fv) continue;
     typename Weno::Source src;
     src.q = sc.reaction.op.empty() ? levels_[L].sc[s].q : levels_[L].sc[s].q_react;
+    if (levels_[L].area_flux.cells.extent(0) > 0) {
+      CView& q = levels_[L].sc[s].q_wall;
+      if (int(q.extent(1)) != levels_[L].nblocks)
+        q = CView("lattiflow::refined_fv_wall_source", Shape::cells, levels_[L].nblocks);
+      if (src.q.data()) Kokkos::deep_copy(q, src.q);
+      else Kokkos::deep_copy(q, Real(0));
+      add_area_flux(L, s, FView(), q);
+      src.q = q;
+    }
     if (sponge_on() && sc.relax) {
       src.sig = levels_[L].sponge.sig;
       src.rate_max = sponge_max_[L];
@@ -192,6 +201,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::start_fv() {
       fv_check_sponge<D>(s.scheme, sponge_max_[L], std::ldexp(s.diffusivity, L));
   for (auto& l : fv_.levels) l.eddy = std::numeric_limits<double>::infinity();
   update_fv_force(false);
+  fv_.record = &fluxes_;
 }
 
 template <class S, class Exec, class Real, int B>

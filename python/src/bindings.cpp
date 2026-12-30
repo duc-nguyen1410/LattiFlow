@@ -278,7 +278,8 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
                                   const std::vector<double>& scalar, double slip_length = 0.0,
                                   double amplitude = 1.0,
                                   const std::vector<double>& transfer = {},
-                                  std::array<double, 3> stress = {}, double contact_angle = 90.0) {
+                                  std::array<double, 3> stress = {}, double contact_angle = 90.0,
+                                  bool flux_by_area = false) {
   if (scalar_bc.size() > std::size_t(lattiflow::kMaxScalars))
     throw std::invalid_argument("at most " + std::to_string(lattiflow::kMaxScalars) +
                                 " scalar boundary entries");
@@ -297,6 +298,7 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
   b.amplitude = amplitude;
   b.stress = stress;
   b.contact_angle = contact_angle;
+  b.flux_by_area = flux_by_area;
   return b;
 }
 
@@ -627,6 +629,11 @@ NB_MODULE(_core, m) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_flow(lattiflow::CellId(id));
            })
+      .def("scalar_flux",
+           [](PySolver& p, int id, int i) {
+             if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return p.s().scalar_flux(lattiflow::CellId(id), i);
+           })
       .def("add_porous",
            [](PySolver& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
@@ -657,12 +664,12 @@ NB_MODULE(_core, m) {
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
               const std::vector<double>& transfer, std::array<double, 3> stress,
-              double contact_angle) {
+              double contact_angle, bool flux_by_area) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
                                                  slip_length, amplitude, transfer, stress,
-                                                 contact_angle));
+                                                 contact_angle, flux_by_area));
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
@@ -1273,6 +1280,11 @@ NB_MODULE(_core, m) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_flow(lattiflow::CellId(id));
            })
+      .def("scalar_flux",
+           [](PyRefined& p, int id, int i) {
+             if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return p.s().scalar_flux(lattiflow::CellId(id), i);
+           })
       .def("add_porous",
            [](PyRefined& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
@@ -1307,12 +1319,12 @@ NB_MODULE(_core, m) {
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
               const std::vector<double>& transfer, std::array<double, 3> stress,
-              double contact_angle) {
+              double contact_angle, bool flux_by_area) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
                                                  slip_length, amplitude, transfer, stress,
-                                                 contact_angle));
+                                                 contact_angle, flux_by_area));
            })
       .def(
           "build",

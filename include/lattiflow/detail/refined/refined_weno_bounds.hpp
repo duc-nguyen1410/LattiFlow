@@ -168,6 +168,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::limit(co
   k.mix = true;
   Kokkos::parallel_for("lattiflow::fv_bounds", cells, k);
   if (L > 0) each_face(Faces::kAfter, l.to_coarse);
+  record->add(true, s, [&](const FluxRecord::Entry& e) { return std::ldexp(wall_held(L, e.id, s), -Dim * L); });
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,

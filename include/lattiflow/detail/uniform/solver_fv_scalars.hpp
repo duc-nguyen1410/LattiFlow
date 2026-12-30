@@ -69,6 +69,9 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
     for (int s = 0; s < int(scalars_.size()); ++s)
       if (scalars_[s].fv) fv_midpoint(s, m);
     fv_react(m);
+    fluxes_.start(true, m, flow_step_ + m);
+    fluxes_.on[1] = fluxes_.on[1] && steps == m;  // the last window
+    fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) { return m * area_flux_sum(e.id, e.s); });
     if (fv_nut_.data() != nullptr) Kokkos::deep_copy(fv_nut_, Real(0));
     if (has_boundaries_) find_near();
     for (int k = 0; k < m; ++k) {
@@ -354,6 +357,13 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
   st.flags = flags_;
   st.table = table_;
   st.q = sc.reaction.op.empty() ? sc.q : sc.q_react;
+  if (area_flux_.cells.extent(0) > 0) {
+    if (!sc.q_wall.data()) sc.q_wall = CView("lattiflow::fv_wall_source", cfg_.nx, cfg_.ny, cfg_.nz);
+    if (st.q.data()) Kokkos::deep_copy(sc.q_wall, st.q);
+    else Kokkos::deep_copy(sc.q_wall, Real(0));
+    add_area_flux(s, FView(), sc.q_wall);
+    st.q = sc.q_wall;
+  }
   st.bc_u = bc_u_;
   if (sc.relax) st.sig = sponge_sig_;
   st.tf = sc.target_field;
@@ -383,6 +393,10 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
       st.out = k == stages - 2 ? fv_c2_ : to;
       st.rk = fv_rk<Real>(k, stages);
       st.weight = Real(fv_weight(k, stages));
+      fluxes_.add(true, s, [&](const FluxRecord::Entry& e) {
+        return fv_weight(k, stages) *
+               fv_wall_flux(e.id, s, st.c, double(m) / n, sc.prandtl > 0.0 ? 1.0 / (n * sc.prandtl) : 0.0);
+      });
       if (brief)
         run_short_form<S::dim, Exec>(Faces::label, st, has_boundaries_ ? fv_marks_ : FlagView(),
                                      has_boundaries_ ? fv_rule_list_ : IndexList());
@@ -396,6 +410,7 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
                          FvBounds<Real, CView, FView, decltype(fv_rho1_), FlagView>{
                              from, fv_anti_, fv_rho1_, flags_, fv_c1_, fv_c2_, sc.lo, sc.hi,
                              {cfg_.nx, cfg_.ny, cfg_.nz}, S::dim, step == 1});
+  if (bounded) fluxes_.add(true, s, [&](const FluxRecord::Entry& e) { return fv_wall_held(e.id); });
   std::swap(sc.c, sc.c_prev);
   sc.have_prev = true;
 }

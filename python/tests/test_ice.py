@@ -173,6 +173,25 @@ def test_heat_and_salt_are_kept_in_a_flow(plate, dim, device):
     assert speed < 2.0 and S.min() > -0.01 and S.max() < 5.0
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("salt", [False, True])
+def test_a_wall_gives_what_the_total_gains(salt, device):
+    """scalar_flux() at a warm plate below water and at a cold one above ice: together the change of the heat in every step."""
+    sim = salty(device) if salt else convection(device)
+    low = sim.set_boundary("y-", "wall", scalar={0: 2.0}, scalar_bc={0: "value"})
+    top = sim.set_boundary("y+", "wall", scalar={0: -1.0}, scalar_bc={0: "value"})
+    sim.run(steps=1500)
+    sim.scalar_flux(low, 0), sim.scalar_flux(top, 0)
+    unit = sim.units.dx**2 / sim.units.dt
+    for _ in range(3):
+        before = sim.solver.total_scalar(0)
+        sim.run(steps=1)
+        warm, cold = sim.scalar_flux(low, 0) / unit, sim.scalar_flux(top, 0) / unit
+        print("warm plate", warm, "cold plate", cold, "change", sim.solver.total_scalar(0) - before)
+        assert warm > 0 > cold and abs(cold) > 1e-3 * warm
+        assert warm + cold == pytest.approx(sim.solver.total_scalar(0) - before, abs=1e-10)
+
+
 def test_strong_freezing_warns():
     sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.01, lattice_velocity=0.05, periodic=(True, False), device="cpu")
     T, S = sim.add_scalar(0.01, name="T"), sim.add_scalar(0.001, name="S", scheme="weno5")

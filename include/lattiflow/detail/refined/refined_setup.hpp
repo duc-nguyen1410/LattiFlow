@@ -21,8 +21,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::update_boundary(CellId id, const Bou
   if (id == kFluid || id >= next_id_)
     throw std::invalid_argument("lattiflow::update_boundary: id " + std::to_string(int(id)) +
                                 " was not returned by add_boundary()");
-  for (const auto& w : wall_bodies_)
-    if (w.id == id) require_at_rest(b);
+  bool interpolated = false;
+  for (const auto& w : wall_bodies_) interpolated = interpolated || w.id == id;
+  if (interpolated) require_at_rest(b);
+  require_interpolated(b, interpolated);
   const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
   table_host_(id) = make_bc_entry<Real>(b, D);
   table_host_(id).profile = profile && b.type == BoundaryType::Velocity;

@@ -770,6 +770,13 @@ class RefinedSolver:
         self._ready()
         return self._c.boundary_flow(int(id))
 
+    def scalar_flux(self, id: int, i: int = 0) -> float:
+        """What the wall at rest ``id`` gives to scalar ``i``, as
+        :meth:`Solver.scalar_flux`: per level-0 step, value times level-0
+        cells, summed over the levels."""
+        self._ready()
+        return self._c.scalar_flux(int(id), int(i))
+
     def build(self, geometry=None, refine=(), refine_near=None) -> None:
         """Create the blocks (once; with :meth:`set_adaptive_refinement` they change during the run).
 

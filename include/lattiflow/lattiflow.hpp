@@ -214,6 +214,9 @@ struct Boundary {
   std::array<ScalarBC, kMaxScalars> scalar_bc{};
   std::array<double, kMaxScalars> scalar_value{};  // Value: C_w; Flux: q; Robin: C_inf
   std::array<double, kMaxScalars> scalar_transfer{};  // Robin: transfer coefficient h
+  // Flux at a body of add_geometry() with an interpolated wall: per area of the body itself. Else it is per
+  // area of the cell faces, which are larger where the wall is slanted (cell/wall_flux.hpp).
+  bool flux_by_area = false;
   double slip_length = 0.0;  // PartialSlip: Navier slip length (level-0 lattice units)
   // Velocity inlet: multiplies `velocity` or the cell profile given with
   // set_boundary_profile(). Change it with update_boundary() between steps
@@ -703,6 +706,11 @@ class Solver {
   // Mass that enters the fluid through the cells of the Velocity or Pressure boundary `id` per time
   // step (below 0: it leaves), in lattice units: the exact exchange over the links of the next step.
   virtual double boundary_flow(CellId id) const = 0;
+  // What the wall at rest `id` (a boundary, or a body of add_geometry() that is not an IBM body) gives to scalar s
+  // per time step, value times cells, > 0 into the fluid: what the step itself brings through the faces to the cells
+  // beside it. The first call for a wall and scalar takes it from the present values; from then on the last step of
+  // every run() is kept (finite-volume scalars: the mean over its last window), and this is returned.
+  virtual double scalar_flux(CellId id, int s) = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
   // moves by `velocity` every time step and turns about its centre. The free
   // axes of a spring-mounted body ignore `velocity`.

@@ -232,6 +232,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
     ids_changed();
     bc = boundary_cells();
   }
+  fluxes_.forget();
   load_buffers(r, f_, f_next_, bc, "flow populations");
   mark_state();
   r.array(state_forcing_.f, 3, "force of the last step");

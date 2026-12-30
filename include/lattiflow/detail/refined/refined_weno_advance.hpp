@@ -882,6 +882,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
     st.c = c;
     st.out = out;
     const double at = st.part.from + st.part.size * double(st.rk.at);  // within the window, 0 to 1
+    if (f.open <= 1) record_walls(st, L, fv_weight(k, stages), table);  // else finish() makes the window again
     run(st, L, l.t_now + at * length, to_fine, to_coarse);
   };
   f.open = finer && fv_limited(f.faces) ? parts : 0;
@@ -952,6 +953,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
           st.out = r.c = out;
           r.rk = fv_rk<double>(k, 2);
           Kokkos::deep_copy(Exec(), l.out[s], 0.0);
+          record_walls(st, L, fv_weight(k, 2), table);
           run(st, L, l.t_old + (st.part.from + st.part.size * double(st.rk.at)) * (l.t_now - l.t_old), 1.0,
               0.5);
           correct();
