@@ -174,6 +174,7 @@ void KokkosSolver<S, Exec, Real>::ice_corners(bool after) {
   const FView f = f_next_;  // the populations that streamed in this step
   const DensityView r1 = fv_rho1_;
   const CView ex = fv_ex_, c = scalars_[ice_.law.salt].c, next = fv_c1_;
+  const FineCells<S::dim, CView> fine{scalars_[ice_.law.salt].fine, fine_.r};
   const FlagView flags = flags_;
   const auto list = near_cells_;
   const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
@@ -183,7 +184,7 @@ void KokkosSolver<S, Exec, Real>::ice_corners(bool after) {
         int x, y, z;
         cell_coords<Layout>(list(k), nx, ny, nz, x, y, z);
         if (is_boundary(flags(x, y, z))) return;
-        double mass = 0, salt = 0;
+        double mass = 0, salt = 0, leaves = 0;
         for (int i = 1; i < S::Q; ++i) {
           const int o[3] = {-S::cx(i), -S::cy(i), -S::cz(i)};
           const int xs = wrap(x + o[0], nx), ys = wrap(y + o[1], ny), zs = wrap(z + o[2], nz);
@@ -193,11 +194,15 @@ void KokkosSolver<S, Exec, Real>::ice_corners(bool after) {
             continue;
           const double J = double(f(xs, ys, zs, i)) - double(f(x, y, z, S::opp(i)));
           mass += J;
-          if (after) salt += J * double(J > 0 ? c(xs, ys, zs) : c(x, y, z));
+          if (after && J > 0) salt += J * double(c(xs, ys, zs));
+          if (J < 0) leaves += J;
         }
         if (after) {
-          next(x, y, z) = mass == 0 && salt == 0 ? c(x, y, z)
-                                                 : Real((double(c(x, y, z)) * r1(x, y, z) + salt) / (r1(x, y, z) + mass));
+          const double room = r1(x, y, z);
+          const auto mix = [&](double value) { return Real((value * (room + leaves) + salt) / (room + mass)); };
+          const bool still = mass == 0 && salt == 0 && leaves == 0;
+          next(x, y, z) = still ? c(x, y, z) : mix(double(c(x, y, z)));
+          if (fine.on() && !still) fine.each(x, y, z, [&](Real& value) { value = mix(double(value)); });
         } else {
           r1(x, y, z) -= mass;
           ex(x, y, z) += Real(mass);
@@ -219,6 +224,7 @@ template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::ice_exchange() {
   const FView f = f_, h = scalars_[ice_.law.temperature].h;
   const CView c = scalars_[ice_.law.salt].c, water = ice_.phi, held = ice_.salt, give = ice_.give;
+  const FineCells<S::dim, CView> fine{scalars_[ice_.law.salt].fine, fine_.r};
   const FlagView flags = flags_;
   const IceLaw<Real> law = ice_law();
   const CellId ice = ice_.id;
@@ -236,7 +242,7 @@ void KokkosSolver<S, Exec, Real>::ice_exchange() {
           up(i, xs, ys, zs);
           H += h(x, y, z, i);
           if (is_boundary(flags(xs, ys, zs))) continue;
-          sum += c(xs, ys, zs);
+          sum += fine.on() ? Real(fine.side_mean(xs, ys, zs, {SS::cx(i), SS::cy(i), SS::cz(i)})) : Real(c(xs, ys, zs));
           ++n;
         }
         give(x, y, z) = 0;
@@ -254,17 +260,41 @@ void KokkosSolver<S, Exec, Real>::ice_exchange() {
         const Upstream<SS> up(x, y, z, nx, ny, nz);
         const Real S0 = c(x, y, z);
         Real sum = 0;
+        bool any = false;
         for (int i = 1; i < SS::Q; ++i) {
           int xs, ys, zs;
           up(i, xs, ys, zs);
           if (flags(xs, ys, zs) != ice) continue;
           const Real g = give(xs, ys, zs);
           sum += g < Real(0) ? g * S0 : g;
+          any = any || g != Real(0);
         }
-        if (sum == Real(0)) return;
+        if (!any) return;
         double r = 0;
         for (int k = 0; k < S::Q; ++k) r += double(f(x, y, z, k));
-        c(x, y, z) = Real(S0 + sum / (r - 1.0 + double(water(x, y, z))));
+        const double room = r - 1.0 + double(water(x, y, z));
+        if (!fine.on()) {
+          c(x, y, z) = Real(S0 + sum / room);
+          return;
+        }
+        Real gives[3][2] = {{0, 0}, {0, 0}, {0, 0}};  // through the lower and the upper side on each axis
+        for (int i = 1; i < SS::Q; ++i) {
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          if (flags(xs, ys, zs) != ice) continue;
+          const int a = SS::cx(i) != 0 ? 0 : SS::cy(i) != 0 ? 1 : 2;
+          gives[a][SS::cx(i) + SS::cy(i) + SS::cz(i) > 0 ? 0 : 1] = Real(give(xs, ys, zs) * fine.r / room);
+        }
+        fine.each_at(x, y, z, [&](const int(&k)[3], Real& value) {  // the finer cells at the ice give and take
+          Real more = 0;
+          for (int a = 0; a < S::dim; ++a)
+            for (int b = 0; b < 2; ++b) {
+              const Real g = k[a] == b * (fine.r - 1) ? gives[a][b] : Real(0);
+              more += g < Real(0) ? g * value : g;
+            }
+          value += more;
+        });
+        c(x, y, z) = Real(fine.mean(x, y, z));
       });
 }
 
@@ -277,6 +307,7 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
   const FView f = f_, in = sc.h, out = sc.h_next, bc_u = bc_u_;
   const CView c = sc.c, water = ice_.phi, held = ice_.salt;
   const CView salinity = ice_.law.salt >= 0 ? scalars_[ice_.law.salt].c : CView();
+  const FineCells<S::dim, CView> fine{ice_.law.salt >= 0 ? scalars_[ice_.law.salt].fine : CView(), fine_.r};
   const FlagView flags = flags_, next = ice_.next;
   const TableView table = table_;
   const IceLaw<Real> law = ice_law();
@@ -303,12 +334,16 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         const Upstream<SS> up(x, y, z, nx, ny, nz);
         Real p[SS::Q], H = 0;
         bool beside = false, by_ice = false;  // beside: ice or a wall
+        double near = 0;                      // salinity of the finer cells at the ice, summed over its sides
+        int sides = 0;
         for (int i = 0; i < SS::Q; ++i) {
           int xs, ys, zs;
           up(i, xs, ys, zs);
           const CellId there = flags(xs, ys, zs);
           beside = beside || is_boundary(there);
           by_ice = by_ice || there == ice;
+          if (fine.on() && id != ice && i > 0 && there == ice)
+            near += fine.side_mean(x, y, z, {-SS::cx(i), -SS::cy(i), -SS::cz(i)}), ++sides;
           p[i] = is_boundary(there) && there != ice
                      ? scalar_boundary<SS>(i, s, table(there), [&](int k) { return Real(in(x, y, z, k)); }, law.part)
                      : Real(in(xs, ys, zs, i));
@@ -318,7 +353,8 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         const Real before = water(x, y, z);
         const Real M = !salted ? Real(0) : id == ice ? held(x, y, z) : Real(salinity(x, y, z) * (r - 1.0 + before));
         Real T, phi;
-        law.state(H, law.slope * M, T, phi);
+        // the melting point is that of the water at the ice: the finer cells there, or the mean of the cell
+        law.state(H, law.slope * (sides > 0 ? Real(near / sides * (r - 1.0 + before)) : M), T, phi);
         if (salted && id != ice && before >= Real(1) && !beside) phi = 1, T = H - law.latent;
         const Real odd = law.odd(phi, Real(SS::cs2));
         const bool front = id == ice || by_ice || phi < Real(1);
@@ -338,6 +374,10 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
             held(x, y, z) = M;
           else
             salinity(x, y, z) = Real(M / (r - 1.0 + phi));
+          if (!turns && fine.on() && phi != before) {
+            const Real thinner = Real((r - 1.0 + before) / (r - 1.0 + phi));
+            fine.each(x, y, z, [&](Real& value) { value *= thinner; });
+          }
         }
         if (!turns) return;
         next(x, y, z) = id == ice ? kFluid : ice;
@@ -355,6 +395,7 @@ void KokkosSolver<S, Exec, Real>::ice_change() {
   const bool salted = ice_.law.salt >= 0;
   const CView water = ice_.phi, held = ice_.salt;
   const CView c = salted ? scalars_[ice_.law.salt].c : CView(), c_prev = salted ? scalars_[ice_.law.salt].c_prev : CView();
+  const FineCells<S::dim, CView> fine{salted ? scalars_[ice_.law.salt].fine : CView(), fine_.r};
   const CellId ice = ice_.id;
   const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
   Kokkos::parallel_for(
@@ -376,10 +417,11 @@ void KokkosSolver<S, Exec, Real>::ice_change() {
         for (int k = 0; k < S::Q; ++k) f(x, y, z, k) = Real(S::w(k) * rho);
         if (!salted) return;
         c(x, y, z) = c_prev(x, y, z) = Real(held(x, y, z) / (rho - 1.0 + water(x, y, z)));
+        if (fine.on()) fine.each(x, y, z, [&](Real& value) { value = c(x, y, z); });
         held(x, y, z) = 0;
       });
   Kokkos::deep_copy(flags_, next);
-  near_known_ = fv_rules_known_ = jump_known_ = false;
+  near_known_ = fine_.rules_known = fv_rules_known_ = jump_known_ = false;
   ice_.moved = true;
 }
 

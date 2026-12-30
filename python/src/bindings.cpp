@@ -684,9 +684,9 @@ NB_MODULE(_core, m) {
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
-           [](PySolver& p, double d, const std::string& scheme, double turbulent_prandtl) {
-             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl);
-           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
+           [](PySolver& p, double d, const std::string& scheme, double turbulent_prandtl, int finer) {
+             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl, finer);
+           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0, "finer"_a = 1)
       .def("set_scalar_bounds",
            [](PySolver& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
       .def("add_ice",
@@ -706,8 +706,8 @@ NB_MODULE(_core, m) {
                             int s) { p.s().set_scalar(to_vector(c), s); })
       .def("scalar", [](const PySolver& p, int s) { return to_numpy(p.s().scalar(s)); })
       .def("total_scalar", [](const PySolver& p, int s) { return p.s().total_scalar(s); })
-      .def("_fine_scalar", [](const PySolver& p, int s) { return to_numpy(p.s().fine_scalar(s)); })
-      .def("_set_fine_scalar", [](PySolver& p, const FlatIn<double>& c, int s) { p.s().set_fine_scalar(to_vector(c), s); })
+      .def("finer_scalar", [](const PySolver& p, int s) { return to_numpy(p.s().finer_scalar(s)); })
+      .def("scalar_finer", [](const PySolver& p, int s) { return p.s().scalar_finer(s); })
       .def("set_scalar_source",
            [](PySolver& p, int s, double rate, std::array<double, 3> velocity,
               const FlatIn<double>& field) {

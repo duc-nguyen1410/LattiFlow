@@ -59,6 +59,7 @@ void KokkosSolver<S, Exec, Real>::set_populations(const std::vector<double>& val
 template <class S, class Exec, class Real>
 std::vector<double> KokkosSolver<S, Exec, Real>::fv_state(int s) const {
   const ScalarField& sc = fv_field(s, "fv_state");
+  if (sc.fine.data()) throw std::logic_error("lattiflow::fv_state: not for a scalar on finer cells (finer of add_scalar)");
   std::vector<double> out(2 * std::size_t(cells_));
   ScalarView d("lattiflow::fv_state", cfg_.nx, cfg_.ny, cfg_.nz);
   for (int k = 0; k < 2; ++k) {
@@ -72,6 +73,7 @@ std::vector<double> KokkosSolver<S, Exec, Real>::fv_state(int s) const {
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_fv_state(const std::vector<double>& values, int s) {
   ScalarField& sc = fv_field(s, "set_fv_state");
+  if (sc.fine.data()) throw std::logic_error("lattiflow::set_fv_state: not for a scalar on finer cells (finer of add_scalar)");
   if (values.size() != 2 * std::size_t(cells_))
     throw std::invalid_argument("lattiflow::set_fv_state: got " + std::to_string(values.size()) +
                                 " values, expected 2*nx*ny*nz = " + std::to_string(2 * cells_));

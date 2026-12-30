@@ -53,6 +53,7 @@
 #include "lattiflow/detail/adjoint/adjoint_solver.hpp"
 #include "lattiflow/detail/adjoint/shape_adjoint.hpp"
 #include "lattiflow/detail/adjoint/unsteady_adjoint.hpp"
+#include "lattiflow/detail/cell/fine_scalar.hpp"
 #include "lattiflow/detail/cell/boundary.hpp"
 #include "lattiflow/detail/cell/boundary_table.hpp"
 #include "lattiflow/detail/output/checkpoint.hpp"
@@ -203,6 +204,9 @@ class KokkosSolver final
     std::size_t sb = 0;
     for (const ScalarField& sc : scalars_) sb += sc.fv ? fv_scalar_bytes() : scalar_bytes();
     if (any_fv()) sb += fv_work_bytes();
+    bool first = true;
+    for (const ScalarField& sc : scalars_)
+      if (sc.fine.data()) sb += fine_bytes(fine_.r, first), first = false;
     if (fv_nut_.data() != nullptr) sb += std::size_t(cells_) * sizeof(Real);
     if (fv_anti_.data()) sb += fv_anti_bytes();
     return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) +
@@ -298,7 +302,7 @@ class KokkosSolver final
 
   // The finite-volume schemes: one value per cell (weno_scalar.hpp), advanced in
   // windows of flow steps by advance_fv().
-  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override;
+  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl, int finer) override;
 
   void set_scalar_bounds(int s, double lower, double upper) override;
 
@@ -655,7 +659,7 @@ class KokkosSolver final
     CView q_wall;             // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react
     CView buoyancy[3];        // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
-    CView fine, fine_to;      // trial of a scalar on finer cells (solver_fine_scalar.hpp), or empty
+    CView fine, fine_to;      // of a scalar on finer cells (solver_fine_scalar.hpp), or empty
   };
 
   // Scalar s has a source term or is relaxed by the sponge: its value is
@@ -1194,7 +1198,7 @@ class KokkosSolver final
   template <class Faces, class Eddy>
   void fv_update(const Faces& faces, const Eddy& eddy, int s, int m, int n);
 
-  // Trial: a finite-volume scalar on cells r times finer (solver_fine_scalar.hpp).
+  // A finite-volume scalar on cells r times finer (solver_fine_scalar.hpp).
   using WeightView = Kokkos::View<Real***, Kokkos::LayoutRight, DeviceT>;
   struct FineState {
     int r = 1;
@@ -1206,14 +1210,18 @@ class KokkosSolver final
     Kokkos::View<index_t*, DeviceT> list;
     bool rules_known = false;
   } fine_;
-  void fine_setup(ScalarField& sc);
+  void fine_setup(ScalarField& sc, int r);
+  std::size_t fine_bytes(int r, bool first) const {  // of one more scalar
+    return std::size_t(cells_) * (S::dim == 3 ? r * r * r : r * r) * (first ? 3 + S::dim : 2) * sizeof(Real);
+  }
+  void set_fine_scalar(const std::vector<double>& values, ScalarField& sc);
   void fine_fill(const CView& fine, const CView& c);
   void fine_mean(const CView& fine, const CView& c);
   template <int R>
   double fine_split();
   void fine_update(int s, int m);
-  std::vector<double> fine_scalar(int s) const override;
-  void set_fine_scalar(const std::vector<double>& values, int s) override;
+  std::vector<double> finer_scalar(int s) const override;
+  int scalar_finer(int s) const override { return field(s, "scalar_finer").fine.data() ? fine_.r : 1; }
 
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;
@@ -1244,7 +1252,7 @@ class KokkosSolver final
     return {{0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}};
   }
   Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fine_cells() const {
-    return {{0, 0, 0}, {fine_.r * cfg_.nx, fine_.r * cfg_.ny, cfg_.nz}};
+    return {{0, 0, 0}, {fine_.r * cfg_.nx, fine_.r * cfg_.ny, (S::dim == 3 ? fine_.r : 1) * cfg_.nz}};
   }
   // Work buffers of the finite-volume scalars (allocated by the first one).
   CView fv_c1_, fv_c2_;

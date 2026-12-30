@@ -1365,7 +1365,7 @@ class Solver:
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
                    reference: float = 0.0, scheme="lattice", bounds=None,
-                   turbulent_prandtl: float | None = None) -> int:
+                   turbulent_prandtl: float | None = None, finer: int = 1) -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -1438,11 +1438,27 @@ class Solver:
         (default): the scalar keeps its ``diffusivity`` alone, also with
         ``smagorinsky``. Not with the adjoint, :meth:`nusselt` and
         :meth:`add_phase_field`.
+
+        finer: 2 or 4 puts the scalar on cells that many times finer in each
+        direction than those of the flow, with ``scheme="weno5"``: for salt,
+        whose layers are much thinner than those of heat and momentum. The
+        flow, the other scalars and the output get the mean over the finer
+        cells, ice the values beside it. Both grids move the same mass, so a
+        constant stays constant and the total is kept, to round-off.
+        :meth:`scalar` with ``finer=True`` gives the values on the finer
+        cells. It needs walls, free-slip or periodic sides, no ``bounds`` and
+        no ``turbulent_prandtl``; all scalars with ``finer`` have the same one.
+        Regular grid. Method: docs/algorithms/fine_scalar.md.
         Guide: docs/scalar-porous-guide.md.
         """
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
-        _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"))
-        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
+        if finer != 1 and (finer not in (2, 4) or scheme != "weno5" or bounds or turbulent_prandtl is not None):
+            raise ValueError(f"finer must be 1, 2 or 4, with scheme=\"weno5\" and without bounds= and "
+                             f"turbulent_prandtl=; got finer={finer!r}, scheme={scheme!r}")
+        _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"), *["finer"] * (finer != 1))
+        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl), int(finer))
+        if finer != 1:
+            self._in_use.add("finer")
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if bounds:
@@ -1465,13 +1481,14 @@ class Solver:
         return self._c.scalar_diffusivity(int(i))
 
     def set_scalar(self, values, i: int = 0) -> None:
-        """Set scalar ``i``: a number, or an array of shape ``shape``."""
+        """Set scalar ``i``: a number, or an array of shape ``shape``; for a scalar with ``finer``
+        also one with ``finer`` times as many values along each axis."""
         def change():
             if _np.isscalar(values):
                 self._c.set_scalar_uniform(float(values), int(i))
                 return
             v = _np.asarray(values, dtype=_np.float64)
-            if v.shape != self.shape:
+            if v.shape not in (self.shape, self._finer_shape(i)):
                 raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
             self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
         if self._force_formula is not None or self._buoyancy_fields:  # a force that can read the scalar
@@ -1479,8 +1496,15 @@ class Solver:
         else:
             change()
 
-    def scalar(self, i: int = 0) -> _np.ndarray:
-        """Scalar ``i``, shape ``shape`` (boundary cells show their boundary value)."""
+    def _finer_shape(self, i):
+        return tuple(self._c.scalar_finer(int(i)) * n for n in self.shape)
+
+    def scalar(self, i: int = 0, finer: bool = False) -> _np.ndarray:
+        """Scalar ``i``, shape ``shape`` (boundary cells show their boundary value). ``finer=True``: on
+        its own cells, for a scalar with ``finer`` (:meth:`add_scalar`), ``finer`` times as many along
+        each axis; in boundary cells the last value there."""
+        if finer:
+            return self._c.finer_scalar(int(i)).reshape(self._finer_shape(i))
         return self._c.scalar(int(i)).reshape(self.shape)
 
     def add_ice(self, share, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,

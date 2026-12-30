@@ -1,5 +1,6 @@
 """Ice that melts and freezes (Simulation.add_ice): exact fronts in 1D, heat kept, ice as a wall, restart, errors."""
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -112,7 +113,7 @@ def root(f, lo, hi):
     return lo
 
 
-def salt_front(freezing, slope, cells=16, latent=8.4, device="cpu", **options):
+def salt_front(freezing, slope, cells=16, latent=8.4, device="cpu", finer=1, **options):
     """Salt water, melting point -slope S, heat 10 times as fast as salt, ice as water else. Freezing: plate at T = -1, water at T = 0, S = 1.
     Melting: plate at T = 1, S = 1, fresh ice at the temperature of its surface. As front(); also the salinity at the ice."""
     pi, exp, erf, erfc, sqrt = math.pi, math.exp, math.erf, math.erfc, math.sqrt
@@ -135,7 +136,7 @@ def salt_front(freezing, slope, cells=16, latent=8.4, device="cpu", **options):
     sim = lf.Simulation((n / cells, 4 / cells), ref_length=1.0, cells=cells, ref_velocity=1.0, viscosity=0.1, lattice_velocity=0.05,
                         periodic=(False, True), device=device, **options)
     T = sim.add_scalar(0.1, name="T")
-    S = sim.add_scalar(0.1 / LEWIS, name="S", scheme="weno5")
+    S = sim.add_scalar(0.1 / LEWIS, name="S", scheme="weno5", finer=finer)
     sim.set_boundary("x-", "wall", scalar={"T": -1.0} if freezing else {"T": 1.0, "S": 1.0}, scalar_bc={"T": "value"} if freezing else {"T": "value", "S": "value"})
     sim.set_boundary("x+", "wall")
     sim.set_scalar(1.0 if freezing else 0.0, S)
@@ -149,7 +150,7 @@ def salt_front(freezing, slope, cells=16, latent=8.4, device="cpu", **options):
         line = sim.liquid_fraction()[:, 0]
         off.append((1 - line).sum() - exact if freezing else line.sum() - exact)
         wet = np.flatnonzero(line > 0.55)
-        salt.append(sim.scalar("S")[wet[0] if freezing else wet[-1], 0])
+        salt.append(sim.scalar("S", finer=finer > 1)[finer * wet[0] if freezing else finer * wet[-1] + finer - 1, 0])
     print(f"salt, front minus exact, in cells of {cells}: mean {np.mean(off):.4f}, from {min(off):.4f} to {max(off):.4f}; salinity in the last wet cell "
           f"{min(salt):.3f} to {max(salt):.3f}, exact at the ice {surface:.3f}")
     return np.array(off), np.array(salt), surface
@@ -163,14 +164,23 @@ def test_front_in_salt_water(freezing, slope, device):
     assert abs(salt.mean() - surface) < 0.15
 
 
-def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double"):
+@pytest.mark.parametrize("device", DEVICES)
+def test_finer_cells_for_the_salt_help_the_front(device, monkeypatch):
+    """Salt 100 times slower than heat: with cells 2 times finer for the salt alone the freezing front is nearer to the exact one."""
+    monkeypatch.setattr(sys.modules[__name__], "LEWIS", 100.0)
+    off = [salt_front(True, 0.05, cells=12, device=device, finer=r)[0].mean() for r in (1, 2)]
+    print("front minus exact, in cells of the flow:", off)
+    assert 0 < off[1] < 0.9 * off[0]
+
+
+def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1):
     """Salt water between a plate and ice, insulated for salt: a flow melts or freezes."""
     n = 32 if dim == 2 else 16
     sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=0.003, lattice_velocity=0.05,
                         periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision)
     up = (0.0,) * (dim - 1)
     T = sim.add_scalar(0.003, name="T", buoyancy=up + (1.0,))
-    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme="weno5")
+    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme="weno5", finer=finer)
     face = "xyz"[dim - 1]
     sim.set_boundary(face + "-", "wall")
     sim.set_boundary(face + "+", "wall")
@@ -182,10 +192,10 @@ def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double"):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("dim", [2, 3])
-@pytest.mark.parametrize("plate", [2.0, -0.4])
-def test_heat_and_salt_are_kept_in_a_flow(plate, dim, device):
-    sim = salty(device, dim, plate)
+@pytest.mark.parametrize("plate, dim, finer", [(2.0, 2, 1), (2.0, 3, 1), (-0.4, 2, 1), (-0.4, 3, 1), (2.0, 2, 4), (2.0, 3, 2), (-0.4, 2, 2), (-0.4, 3, 2)])
+def test_heat_and_salt_are_kept_in_a_flow(plate, dim, finer, device):
+    """finer: the salt on finer cells than the flow and the ice (add_scalar)."""
+    sim = salty(device, dim, plate, finer=finer)
     heat, salt, water = sim.solver.total_scalar(0), sim.solver.total_scalar(1), sim.liquid_fraction().sum()
     sim.run(time=6.0)
     more = sim.liquid_fraction().sum() / water - 1
