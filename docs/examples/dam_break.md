@@ -2,12 +2,12 @@
 
 A column of water stands in the corner of a tank. At time 0 nothing holds it any more: it falls, and a thin tongue of
 water runs along the floor. The script computes the water and the air as two fluids and compares the front of the water
-with the measurements of Martin & Moyce (1952).
+with the measurements of Martin & Moyce (1952), in 2D or, with `--width`, in 3D between two side walls.
 
 ![A column of water falls and runs along the floor of a tank as a thin tongue](../dam_break.gif)
 
 *The water at a Reynolds number of 4000, with 128 cells across the width of the column. Only the cells around the surface
-are that small. Saved with `--gif` (the last command under [Run it](#run-it)).*
+are that small. Saved with `--gif` (the second command under [Run it](#run-it)).*
 
 ```{note}
 Two-phase flow with a moving interface is an experimental feature: see the
@@ -44,13 +44,13 @@ conservative Allen–Cahn equation for the phase field, which is 1 in the water 
 | Time step | $U$ is 0.02 cells per time step |
 | Length of the run | $T$ = 4 (`--time`), which is 0.22 s |
 
-**This is not real water.** Real water has a Reynolds number of about 61 000 in this tank, and there the run breaks up.
-So the script takes the Reynolds number from you and makes the water more viscous. More cells allow a larger one. These
+**This is not real water.** Real water has a Reynolds number of about 61 000 in this tank. There the run breaks up, and the
+script stops with a message. So it takes the Reynolds number from you and makes the water more viscous. More cells allow a larger one. These
 runs reached the end:
 
 | Cells across $a$ | Largest Reynolds number that ran |
 |---|---|
-| 32 | 500 |
+| 32 | 1500 |
 | 64 | 2000 |
 | 128 | 4000 |
 
@@ -73,7 +73,8 @@ Martin & Moyce (1952) measured how columns of water of several sizes collapse on
 their table 2, for a column of this width that is twice as high as wide. The measurements could not see the start of the
 motion. The authors set $T = 1.19$ at the point where $Z = 1.44$, and the script shifts its own times in the same way.
 
-The front of a run is the largest $x$ with a phase of 1/2 in the lowest $0.4\,a$ of the tank, found between two cells.
+The front of a run is the largest $x$ with a phase of 1/2 in the lowest $0.4\,a$ of the tank, found between two cells; in 3D
+in the plane in the middle of the channel.
 
 ## Result
 
@@ -85,8 +86,10 @@ The front of a run is the largest $x$ with a phase of 1/2 in the lowest $0.4\,a$
 |---|---|---|---|
 | 500 | 32 | −4.9 % | −7.9 % |
 | 500 | 64 | −5.1 % | −8.1 % |
+| 1500 | 32 | −4.0 % | −6.4 % |
 | 2000 | 64 | −3.9 % | −6.2 % |
 | 4000 | 128 at the surface (`--adaptive`) | −3.5 % | −5.9 % |
+| 500, in 3D | 32 | −6.8 % | −10.9 % |
 
 *Up to $Z = 5$. A minus means that the computed front is behind.*
 
@@ -96,6 +99,19 @@ The front of a run is the largest $x$ with a phase of 1/2 in the lowest $0.4\,a$
 - **No water is lost:** its amount is the same at the end, to round-off.
 
 Some air stays under the tongue, in small light spots at the floor.
+
+### In three dimensions
+
+With `--width 1` the tank is a channel as wide as the column, $a$, with a wall at rest on each side.
+
+![Water in a narrow channel at three times, and the position of its front in 2D and in 3D beside the measured points](../pictures/dam_break_3d.png)
+
+*The water at three times, seen from the right and from above: $Re$ = 500, 32 cells across $a$. Bottom right: the front in the
+middle of the channel, the front of the 2D run, and the measurements.*
+
+The side walls hold the water back. At $T$ = 4 the front is at $Z$ = 4.75 in the middle of the channel and at 4.1 at the walls;
+in 2D it is at 5.00. So the 3D run is further behind the measurements: 6.8 % on average, 10.9 % at most. The width is our
+choice, not that of the channel of the measurements.
 
 ## Run it
 
@@ -116,12 +132,20 @@ python examples/dam_break.py --reynolds 4000 --cells 128 --adaptive \
 
 It takes 32 s on a workstation GPU, the default run 20 s on 8 CPU threads.
 
+The run in 3D, with 0.8 million cells. It took about three minutes on a workstation GPU that other programs used too. The
+picture that it saves shows the plane in the middle of the channel.
+
+```bash
+python examples/dam_break.py --width 1 --device gpu
+```
+
 | Option | Default | Meaning |
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
 | `--reynolds` | `500` | Reynolds number $\sqrt{2 g a}\, a / \nu$ of the water |
 | `--cells` | `32` | cells across the width of the column; with `--adaptive` those at the surface |
 | `--time` | `4` | length of the run in $T$ |
+| `--width` | off | run in 3D, in a channel of this width (in units of $a$) between two side walls |
 | `--adaptive` | off | adaptive refinement: small cells only around the surface |
 | `--max-level` | `2` | with `--adaptive`: how often the cell size is halved up to the surface |
 | `--gif PATH` | off | also save an animation |

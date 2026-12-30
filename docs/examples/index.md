@@ -444,7 +444,7 @@ Air warms up between two hot plates. The Nusselt number falls along the channel 
 :img-alt: Vorticity behind a spring-mounted cylinder that moves across the stream
 :class-card: lf-short
 
-The vortices behind a cylinder on a spring push it across the stream, by 0.42 diameters.
+The vortices behind a cylinder on a spring push it across the stream, by more than half a diameter.
 :::{card-footer}
 `viv_cylinder.py` · 30 s
 :::
@@ -936,7 +936,7 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `branching_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py`, `room_air.py` and `river_outfall.py` (a source in one place) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
-| Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` (`--scheme weno5`: the interface by finite volumes), `drop_on_a_wall.py` (contact angle), `dam_break.py` (water and air, against measurements) | a drop away from walls, layered channel flow (scripts in `docs/multiphase/`) |
+| Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` (`--scheme weno5`: the interface by finite volumes), `drop_on_a_wall.py` (contact angle), `dam_break.py` (water and air, against measurements; `--width 1`: in 3D) | a drop away from walls, layered channel flow (scripts in `docs/multiphase/`) |
 | Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `heated_cylinder.py` (a warm shape), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` and `dam_break.py --adaptive` (two fluids, the finest level moves with the interface), `branching_vessel.py` (3D, only blocks with fluid are stored) | finer levels in 3D |
 | Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` and `heated_cylinder.py` | probes |

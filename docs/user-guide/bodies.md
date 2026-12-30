@@ -184,7 +184,7 @@ velocity, a few minutes each on the GPU):
 python examples/viv_cylinder.py --ustar 5 --mstar 10    # prints A/D and f/f_n
 # a validation point
 python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 \
-    --D 20 --U 0.08 --periods 100
+    --cells 20 --time 100
 ```
 
 ![VIV sweep](../viv/viv.png)

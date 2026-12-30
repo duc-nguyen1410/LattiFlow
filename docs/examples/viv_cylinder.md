@@ -35,8 +35,11 @@ The inputs are four numbers:
 $$
 Re = \frac{U D}{\nu}, \qquad
 m^* = \frac{m}{\rho\, \pi D^2 / 4}, \qquad
-U^* = \frac{U}{f_n D} \ \text{ with } \ f_n = \frac{1}{2 \pi} \sqrt{\frac{k}{m}}, \qquad
-\zeta = \frac{c}{2 \sqrt{k m}} .
+\zeta = \frac{c}{2 \sqrt{k m}},
+$$
+
+$$
+U^* = \frac{U}{f_n D} \ \text{ with } \ f_n = \frac{1}{2 \pi} \sqrt{\frac{k}{m}} .
 $$
 
 $m^*$ is the mass of the cylinder over the mass of the fluid it displaces.
@@ -93,12 +96,14 @@ The script holds no reference value. The repository compares it with published
 amplitudes in a sweep over the reduced velocity: [docs/viv](../viv/README.md)
 with the file `viv_sweep.csv`, and the
 [validation list](../resources/validation.md). The runs of the sweep are finer
-and longer than the default: 20 cells per diameter, a free stream of 0.08
-cells per step, 100 to 120 $D / U$ each.
+and longer than the default: 20 cells per diameter, and 100 $D / U$ at
+Re = 150 or 120 $D / U$ at Re = 100.
 
 - Re = 150, $m^* = 8 / \pi$, $\zeta = 0$: the amplitude at $U^*$ = 3 to 8 for
   the case of Ahn & Kallinderis, as computed by Qin, Kolahdouz & Griffith
-  (2021). The values are in the column `lit_A_over_D` of `viv_sweep.csv`.
+  (2021), section 4.5. They give the largest amplitude of each run. Their
+  domain is 40 $D$ long and as wide as ours, with 80 cells per diameter. The
+  values are in the column `lit_A_over_D` of `viv_sweep.csv`.
 - Re = 100, $m^* = 10$, the numbers of the default: $A / D$ = 0.49 at
   $U^* = 6$ from Menon & Mittal (2020), their Figure 4, and the start of the
   large motion near $U^* \approx 4.6$ from Cheng, Lien & Dowell (2024).
@@ -108,59 +113,66 @@ repository has no published value. The validation list also quotes 0.55 to
 0.57 at $U^* = 5$ for a cylinder that is free along both axes, without naming
 the source; it is not used here.
 
-All these values are as quoted in the repository. They were not read in the
-papers again for this page. The papers are listed under
-[References](#references).
+The values at Re = 150 were read in the paper. Those at Re = 100 are as
+quoted in the repository; they were not read in the papers again for this
+page. The papers are listed under [References](#references).
 
 ## Result
 
-| Case | Cells per diameter | LattiFlow | Reference | Difference | Number from |
-|---|---|---|---|---|---|
-| Default: Re = 100, $m^* = 10$, $U^* = 5$, 60 $D / U$; $A / D$ and $f / f_n$ | 12 | 0.42 and 0.95 | none in the repository | | docstring of `examples/viv_cylinder.py`; a run of the default command made for this page printed 0.424 and 0.949 |
-| The same numbers, 100 to 120 $D / U$; $A / D$ and $f / f_n$ | 20 | 0.508 and 0.964 | none in the repository | | `docs/viv/viv_sweep.csv` |
-| Re = 100, $m^* = 10$, $U^* = 6$; $A / D$ | 20 | 0.466 | 0.49 | −4.9 % | `docs/viv/viv_sweep.csv` |
-| Re = 100, $m^* = 10$; start of the large motion | 20 | $A / D$ = 0.041 at $U^* = 4.5$ and 0.508 at $U^* = 5$ | near $U^* \approx 4.6$ | | `docs/viv/viv_sweep.csv`, [validation list](../resources/validation.md) |
-| Re = 150, $m^* = 8 / \pi$; $A / D$ at $U^*$ = 3, 4, 5, 6, 7, 8 | 20 | 0.075, 0.553, 0.491, 0.411, 0.316, 0.075 | 0.075, 0.551, 0.52, 0.459, 0.37, 0.084 | 0 %, +0.4 %, −5.6 %, −10 %, −15 %, −11 % | `docs/viv/viv_sweep.csv` |
-| Short run of the test (`--cells 8 --time 40`); $A / D$ on the uniform grid and with `--refine` | 8 | 0.210 and 0.211 | | | comments in `python/tests/test_examples.py`, `test_viv_cylinder` |
+**Against published values.** The amplitude $A / D$ for Re = 150, $m^* = 8 / \pi$ and no damping, and its difference from the
+published value:
 
-The differences are computed here from the two columns.
-[docs/viv](../viv/README.md) states them as within 0.4 % at the peak and 6 to
-15 % low for $U^*$ = 5 to 7. It names the resolution and the blockage of 5 %
-as the likely causes, and says that this is not yet tested.
+| $U^*$ | Published | 20 cells per diameter | 40 cells per diameter |
+|---|---|---|---|
+| 3 | 0.075 | 0.073 (−2.7 %) | |
+| 4 | 0.551 | 0.563 (+2.2 %) | 0.560 (+1.6 %) |
+| 5 | 0.520 | 0.521 (+0.2 %) | 0.526 (+1.2 %) |
+| 6 | 0.459 | 0.443 (−3.5 %) | 0.460 (+0.2 %) |
+| 7 | 0.370 | 0.336 (−9.2 %) | 0.367 (−0.8 %) |
+| 8 | 0.084 | 0.078 (−7.1 %) | |
 
-The default run is coarser and shorter than the runs of the sweep, and its
-amplitude is lower: 0.42 against 0.508 for the same numbers. The docstring
-names a finer and longer run, the second command under [Run it](#run-it); the
-repository states no amplitude for it.
+- **$U^*$ = 4 to 7, large motion:** every cycle has the same size. With 40 cells the amplitude is within 1.6 % of the
+  published values. At $U^* = 7$ the number of cells matters most.
+- **$U^*$ = 3 and 8, small motion:** the size changes from cycle to cycle. The table gives the mean, the paper the largest
+  value; our largest values are 0.080 and 0.105.
+- **The time step matters too.** With 20 cells and a stream of 0.08 cells per step (`--U 0.08`) in place of 0.05, the
+  amplitude at $U^*$ = 5 and 6 is 0.501 and 0.421. With 0.03 it is 0.446 at $U^* = 6$.
 
-```{note}
-The runs of the sweep and the animation at the top date from before the
-outlet of the script was changed from the kind `"pressure"` to
-`"pressure_extrapolated"`, which holds the pressure half a cell away from
-where `"pressure"` holds it. The first row is of the script as it is now.
-```
+At Re = 100 and $m^* = 10$, with 20 cells per diameter, the amplitude at $U^* = 6$ is 0.495 (published: 0.49, +1.0 %).
+At $U^* = 4.5$ the motion is still small after 120 $D / U$ (at most 0.152) and grows slowly; at $U^* = 5$ it is large
+(0.561). The published start of the large motion is near 4.6.
+
+**The default run is short.** It has 12 cells per diameter and ends at 60 $D / U$, when the motion still grows:
+
+| Re = 100, $m^* = 10$, $U^* = 5$ | $A / D$ | $f / f_n$ |
+|---|---|---|
+| default: 12 cells, 60 $D / U$ | 0.380 | 0.932 |
+| 20 cells, 120 $D / U$ | 0.561 | 0.969 |
+| 24 cells, 150 $D / U$ (the second command under [Run it](#run-it)) | 0.563 | 0.970 |
+
+All other numbers are in [`docs/viv/viv_sweep.csv`](../viv/README.md).
 
 ![Amplitude and frequency of the motion against the reduced velocity, with published amplitudes, and the motion in time inside and outside lock-in](../viv/viv.png)
 
 *From [docs/viv](../viv/README.md), made by
 [docs/viv/plot_viv.py](../viv/plot_viv.py) from the two CSV files next to it.
-(a) Amplitude against the reduced velocity, with the published values. (b) The
+(a) Amplitude against the reduced velocity, with the published values. The
+crosses are runs with 40 cells per diameter, the others have 20. (b) The
 frequency of the motion over $f_n$: it stays close to 1 for $U^*$ of about 4
 to 7. (c) The motion in time at Re = 150 for $U^* = 4$ and $U^* = 8$.*
 
-On a refined grid the motion is that of the uniform grid: for Re = 100 with 16
-cells across the cylinder on the finer of two levels the amplitude differs by
-+0.1 % and the frequency by +0.02 %, with 37 % of the cells (`CHANGELOG.md`,
-spring-mounted bodies on refined grids).
+On a refined grid the motion is that of the uniform grid: for the numbers of the default with 16 cells across the cylinder on
+the finer of two levels, over 100 $D / U$, the amplitude differs by −0.02 % and the frequency by +0.01 %, with 37 % of the
+cells ([guide to immersed bodies on refined grids](../refined-ibm-guide.md#410-spring-mounted-bodies)).
 
 ## Run time
 
-Times measured for this case, with the file that states each.
+Times measured for this case, and where each number comes from.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| LattiFlow, `python examples/viv_cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 360 × 240 | 60 $D / U$ (14 400 steps) | about 30 s | docstring of `examples/viv_cylinder.py`, card of the [examples page](index.md) |
-| LattiFlow, `--cells 24 --time 150 --gif viv_cylinder.gif` | a GPU (not named) | 720 × 480 | 150 $D / U$ (72 000 steps) | 5 min | card of the [examples page](index.md) |
+| LattiFlow, default | 8 CPU threads of a workstation that ran other jobs | 360 × 240 | 60 $D / U$ (14 400 steps) | about 30 s | docstring of `examples/viv_cylinder.py` |
+| LattiFlow 0.2.0, `--cells 24 --time 150` | a workstation GPU | 720 × 480 | 150 $D / U$ (72 000 steps) | 5.5 min | a run for the animation of that version |
 
 ## Run it
 
@@ -174,13 +186,14 @@ python examples/viv_cylinder.py
 
 The finer and longer run that the docstring names, for a GPU, with the
 animation (50 frames); the same run on a refined grid; and one point of the
-sweep at Re = 150 ([docs/viv](../viv/README.md)), which uses the older names
-`--D` and `--periods` of `--cells` and `--time`:
+sweep at Re = 150 ([docs/viv](../viv/README.md)):
 
 ```bash
-python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --gif viv_cylinder.gif
+python examples/viv_cylinder.py --cells 24 --time 150 --device gpu \
+    --gif viv_cylinder.gif
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --refine
-python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 --D 20 --U 0.08 --periods 100
+python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 \
+    --cells 20 --time 100 --device gpu
 ```
 
 | Option | Default | Meaning |
@@ -208,7 +221,7 @@ and the speed:
 ```text
 lattiflow.Simulation(x=(-10, 20), y=(-10, 10) m, cells=(360, 240), Units(dx=0.0833333 m, dt=0.00416667 s, rho0=1 kg/m^3, tau=0.518, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
 Re = 100, m* = 10, U* = 5, D = 12 cells
-A/D = 0.424 (largest 0.462), f/f_n = 0.949, f D/U = 0.1897, C_L rms = 0.756
+A/D = 0.380 (largest 0.407), f/f_n = 0.932, f D/U = 0.1865, C_L rms = 0.914
 ```
 
 It writes no file by default; with `--out` the motion in time, and with

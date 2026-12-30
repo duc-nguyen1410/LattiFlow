@@ -1129,7 +1129,7 @@ markers then impose $v'$: $(v' - v)$ times the marker forces of the second pass
 are added to those of the first. Body and fluid see the same force, with no
 iteration.
 
-**Why both parts are needed.** Up to version 0.4 the force was that at the old
+**Why both parts are needed.** Up to version 0.5 the force was that at the old
 velocity, and the fluid inside was taken as rigid, with the acceleration of the step
 before, $F_h = F_{ibm}(v) + m_f a^{n-1}$ (after Uhlmann 2005; $m_f = \rho_f V_b$).
 Light bodies were unstable for two reasons, which the response of the marker force to
