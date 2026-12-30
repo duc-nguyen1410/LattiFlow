@@ -85,6 +85,7 @@ Ada, double precision:
 | 128 | 0.0893 | 0.0895 | 0.209 | 34 s |
 | 128, the salt 2 times finer | 0.0891 | 0.0893 | 0.219 | 44 s |
 | 256 | 0.0893 | 0.0920 | 0.221 | 95 s |
+| 256, the salt 2 times finer | 0.0892 | 0.0920 | 0.224 | 246 s |
 
 ```{image} ../pictures/fine_scalar_melting.png
 :alt: Three pictures of the salinity under a layer of ice. With 64 cells for everything the plumes of fresh water are short and blurred. With the salt on cells 2 times finer their shape is closer to that with 256 cells for everything
