@@ -359,7 +359,7 @@ def test_simulation(device):
     sim, body = channel(refine=[((2.9, -1.0), (3.0, 1.0), 2)])  # an outlet as fine as in the other run
     u = sim.units.lattice_velocity
     sim.set_adaptive_refinement(vorticity=0.1, max_level=2, every=20 * sim.units.dt)
-    assert sim.levels == 3 and sim.solver._follow == (0.1, u, 20, 2)
+    assert sim.levels == 3 and sim.solver._follow[:4] == (0.1, u, 20, 2)
     sim.run(steps=200)
     stay, stays = channel(refine=[((-1.0, -1.0), (3.0, 1.0), 2)])
     stay.run(steps=200)
@@ -372,7 +372,7 @@ def test_simulation(device):
 
     default = channel(refine=[])[0]
     default.set_adaptive_refinement()
-    assert default.solver._follow == (0.1, u, round(2 / u), 2)
+    assert default.solver._follow[:4] == (0.1, u, round(2 / u), 2)
     with pytest.raises(RuntimeError, match=r"refine=\[\]"):
         channel()[0].set_adaptive_refinement()
 
@@ -383,7 +383,7 @@ def test_simulation(device):
     np.testing.assert_array_equal(short.velocity(), default.velocity())
     again = channel(refine="adaptive")[0]
     again.set_adaptive_refinement(max_level=1)               # a second call replaces the first
-    assert again.levels == 2 and again.solver._follow == (0.1, u, round(2 / u), 1)
+    assert again.levels == 2 and again.solver._follow[:4] == (0.1, u, round(2 / u), 1)
     with pytest.raises(ValueError, match='or "adaptive"'):
         channel(refine="auto")
 
@@ -429,3 +429,60 @@ def test_wrong_input():
     s.run(1)
     with pytest.raises(RuntimeError, match="after the run has started"):
         s.set_adaptive_refinement(vorticity=0.1, velocity=U)
+
+
+def salt_layer(device, scheme="weno5", dim=2, length=4.0, **options):
+    """A layer of salt with thin sides that a uniform flow carries along x, through the periodic ends."""
+    sim = lf.Simulation((length,) + (1.0,) * (dim - 1), ref_length=1.0, cells=options.pop("cells", 16), ref_velocity=1.0, viscosity=0.01,
+                        lattice_velocity=0.05, periodic=(True,) * dim, device=device, **options)
+    S = sim.add_scalar(0.001, name="S", scheme=scheme)
+    sim.set_velocity((1.0,) + (0.0,) * (dim - 1))
+    sim.set_scalar(lambda *p: 0.5 * (np.tanh((p[0] - 1.0) / 0.05) - np.tanh((p[0] - 2.0) / 0.05)), S)
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scheme, dim", [("weno5", 2), ("lattice", 2), ("weno5", 3)])
+def test_the_levels_follow_a_scalar(scheme, dim, device):
+    """No vorticity: only the change of the salt makes fine cells, at both sides of the layer and not between them."""
+    sim = salt_layer(device, scheme, dim, length=8.0, refine=[])  # 8 blocks along x
+    sim.set_adaptive_refinement(max_level=2, scalars={"S": 0.1})
+    line = (slice(None),) + (0,) * (dim - 1)
+    for time in (0.01, 0.7, 1.7):
+        sim.run(time=time)
+        S, level = sim.scalar("S")[line], sim.solver.level_map()[line]
+        change = np.abs(np.roll(S, -4) - S)  # across one cell of level 0
+        x = (np.arange(512) + 0.5) / 64
+        away = np.min([np.abs((x - side - sim.time + 4) % 8 - 4) for side in (1.0, 2.0)], axis=0)
+        assert (level[np.maximum(change, np.roll(change, 4)) > 0.12] >= 1).all()
+        assert level.max() == 2 and (level[away < 0.03] == 2).all()
+        assert (level[away > 0.45] == 0).any() and (level == 2).mean() < 0.6
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_scalar_that_is_followed_is_as_with_fine_cells(device):
+    def error(**options):
+        follow = "refine" in options
+        sim = salt_layer(device, **options)
+        if follow:
+            sim.set_adaptive_refinement(max_level=2, scalars={"S": 0.05})
+        salt = sim.solver.total_scalar(0)
+        sim.run(time=1.0)
+        S = sim.scalar("S")[:, 0]
+        if S.size < 256:
+            S = S.repeat(4)
+        assert sim.solver.total_scalar(0) == pytest.approx(salt, rel=1e-11)
+        return S, (sim.solver.level_map() == 2).mean() if follow else 1
+    (fine, _), (coarse, _), (found, share) = error(cells=64), error(cells=16), error(refine=[])
+    print("rms difference to fine cells: followed", np.sqrt(((found - fine)**2).mean()), "coarse", np.sqrt(((coarse - fine)**2).mean()), "share of fine cells", share)
+    assert np.sqrt(((found - fine)**2).mean()) < 0.1 * np.sqrt(((coarse - fine)**2).mean())
+    assert share < 0.7
+
+
+def test_errors_of_the_scalars_to_follow():
+    sim = salt_layer("cpu", refine=[])
+    with pytest.raises(KeyError, match="no field"):
+        sim.set_adaptive_refinement(scalars={"T": 0.1})
+    sim.set_adaptive_refinement(scalars={"S": 0.0})
+    with pytest.raises(ValueError, match="must be > 0"):
+        sim.run(steps=1)

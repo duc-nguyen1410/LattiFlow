@@ -1400,9 +1400,11 @@ NB_MODULE(_core, m) {
           "boxes"_a, "always"_a = false)
       .def("set_adaptive_refinement",
            [](PyRefined& p, double vorticity, double velocity, int every, int max_level,
+              const std::vector<std::pair<int, double>>& scalars,
               const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& keep,
               const std::vector<std::pair<int, int>>& near) {
              lattiflow::RefinedSolver::AdaptiveRefinement r{vorticity, velocity, every, max_level};
+             r.scalars = scalars;
              for (const auto& [lo, hi, level] : keep) r.keep.push_back({lo, hi, level});
              for (const auto& [id, level] : near) {  // the level of each shape of add_geometry
                if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
@@ -1410,7 +1412,7 @@ NB_MODULE(_core, m) {
              }
              p.s().set_adaptive_refinement(r);
            },
-           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "keep"_a = nb::list(),
+           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "scalars"_a = nb::list(), "keep"_a = nb::list(),
            "near"_a = nb::list())
       .def("adaptive_start", [](PyRefined& p) { return p.s().adaptive_start(); })
       .def("adaptive_report",
@@ -1533,9 +1535,11 @@ NB_MODULE(_core, m) {
       // scalars and buoyancy
       .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
-           [](PyRefined& p, double d, const std::string& scheme, double turbulent_prandtl) {
-             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl);
-           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
+           [](PyRefined& p, double d, const std::string& scheme, double turbulent_prandtl, int finer) {
+             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl, finer);
+           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0, "finer"_a = 1)
+      .def("scalar_finer", [](const PyRefined& p, int s) { return p.s().scalar_finer(s); })
+      .def("finer_scalar", [](const PyRefined& p, int level, int s) { return to_numpy(p.s().finer_scalar(level, s)); })
       .def("set_scalar_bounds",
            [](PyRefined& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
@@ -1565,11 +1569,12 @@ NB_MODULE(_core, m) {
            [](const PyRefined& p, int level, int s) { return to_numpy(p.s().scalar(level, s)); })
       .def("add_ice",
            [](PyRefined& p, int temperature, nb::callable cb, double latent_heat, double melting_point,
-              double conductivity, double heat_capacity) {
+              double conductivity, double heat_capacity, int salt, double melting_slope) {
              p.s().add_ice(
-                 {temperature, latent_heat, melting_point, conductivity, heat_capacity},
+                 {temperature, latent_heat, melting_point, conductivity, heat_capacity, salt, melting_slope},
                  refined_field(p.s(), cb));  // kept for the blocks of adaptive refinement
            })
+      .def("ice_needles", [](const PyRefined& p) { return p.s().ice_needles(); })
       .def("liquid_fraction", [](const PyRefined& p, int level) { return to_numpy(p.s().liquid_fraction(level)); })
       .def("total_scalar", [](const PyRefined& p, int s) { return p.s().total_scalar(s); })
       // A field of set_scalar_source / set_sponge is None, a function of

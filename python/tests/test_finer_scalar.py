@@ -201,8 +201,6 @@ def test_what_it_does_not_take():
     s.add_scalar(1e-3, scheme="weno5")
     with pytest.raises(ValueError, match="the same finer"):
         s.add_scalar(1e-3, scheme="weno5", finer=4)
-    with pytest.raises(NotImplementedError, match="regular grid"):
-        sim(refine=[]).add_scalar(1e-3, scheme="weno5", finer=2)
     s = sim(periodic=(False, True))
     s.add_scalar(1e-3, scheme="weno5", finer=2)
     with pytest.raises(lf.combinations.NotTogether, match="finer cells"):

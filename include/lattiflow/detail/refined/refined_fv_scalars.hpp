@@ -29,27 +29,36 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::alloc_fv(int s) {
   fv_check_diffusivity(scalars_[s].diffusivity, "add_scalar");
   if (!any_fv()) {
-    std::vector<std::vector<std::array<int, 3>>> coords;
-    std::vector<NbrView> nbr;
-    std::vector<LeftOut> solid;
-    std::vector<Kokkos::View<CellId**, Kokkos::LayoutLeft, Kokkos::HostSpace>> ids;
-    for (const Level& l : levels_) {
-      coords.push_back(l.coords);
-      nbr.push_back(l.nbr);
-      solid.push_back(l.solid);
-      ids.push_back(Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags));
-    }
-    fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
-      return ids[L](Shape::index(x, y, z), b);
-    }, solid);
-    fv_geometry(ids);
+    fv_tables();
     for (Level& l : levels_) l.given = l.force;
     for (Level& l : levels_) l.given_state = l.force_state;
   }
-  fv_.add(s, scalars_[s].scheme, scalars_[s].prandtl);
-  fv_.set_bounds(s, scalars_[s].lo, scalars_[s].hi);
+  if (scalars_[s].finer > 1 && finer_.fv.levels.empty()) finer_tables();
+  fv_add(s);
   for (Level& l : levels_)
     l.sc.push_back({FView(), FView(), CView("lattiflow::refined_c", Shape::cells, l.nblocks)});
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::fv_tables() {
+  std::vector<std::vector<std::array<int, 3>>> coords;
+  std::vector<NbrView> nbr;
+  std::vector<LeftOut> solid;
+  std::vector<Kokkos::View<CellId**, Kokkos::LayoutLeft, Kokkos::HostSpace>> ids;
+  for (const Level& l : levels_) {
+    coords.push_back(l.coords);
+    nbr.push_back(l.nbr);
+    solid.push_back(l.solid);
+    ids.push_back(Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags));
+  }
+  fv_ = Weno{};
+  fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
+    return ids[L](Shape::index(x, y, z), b);
+  }, solid);
+  fv_geometry(ids);
+  finer_tables();
+  for (int s = 0; s < int(levels_[0].sc.size()); ++s)
+    if (scalars_[s].fv) fv_add(s);
 }
 
 template <class S, class Exec, class Real, int B>
@@ -73,6 +82,11 @@ std::string RefinedKokkosSolver<S, Exec, Real, B>::fv_unsupported() const {
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_fv_values(int s) {
   for (int L = 0; L < num_levels(); ++L) fv_copy(L, s, true);
+  if (scalars_[s].finer > 1) {
+    finer_walls();
+    finer_fill(s);
+    finer_refresh(s);
+  }
   fv_.new_values(s);
   fv_.refresh(s, scalars_[s].diffusivity, table_);
   update_fv_force(true);
@@ -145,10 +159,13 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_windows(int left) {
     const int most = L > 0 ? 2 * fv_.levels[L - 1].m : left;
     int& m = fv_.levels[L].m;
     m = all ? kFvMaxLevelWindow << L : kFvMaxLevelWindow;
+    if (salty() && L + 1 == num_levels()) m = 1;  // the ice there exchanges salt with the water in every step
     while (m > 1 && (m > most || m * worst > 1.0)) m /= 2;
   }
   for (int L = num_levels() - 2; limited && L >= 0; --L)
     fv_.levels[L].m = std::min(fv_.levels[L].m, std::max(1, fv_.levels[L + 1].m / 2));
+  finer_.fv.new_window();
+  for (std::size_t L = 0; L < finer_.fv.levels.size(); ++L) finer_.fv.levels[L].m = fv_.levels[L].m;
 }
 
 template <class S, class Exec, class Real, int B>
@@ -158,6 +175,9 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
   fv_.levels[L].bc_u = levels_[L].bc_u;
   fv_.close_eddy(L);
   fv_.face_mass(L);
+  if (finer_.r > 1) finer_window(L);
+  const bool ice = salty() && L + 1 == num_levels();
+  if (ice) ice_room(), ice_corners(false);
   bool limited = false;
   for (const ScalarInfo& sc : scalars_) limited |= fv_limited(sc.scheme) || sc.bounded();
   const double out = limited ? fv_.outflow(L) : 0.0;
@@ -167,7 +187,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
     if (!sc.fv) continue;
     typename Weno::Source src;
     src.q = sc.reaction.op.empty() ? levels_[L].sc[s].q : levels_[L].sc[s].q_react;
-    if (levels_[L].area_flux.cells.extent(0) > 0) {
+    if (levels_[L].area_flux.cells.extent(0) > 0 && sc.finer == 1) {
       CView& q = levels_[L].sc[s].q_wall;
       if (int(q.extent(1)) != levels_[L].nblocks)
         q = CView("lattiflow::refined_fv_wall_source", Shape::cells, levels_[L].nblocks);
@@ -184,9 +204,14 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
     src.target = sc.target;
     src.rate = sc.rate * scale;
     for (int a = 0; a < 3; ++a) src.g[a] = sc.g[a] * scale;
-    fv_.step(L, s, std::ldexp(sc.diffusivity, L), src, out, table_);
+    if (sc.finer > 1)
+      finer_step(L, s, src);
+    else
+      fv_.step(L, s, std::ldexp(sc.diffusivity, L), src, out, table_);
   }
+  if (ice) ice_corners(true), ice_exchange();
   fv_.moved(L);
+  if (finer_.r > 1) finer_.fv.moved(L);
   return true;
 }
 
@@ -196,12 +221,16 @@ void RefinedKokkosSolver<S, Exec, Real, B>::start_fv() {
   if (!no.empty())
     throw std::logic_error("lattiflow::run: finite-volume scalars (ScalarScheme::Weno5, Muscl, ...) "
                            "do not support " + no + " yet");
+  const std::string not_finer = finer_unsupported();
+  if (!not_finer.empty())
+    throw std::logic_error("lattiflow::run: a scalar on finer cells (finer of add_scalar) " + not_finer);
   for (const ScalarInfo& s : scalars_)
     for (int L = 0; s.fv && s.relax && sponge_on() && L < num_levels(); ++L)
       fv_check_sponge<D>(s.scheme, sponge_max_[L], std::ldexp(s.diffusivity, L));
   for (auto& l : fv_.levels) l.eddy = std::numeric_limits<double>::infinity();
   update_fv_force(false);
-  fv_.record = &fluxes_;
+  fv_.record = finer_.fv.record = &fluxes_;
+  finer_walls();
 }
 
 template <class S, class Exec, class Real, int B>

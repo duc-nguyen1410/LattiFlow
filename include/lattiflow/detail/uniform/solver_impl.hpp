@@ -1081,9 +1081,6 @@ class KokkosSolver final
   //   4. one Runge-Kutta step over the window of every finite-volume scalar, or several
   //      shorter ones where the bounds of a limited scheme or an eddy diffusivity need them
   //      (fv_parts()).
-  // Not longer: from 0.65 on, round-off grows at a front that moves with the stream (Weno5, three
-  // stages; at 0.8 to 3e-3 and at 1 to 0.3 of a step), far below the 1.43 of a single wave.
-  static constexpr double kFvCfl = 0.5;
   static constexpr int kFvMaxWindow = 16;
 
   bool any_fv() const {

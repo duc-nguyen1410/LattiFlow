@@ -94,7 +94,7 @@ _GRAIN_GRAVITY = ("particles with a weight (add_particles) need the gravity itse
                   "to add_scalar in place of buoyancy=")
 _FLUID_FACES = "two fluids (add_phase_field) need walls or periodic faces, not '{}' on face {}"
 _FLUID_FOLLOW = ("set_adaptive_refinement(): with two fluids (add_phase_field) the finest level lies "
-                 "around the interface; vorticity has no effect then, leave it out")
+                 "around the interface; vorticity has no effect then, leave it out (scalars too)")
 
 
 class UnitsWarning(UserWarning):
@@ -567,6 +567,7 @@ class Simulation:
         self._zones = False    # add_geometry made a porous zone
         self._acceleration = False    # the uniform body force was given as an acceleration
         self._fluids = None    # add_phase_field: its arguments in SI units
+        self._freezes = False  # add_ice
         self._phase_rest = False  # the start pressure of set_phase holds the fluids up
         # refined grid: the arguments of set_adaptive_refinement, add_phase_field and set_phase; what
         # counts in cells of the finest level is made again when a later call changes that level
@@ -817,7 +818,7 @@ class Simulation:
                 UnitsWarning, stacklevel=stacklevel)
 
     def set_adaptive_refinement(self, vorticity: float | None = None, max_level: int = 2,
-                                every: float | None = None) -> None:
+                                every: float | None = None, scalars: dict | None = None) -> None:
         """Adaptive refinement (with ``refine``): the levels follow the flow.
         During the run the grid becomes finer where the velocity changes quickly
         from cell to cell, and coarser again where it no longer does, e.g. along
@@ -895,18 +896,26 @@ class Simulation:
         every : float, optional
             Time (s) from one look at the flow to the next, rounded to whole
             time steps. Default: the time in which ``ref_velocity`` crosses 2 coarse
-            cells (two fluids: 2 cells of the finest level).
+            cells (two fluids and ice: 2 cells of the finest level).
+        scalars : dict, optional
+            Fine cells also where a scalar changes quickly, e.g. at thin layers of
+            salt: ``scalars={"S": 0.1}`` puts them where S changes by more than 0.1
+            from one cell to the next, up to ``max_level``. The keys are the names
+            or numbers of :meth:`add_scalar`, the limits are in the units of the
+            scalar. The rule of ``vorticity`` holds beside it; ``vorticity=1e9``
+            turns that one off. Not with two fluids.
         """
-        self._adapt(vorticity, max_level, every)
+        self._adapt(vorticity, max_level, every, scalars)
 
-    def _adapt(self, vorticity=None, max_level=2, every=None):
+    def _adapt(self, vorticity=None, max_level=2, every=None, scalars=None):
         """:meth:`set_adaptive_refinement`; also what ``refine="adaptive"`` calls."""
         if not self._refined:
             raise RuntimeError("set_adaptive_refinement() needs a refined grid: give refine=[] to "
                                "Simulation, or a list of boxes that stay refined")
-        if self._fluids is not None and vorticity is not None:
+        if self._fluids is not None and (vorticity is not None or scalars):
             raise ValueError(_FLUID_FOLLOW)
-        self._following = vorticity, max_level, every
+        scalars = {self._scalar_index(s): limit for s, limit in (scalars or {}).items()}
+        self._following = vorticity, max_level, every, scalars
         self._set_follow()
         self.levels = max(self._box_levels, 1 + int(max_level), 1 + self._shape_level)
         self._check_finest_tau(4)  # the user's line: two calls above this one
@@ -916,13 +925,14 @@ class Simulation:
     def _set_follow(self):
         """Give the solver the rule of :meth:`set_adaptive_refinement`: the vorticity, or the
         interface."""
-        vorticity, max_level, every = self._following
+        vorticity, max_level, every, scalars = self._following
         u = self.units.lattice_velocity
-        cells = 2.0 if self._fluids is None else 2.0 / 2 ** int(max_level)  # from look to look
+        fast = self._fluids is not None or self._freezes  # an interface or needles of ice leave the finest level soon
+        cells = 2.0 / 2 ** int(max_level) if fast else 2.0  # from look to look
         steps = max(1, round(cells / u)) if every is None else self.units.steps(every)
         if self._fluids is None:
             self.solver.set_adaptive_refinement(0.1 if vorticity is None else vorticity, u,
-                                                max_level, steps)
+                                                max_level, steps, scalars)
         else:
             self.solver.set_adaptive_refinement(max_level=max_level, every=steps)
 
@@ -1062,11 +1072,11 @@ class Simulation:
         """Cell-centre positions (m) along each axis: a tuple of 1D arrays
         ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters. On a
         refined grid: of the uniform grid of the finest level, or of
-        ``level``. ``finer=2`` or ``4``: the finer cells of a scalar with this
+        ``level``. ``finer=2`` or ``4``: the finer cells there of a scalar with this
         ``finer`` (:meth:`add_scalar`)."""
         if self._refined:
             level = self._level(level)
-            return tuple(lo + (_np.arange(n << level) + 0.5) * self.units.dx / 2 ** level
+            return tuple(lo + (_np.arange(finer * n << level) + 0.5) * self.units.dx / (finer * 2 ** level)
                          for n, lo in zip(self.shape, self.lower))
         self._level(level)
         return tuple(lo + (_np.arange(finer * n) + 0.5) * self.units.dx / finer
@@ -1886,7 +1896,7 @@ class Simulation:
             raise ValueError("viscosity must be the kinematic viscosities of the two fluids "
                              f"(m^2/s), the light fluid first, or one number, got {viscosity!r}")
         nu = _np.broadcast_to(nu, (2,))
-        if self._following is not None and self._following[0] is not None:
+        if self._following is not None and (self._following[0] is not None or self._following[3]):
             raise ValueError(_FLUID_FOLLOW)
         self._fluids_given = dict(density=density, surface_tension=surface_tension,
                                   viscosity=viscosity, width=width, mobility=mobility, scheme=scheme)
@@ -2815,8 +2825,10 @@ class Simulation:
             The flow, the other scalars and ``sim["S"]`` get the mean over the
             finer cells; ice (:meth:`add_ice`) takes the values beside it.
             ``sim.scalar("S", finer=True)`` gives the values on the finer cells,
-            :meth:`coordinates` with ``finer=2`` their positions. On a regular
-            grid with walls, free-slip or periodic sides, without ``bounds`` and
+            :meth:`coordinates` with ``finer=2`` their positions. On a refined
+            grid the scalar is that much finer on every level, also with
+            :meth:`set_adaptive_refinement`; ice is not possible there. With
+            walls, free-slip or periodic sides, without ``bounds`` and
             ``turbulent_prandtl``; all scalars with ``finer`` have the same one.
             Default 1: the cells of the flow.
 
@@ -2939,7 +2951,7 @@ class Simulation:
         ``coordinates(level=0)``: finer cells take the value of the level-0
         cell that holds them), or a function ``f(x, y[, z])`` of position (m),
         given arrays, e.g. ``lambda x, y: 1.0 - y``, evaluated on every level. A scalar with
-        ``finer`` takes the function on its finer cells, or an array with their shape.
+        ``finer`` takes the function on its finer cells, on a regular grid also an array with their shape.
         The same argument order as :meth:`Solver.set_scalar`."""
         i = self._scalar_index(i)
         if callable(values):
@@ -2951,7 +2963,7 @@ class Simulation:
             return
         v = _np.asarray(values, dtype=_np.float64)
         r = self._finer(i)
-        if r > 1 and v.shape == tuple(r * n for n in self.shape):
+        if r > 1 and not self._refined and v.shape == tuple(r * n for n in self.shape):
             self.solver.set_scalar(_np.pad(v, [(r * a, r * b) for a, b in self._pads], mode="edge"), i)
             return
         if v.shape != self.shape:
@@ -2998,8 +3010,9 @@ class Simulation:
         water and ice with the latent heat; without heat through the walls it stays the same. That of the
         salinity is the salt of both. :meth:`scalar` gives the salt that a cell of ice holds, per volume.
 
-        On a refined grid the water is fresh. With ``refine="adaptive"`` the finest level follows the surface of the
-        ice. With boxes refine the whole region where ice melts or water freezes, because the surface must stay on
+        On a refined grid with ``refine="adaptive"`` the finest level follows the surface of the
+        ice; if strong freezing leaves it, :meth:`run` stops, then give a shorter ``every`` to
+        :meth:`set_adaptive_refinement`. With boxes refine the whole region where ice melts or water freezes, because the surface must stay on
         the finest level (:meth:`run` stops with an error where it does not). Ice works without other scalars, and not with two fluids, moving bodies,
         interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
         density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
@@ -3015,12 +3028,14 @@ class Simulation:
                 raise ValueError("add_ice: melting_point must be a number or a falling straight line of the salinity, "
                                  "e.g. lambda S: -0.057 * S")
         if self._refined:
-            if salt is not None:
-                raise NotImplementedError("add_ice: ice in salt water does not work on refined grids yet; leave out refine")
+            self._freezes = True
+            if self._following is not None:
+                self._set_follow()
             share = self._cell_function(region) if callable(region) else _np.pad(
                 _np.asarray(region, dtype=_np.float64), self._pads, mode="edge")
             self.solver.add_ice(share, self._scalar_index(temperature), latent_heat=latent_heat,
-                                melting_point=melting_point, conductivity=conductivity, heat_capacity=heat_capacity)
+                                melting_point=melting_point, conductivity=conductivity, heat_capacity=heat_capacity,
+                                salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
             return
         share = region(*_np.meshgrid(*self.coordinates(), indexing="ij")) if callable(region) else region
         share = _np.broadcast_to(_np.asarray(share, dtype=_np.float64), self.shape)
@@ -3038,7 +3053,7 @@ class Simulation:
         return self.solver.liquid_fraction()[self._inner]
 
     def _finer(self, i):
-        return 1 if self._refined else self.solver._c.scalar_finer(int(i))
+        return self.solver._c.scalar_finer(int(i))
 
     def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False,
                finer: bool = False) -> _np.ndarray:
@@ -3059,8 +3074,11 @@ class Simulation:
             r = self._finer(i)
             if r == 1:
                 raise ValueError(f"scalar {i} is on the cells of the flow (finer= of add_scalar)")
-            self._level(level)
-            c = self.solver.scalar(i, finer=True)[tuple(slice(r * a.start, r * a.stop) for a in self._inner)]
+            level = self._level(level)
+            k = r << level if self._refined else r
+            c = self.solver.scalar(i, *[level] * self._refined, finer=True)[
+                tuple(slice(k * a.start, k * a.stop) for a in self._inner)]
+            level = level if self._refined else None
         elif self._refined:
             level = self._level(level)
             c = self._cells(self.solver.scalar(i, level), level)
@@ -3152,7 +3170,11 @@ class Simulation:
             self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho, u)
         for i, size in enumerate(sizes[1:]):
             c, r = self.solver.scalar(i), self._finer(i)
-            if r > 1:  # the same noise in all finer cells of a cell
+            if r > 1 and self._refined:
+                if size:
+                    fine, more = self.solver.scalar(i, finer=True), on_top(0 * c, (fade * smooth_noise())[None], size)
+                    self.solver.set_scalar(lambda *pts: at(fine, pts) + more(*pts), i)
+            elif r > 1:  # the same noise in all finer cells of a cell
                 new = self.solver.scalar(i, finer=True)
                 if size:
                     more = on_top(c, (fade * smooth_noise())[None], size) - c

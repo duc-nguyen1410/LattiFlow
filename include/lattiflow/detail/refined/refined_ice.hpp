@@ -1,4 +1,4 @@
-// RefinedKokkosSolver: ice that melts and freezes in fresh water (Solver::add_ice, docs/algorithms/ice.md).
+// RefinedKokkosSolver: ice that melts and freezes (Solver::add_ice, docs/algorithms/ice.md).
 // The functions are declared, with comments, in refined_impl.hpp. The model and the step of a cell are those
 // of the regular solver (solver_ice.hpp).
 //
@@ -6,6 +6,10 @@
 // meet in water or in ice, where the heat is an ordinary scalar with the diffusivity of that phase. The records
 // of the coupling hold the temperature in place of the heat, and HaloFill makes the populations from it
 // (IceHalo in level_coupling.hpp). The flow kernels leave this scalar out, as those of the finite volumes.
+//
+// Salt water (refined_ice_salt.hpp): the finest level exchanges salt between ice and water, so its finite volumes
+// take one step per flow step. Ice cells hold salt on every level. A coarser level has no surface and its water
+// never holds ice: where water beside a wall there would freeze, run() throws.
 #pragma once
 
 #include "lattiflow/detail/refined/refined_impl.hpp"
@@ -57,7 +61,7 @@ template <class T>
 IceLaw<T> RefinedKokkosSolver<S, Exec, Real, B>::ice_law() const {
   const Ice& p = ice_.law;
   return {T(p.melting_point), T(p.latent_heat), T(p.heat_capacity), T(p.conductivity),
-          T(scalars_[p.temperature].diffusivity), T(0)};
+          T(scalars_[p.temperature].diffusivity), T(p.melting_slope)};
 }
 
 template <class S, class Exec, class Real, int B>
@@ -69,17 +73,20 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_pull(int L) const {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::check_ice(const char* what) const {
+  const bool salted = ice_.law.salt >= 0;  // then Level::force holds the buoyancy of the salt, which the ice knows
   std::string no;
   if (two_.on) no = "two fluids";
-  else if (scalars_.size() > 1) no = "other scalars than the temperature";
+  else if (scalars_.size() > (ice_.law.salt >= 0 ? 2u : 1u)) no = "other scalars than the temperature and the salt";
   else if (ibm_.num_bodies() > 0) no = "moving bodies";
   else if (!wall_bodies_.empty()) no = "bodies with interpolated walls (use the staircase wall)";
   else if (next_porous_ > kFirstPorousId || brinkman_) no = "porous zones";
   else if (tracers_.any()) no = "particles";
-  else if (sponge_on() || rotation_on() || sources_on() || force_field_on() || has_force_formula())
+  else if (sponge_on() || rotation_on() || source_on(ice_.law.temperature) || has_force_formula() ||
+           (salted ? on_any_level([](const Level& l) { return l.given.f[0].data() != nullptr; }) : force_field_on()))
     no = "a source, a sponge, or a force that differs from cell to cell";
   else if (has_viscosity()) no = "a viscosity formula";
-  else if (scalars_[ice_.law.temperature].prandtl > 0.0) no = "an eddy diffusivity";
+  else if (scalars_[ice_.law.temperature].prandtl > 0.0 || (ice_.law.salt >= 0 && scalars_[ice_.law.salt].prandtl > 0.0))
+    no = "an eddy diffusivity";
   if (!no.empty())
     throw std::logic_error(std::string("lattiflow::RefinedSolver::") + what + ": ice on refined grids does not support " +
                            no + " yet");
@@ -92,13 +99,20 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_ice(const Ice& p, const ScalarFn
   };
   require_built("add_ice");
   need(!ice_.on, "the solver has ice already; give all of it in one call");
-  need(p.salt < 0, "ice in salt water does not work on refined grids yet");
   need(bool(share), "empty function");
   need(p.latent_heat > 0.0, "latent_heat must be > 0");
   need(p.conductivity > 0.0, "conductivity must be > 0");
   need(p.heat_capacity > 0.0, "heat_capacity must be > 0");
   need(std::isfinite(p.melting_point), "melting_point must be a finite number");
   need(!info(p.temperature, "add_ice").fv, "the temperature needs ScalarScheme::Lattice");
+  if (p.salt >= 0) {
+    need(p.salt != p.temperature && info(p.salt, "add_ice").fv,
+         "the salt needs a scalar of a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
+    need(std::ldexp(8.0 * D * info(p.salt, "add_ice").diffusivity, num_levels() - 1) <= 1.0,
+         "the diffusivity of the salt must be <= 1 / (8 dim 2^L) with the finest level L");
+  }
+  need(std::isfinite(p.melting_slope) && p.melting_slope >= 0.0, "melting_slope must be >= 0: salt lowers the melting point");
+  need(p.melting_slope == 0.0 || p.salt >= 0, "melting_slope needs a salinity (salt)");
   ice_.law = p;
   check_ice("add_ice");
   std::vector<std::vector<double>> vals = padded_values(share);
@@ -109,9 +123,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_ice(const Ice& p, const ScalarFn
   ice_.share = share;
   has_boundaries_ = true;
   ice_.phi.clear();
+  ice_.salt.clear();
   for (int L = 0; L < num_levels(); ++L) {
     Level& l = levels_[L];
     ice_.phi.emplace_back("lattiflow::refined_water", Shape::cells, l.nblocks);
+    if (p.salt >= 0) ice_.salt.emplace_back("lattiflow::refined_ice_salt", Shape::cells, l.nblocks);
     const auto water = Kokkos::create_mirror_view(ice_.phi[L]);
     const auto ids = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags);
     for (int b = 0; b < l.nblocks; ++b)
@@ -126,25 +142,42 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_ice(const Ice& p, const ScalarFn
   }
   ice_.next = FlagView("lattiflow::refined_ice_ids", Shape::cells, levels_.back().nblocks);
   ice_.on = true;
+  if (p.salt >= 0) {
+    ice_.give = CView("lattiflow::refined_ice_give", Shape::cells, levels_.back().nblocks);
+    fv_tables();
+    set_fv_values(p.salt);
+  }
   init_moments();
-  init_scalar_moments(p.temperature);
+  init_scalar_moments(p.salt >= 0 ? p.salt : p.temperature);
   count_ice();
 }
 
 // The populations of the temperature in equilibrium, from the value c and the share of water.
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::fill_heat(int L) {
+void RefinedKokkosSolver<S, Exec, Real, B>::fill_heat(int L, bool salt) {
   const auto& sc = levels_[L].sc[ice_.law.temperature];
   const FView h = sc.h, h2 = sc.h_old;
-  const CView c = sc.c, water = ice_.phi[L];
+  const CView c = sc.c, water = ice_.phi[L], held = salty() ? ice_.salt[L] : CView();
+  const CView salinity = salty() ? levels_[L].sc[ice_.law.salt].c : CView();
+  const FlagView flags = levels_[L].flags;
+  const CellId ice = ice_.id;
+  const bool new_salt = salt;
   const IceLaw<Real> law = ice_law();
   Kokkos::parallel_for(
       "lattiflow::refined_ice_fill", Policy(0, Shape::cells * index_t(levels_[L].nblocks)),
       KOKKOS_LAMBDA(const index_t idx) {
         const int b = idx / Shape::cells, p = idx - b * index_t(Shape::cells);
-        Real T, phi = water(p, b);
-        const Real H = law.heat(c(p, b), phi, Real(0));
-        law.state(H, Real(0), T, phi);
+        Real T, phi = water(p, b), a = 0;
+        if (salinity.data() != nullptr) {
+          const bool frozen = flags(p, b) == ice;
+          if (new_salt) held(p, b) = frozen ? salinity(p, b) * phi : Real(0);
+          a = law.slope * (frozen ? held(p, b) : salinity(p, b) * phi);
+        }
+        const Real H = law.heat(c(p, b), phi, a);
+        if (salinity.data() != nullptr && phi >= Real(1))
+          T = H - law.latent;
+        else
+          law.state(H, a, T, phi);
         c(p, b) = T;
         for (int i = 0; i < SS::Q; ++i)
           h(p, i, b) = h2(p, i, b) = ice_feq<SS>(i, law.part, H, T, Real(0), Real(0), Real(0), Real(0));
@@ -193,7 +226,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_step(int L) {
   flow.bc_u = l.bc_u;
   const auto pull = ice_pull(L);
   const FView out = l.sc[s].h;
-  const CView c = l.sc[s].c, water = ice_.phi[L];
+  const CView c = l.sc[s].c, water = ice_.phi[L], held = salty() ? ice_.salt[L] : CView();
+  const FView salinity = salty() ? fv_.levels[L].sc.at(ice_.law.salt).now : FView();
+  const Kokkos::Array<CView, 3> force{l.force.f[0], l.force.f[1], l.force.f[2]};  // the buoyancy of the salt
   const FlagView flags = l.flags, next = ice_.next;
   const IceLaw<Real> law = ice_law();
   const CellId ice = ice_.id;
@@ -211,6 +246,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_step(int L) {
         if (finest) next(p, b) = id;
         if (is_boundary(id) && id != ice) return;
         Real j[3] = {0, 0, 0};
+        double r = 1;
         if (id != ice) {  // rho u, with the force of this step
           Real g[S::Q];
           flow.pull(p, b, x, y, z, g);
@@ -220,12 +256,29 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_step(int L) {
             j[2] += g[i] * Real(S::cz(i));
           }
           for (int a = 0; a < 3; ++a) j[a] += Real(0.5) * (buoy.f0[a] + buoy.b[s][a] * c(p, b));
+          if (salinity.data() != nullptr) {
+            r = 0;
+            for (int i = 0; i < S::Q; ++i) r += double(g[i]);
+            for (int a = 0; a < S::dim; ++a)
+              if (force[a].data() != nullptr) j[a] += Real(0.5) * force[a](p, b);
+          }
         }
         Real h[SS::Q], T, phi;
         bool by_ice;
         int meets;
         const Real H = pull(x, y, z, b, h, by_ice, meets);
-        law.state(H, Real(0), T, phi);
+        const bool salted = salinity.data() != nullptr;
+        const Real before = water(p, b);
+        const int q = Weno::Shape::index(x, y, z);
+        const Real M = !salted ? Real(0) : id == ice ? held(p, b) : Real(salinity(q, 0, b) * (r - 1.0 + before));
+        law.state(H, law.slope * M, T, phi);
+        bool turns = id == ice ? phi > Real(kIceOpen) : phi < Real(kIceClose);
+        if (salted && id != ice && (!finest || before >= Real(1))) {  // water freezes beside ice or a wall only
+          bool beside = false;
+          for (int i = 1; i < SS::Q; ++i) beside = beside || is_boundary(flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b));
+          turns = turns && beside;
+          if (!finest || !beside) phi = 1, T = H - law.latent;
+        }
         const Real odd = scale * law.odd(phi, Real(SS::cs2));
         const bool front = id == ice || by_ice || phi < Real(1);
         const Real even = front ? Real(0.25) / odd : Kokkos::min(odd, Real(0.25) / odd);
@@ -238,7 +291,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_step(int L) {
         }
         c(p, b) = T;
         water(p, b) = phi;
-        const bool turns = id == ice ? phi > Real(kIceOpen) : phi < Real(kIceClose);
+        if (salted && id != ice && finest) {
+          if (turns)
+            held(p, b) = M;
+          else
+            salinity(q, 0, b) = Real(M / (r - 1.0 + phi));
+        }
         if (meets == 2 || (!finest && (meets > 0 || turns))) ++wrong;
         if (!finest || !turns) return;
         next(p, b) = id == ice ? kFluid : ice;
@@ -248,9 +306,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_step(int L) {
   if (bad > 0)
     throw std::runtime_error("lattiflow::RefinedSolver: the surface of the ice is not on the finest level (" +
                              std::to_string(bad) + " cells of level " + std::to_string(L) +
-                             "): refine the whole region where ice melts or water freezes");
+                             "): refine the whole region where ice melts or water freezes; with "
+                             "adaptive refinement look at the blocks more often (every)");
   ice_records(L, l.mom_new);
   if (changed > 0) ice_change();
+  if (salty() && finest) fv_.copy_halo(L, salinity);  // the force and the level above read it
 }
 
 // New ids on the finest level: water that appears is at rest, with the mean density of the water beside it.
@@ -261,6 +321,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_change() {
   const FlagView flags = l.flags, next = ice_.next;
   const NbrView nbr = l.nbr;
   const CellId ice = ice_.id;
+  const bool salted = salty();
+  const CView water = ice_.phi.back(), held = salted ? ice_.salt.back() : CView();
+  const FView salinity = salted ? fv_.levels.back().sc.at(ice_.law.salt).now : FView();
+  const FView was = salted ? fv_.levels.back().sc.at(ice_.law.salt).old : FView();
   const Policy cells(0, Shape::interior * index_t(l.nblocks));
   Kokkos::parallel_for(
       "lattiflow::refined_ice_opens", cells, KOKKOS_LAMBDA(const index_t idx) {
@@ -278,6 +342,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_change() {
         }
         const double rho = n > 0 ? sum / n : 1.0;
         for (int k = 0; k < S::Q; ++k) f(p, k, b) = Real(S::w(k) * rho);
+        if (!salted) return;
+        const int q = Weno::Shape::index(x, y, z);
+        salinity(q, 0, b) = was(q, 0, b) = Real(held(p, b) / (rho - 1.0 + water(p, b)));
+        held(p, b) = 0;
       });
   Kokkos::parallel_for(
       "lattiflow::refined_ice_ids", cells, KOKKOS_LAMBDA(const index_t idx) {
@@ -298,6 +366,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_change() {
         if (nb >= 0) flags(p, b) = flags(Shape::index(c[0] - d[0] * B, c[1] - d[1] * B, c[2] - d[2] * B), nb);
       });
   if (kOnCpu<Exec>) find_near(l);
+  if (salted) ice_salt_ids();
   ice_.moved = true;
 }
 
@@ -319,11 +388,13 @@ void RefinedKokkosSolver<S, Exec, Real, B>::count_ice() {
   ice_.moved = false;
 }
 
-// The temperature in the ice (ice = true: the share of water), where the outputs have the value of a wall.
+// The temperature in the ice and the salt it holds, where the outputs have the value of a wall; s = -1: the share
+// of water.
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::ice_values(int L, bool water, const ValuesView& d) const {
+void RefinedKokkosSolver<S, Exec, Real, B>::ice_values(int L, int s, const ValuesView& d) const {
   const Level& l = levels_[L];
-  const CView v = water ? ice_.phi[L] : l.sc[ice_.law.temperature].c;
+  const bool water = s < 0;
+  const CView v = water ? ice_.phi[L] : is_ice(s) ? l.sc[s].c : ice_.salt[L];
   const FlagView flags = l.flags;
   const CellId ice = ice_.id;
   Kokkos::parallel_for(

@@ -173,11 +173,11 @@ def test_finer_cells_for_the_salt_help_the_front(device, monkeypatch):
     assert 0 < off[1] < 0.9 * off[0]
 
 
-def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1, scheme="weno5"):
+def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1, scheme="weno5", cells=None, **options):
     """Salt water between a plate and ice, insulated for salt: a flow melts or freezes."""
-    n = 32 if dim == 2 else 16
+    n = cells or (32 if dim == 2 else 16)
     sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=0.003, lattice_velocity=0.05,
-                        periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision)
+                        periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision, **options)
     up = (0.0,) * (dim - 1)
     T = sim.add_scalar(0.003, name="T", buoyancy=up + (1.0,))
     S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme=scheme, finer=finer)
@@ -359,8 +359,9 @@ def test_restart_on_a_refined_grid(tmp_path, device):
         np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
 
 
-def thick_layer(device, dim, fine):
-    """Ice that a warm plate melts, without flow: the front goes from one block of the finest level into the next ones."""
+def thick_layer(device, dim, fine, salt=False):
+    """Ice that a warm plate melts, without flow: the front goes from one block of the finest level into the next ones.
+    salt: salty water, and ice that holds a tenth of that salt."""
     sim = lf.Simulation((0.25,) * (dim - 1) + (1.0,), ref_length=1.0, cells=128 if fine else 64, ref_velocity=1.0, viscosity=0.05,
                         lattice_velocity=0.1, periodic=(True,) * (dim - 1) + (False,), device=device, **({} if fine else {"refine": []}))
     T, up = sim.add_scalar(0.05), "xyz"[dim - 1]
@@ -369,24 +370,33 @@ def thick_layer(device, dim, fine):
     sim.set_boundary(up + "-", "wall", scalar=1.0, scalar_bc="value")
     sim.set_boundary(up + "+", "wall")
     sim.set_scalar(lambda *p: np.where(p[-1] < 0.05, 1 - p[-1] / 0.05, 0.0))
-    sim.add_ice(lambda *p: p[-1] > 0.05, temperature=T, latent_heat=0.5, heat_capacity=0.5, conductivity=2.0)
+    more = {}
+    if salt:
+        S = sim.add_scalar(0.002, name="S", scheme="weno5")
+        sim.set_scalar(lambda *p: np.where(p[-1] < 0.05, 1.0, 0.1), S)
+        more = dict(salt=S, melting_point=lambda s: -0.2 * s)
+    sim.add_ice(lambda *p: p[-1] > 0.05, temperature=T, latent_heat=0.5, heat_capacity=0.5, conductivity=2.0, **more)
     return sim
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("dim", [2, 3])
-def test_blocks_follow_a_front(dim, device):
+@pytest.mark.parametrize("dim, salt", [(2, False), (3, False), (2, True), (3, True)])
+def test_blocks_follow_a_front(dim, salt, device):
     """The same front as with fine cells everywhere, while the fine blocks go with it."""
     found, levels = [], []
     for fine in (True, False):
-        sim, fronts = thick_layer(device, dim, fine), []
-        heat = sim.solver.total_scalar(0)
+        sim, fronts = thick_layer(device, dim, fine, salt), []
+        heat, salts = sim.solver.total_scalar(0), sim.solver.total_scalar(1) if salt else 0
         for _ in range(4):
             sim.run(time=0.5 if dim == 2 else 0.1)
             fronts.append(sim.liquid_fraction()[(0,) * (dim - 1)].sum() / 128)
             if not fine:
                 levels.append(sim.solver.level_map()[(0,) * (dim - 1)])
         T = sim.scalar(0)[(0,) * (dim - 1)]  # two equal values where the cells are coarse
+        if salt:
+            S = sim.scalar("S")[(0,) * (dim - 1)]
+            print("salt", sim.solver.total_scalar(1) / salts - 1, "S", S.min(), S.max())
+            assert sim.solver.total_scalar(1) == pytest.approx(salts, rel=1e-11)
         found.append((fronts, sim.solver.total_scalar(0) / heat, 0.5 * (T[::2] + T[1::2])))
     print("fronts", found[0][0], found[1][0], "heat", found[0][1], found[1][1], "T", np.abs(found[0][2] - found[1][2]).max())
     print("fine cells at the first and the last look", (levels[0] == 1).mean(), (levels[-1] == 1).mean())
@@ -413,6 +423,46 @@ def test_blocks_follow_the_ice_above_convection(device):
     assert found[0][0] > 0.02
     assert found[1][:2] == pytest.approx(found[0][:2], rel=0.05)
     assert abs(found[1][2]) < 0.01
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("plate, dim, refine, seconds", [
+    (2.0, 2, [((0.0, 0.51), (2.0, 1.0), 1)], 6.0), (2.0, 2, [], 3.0), (-0.4, 2, [], 3.0), (2.0, 3, [], 1.0)])
+def test_salt_water_and_ice_on_a_refined_grid(plate, dim, refine, seconds, device):
+    """The same water and speed as with fine cells everywhere. The salt changes as the mass of the flow does where levels meet,
+    1.1e-4 at the box and up to 9e-7 with adaptive refinement: the same without melting (docs/algorithms/weno_scalar.md)."""
+    found, cells, finest = [], 32 if dim == 2 else 16, 1 if refine else 2
+    for more in (dict(cells=2**finest * cells), dict(refine=refine)):
+        sim = salty(device, dim, plate, **more)
+        if more.get("refine") == []:
+            sim.set_adaptive_refinement(max_level=finest)
+        water, heat, salt = sim.liquid_fraction().mean(), sim.solver.total_scalar(0), sim.solver.total_scalar(1)
+        sim.run(time=seconds)
+        S = sim.scalar("S")
+        found.append((sim.liquid_fraction().mean() / water - 1, np.sqrt((sim.velocity()**2).sum(0).mean()),
+                      sim.solver.total_scalar(0) / heat - 1, sim.solver.total_scalar(1) / salt - 1, S.min(), S.max()))
+    level = sim.solver.level_map()
+    print("water, speed, heat, salt, S", *(" ".join(f"{float(v):.6g}" for v in one) + ";" for one in found), "finest cells", (level == finest).mean())
+    assert (level < finest).any() and (level == finest).any()
+    assert found[1][:2] == pytest.approx(found[0][:2], rel=0.1)
+    assert abs(found[1][2]) < 0.01 and abs(found[1][3]) < (2e-4 if refine else 1e-5)
+    assert found[1][4] > -0.01 and found[1][5] < 5.0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("refine", [[((0.0, 0.51), (2.0, 1.0), 1)], "adaptive"])
+def test_restart_with_salt_on_a_refined_grid(tmp_path, refine, device):
+    sims = [salty(device, refine=refine) for _ in range(2)]
+    sims[0].run(steps=700)
+    sims[0].save_checkpoint(tmp_path / "ice.chk")
+    sims[1].load_checkpoint(tmp_path / "ice.chk")
+    for sim in sims:
+        sim.run(steps=700)
+        assert sim.liquid_fraction().min() < 0.5
+    for name in ("liquid_fraction", "velocity"):
+        np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
+    for s in ("T", "S"):
+        np.testing.assert_array_equal(sims[0].scalar(s), sims[1].scalar(s))
 
 
 def test_adaptive_blocks_find_thin_ice():
@@ -452,8 +502,6 @@ def test_errors():
     ice = lambda x, y: y > 0.5
     fine = box(refine=[((0.0, 0.0), (0.5, 0.5), 1)])
     fine.add_scalar(0.01, name="S", scheme="weno5")
-    with pytest.raises(NotImplementedError, match="salt"):
-        fine.add_ice(ice, "T", latent_heat=1.0, salt="S")
     with pytest.raises(RuntimeError, match="other scalars"):
         fine.add_ice(ice, "T", latent_heat=1.0)
         fine.run(steps=1)  # the blocks are built here

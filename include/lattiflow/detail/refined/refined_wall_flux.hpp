@@ -140,7 +140,13 @@ double RefinedKokkosSolver<S, Exec, Real, B>::scalar_flux(CellId id, int s) {
   double sum = 0;
   for (int L = 0; L < num_levels(); ++L) {
     double now = area_flux_sum(L, id, s);
-    if (fv) {
+    if (fv && scalars_[s].finer > 1) {
+      const auto& l = finer_.fv.levels[L];
+      const int r = finer_.r;
+      finer_walls();
+      now += finer_.fv.volume * finer_.fv.wall_flux(L, id, s, l.sc.at(s).now, 1.0,
+                                                    std::ldexp(scalars_[s].diffusivity, L) * r * r, 0.0, finer_.table);
+    } else if (fv) {
       const auto& l = fv_.levels[L];
       now += fv_.wall_flux(L, id, s, l.sc.at(s).now, 1.0, std::ldexp(scalars_[s].diffusivity, L),
                            scalars_[s].prandtl > 0 ? 1.0 / (l.eddy_steps() * scalars_[s].prandtl) : 0.0, table_);

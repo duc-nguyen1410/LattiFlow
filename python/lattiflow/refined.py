@@ -10,8 +10,8 @@ import numpy as _np
 from . import _core
 from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
-from .solver import (Mesh, Solver, _NO_VESSEL, _VTK_DEFAULT, _behind_opening, _check_porous_shape, _check_vessel, _check_wetted,
-                     _damping_parts, _drag_rates, _experimental, _forchheimer, _grain, _check_grains, _inside_mesh, _level0_cell, _load_checkpoint, _start_points,
+from .solver import (Mesh, Solver, _NO_VESSEL, _VTK_DEFAULT, _behind_opening, _check_finer, _check_porous_shape, _check_vessel, _check_wetted,
+                     _damping_parts, _drag_rates, _experimental, _forchheimer, _grain, _check_grains, _check_ice, _inside_mesh, _level0_cell, _load_checkpoint, _start_points,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
                      _run_steps, _set_boundary, _free_body, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
                      initialize, load_stl)
@@ -153,7 +153,7 @@ class RefinedSolver:
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
-        self._follow = None     # set_adaptive_refinement(): vorticity, velocity, every, max_level
+        self._follow = None     # set_adaptive_refinement(): vorticity, velocity, every, max_level, scalars
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._sponge_args, self._planes = None, False   # as Solver (_apply_damping)
@@ -928,7 +928,7 @@ class RefinedSolver:
             raise
 
     def set_adaptive_refinement(self, vorticity: float | None = None, velocity: float | None = None,
-                                max_level: int = 2, every: int = 32) -> None:
+                                max_level: int = 2, every: int = 32, scalars: dict | None = None) -> None:
         """Adaptive refinement: the levels follow the flow. Every ``every``
         level-0 steps the blocks are made anew: level ``m`` is put where the velocity
         changes by more than ``vorticity * velocity`` across a cell of level
@@ -957,6 +957,10 @@ class RefinedSolver:
         ``velocity`` is the reference velocity in lattice units, ``max_level``
         the finest level that may be used (each one halves the cell size), and
         ``every`` the number of level-0 steps from one time to the next.
+
+        ``scalars`` puts fine blocks also where a scalar changes quickly:
+        ``scalars={1: 0.1}`` where scalar 1 changes by more than 0.1 from one
+        cell to the next, with the same rule for the levels.
 
         With two fluids (:meth:`add_phase_field`) the finest level,
         ``max_level``, lies around the interface instead: 12 of its cells
@@ -997,7 +1001,8 @@ class RefinedSolver:
                                "boxes that stay refined, or refine=[]")
         _combinations.adding(self, "adaptive")
         self._regrid("set_adaptive_refinement()")
-        self._follow = (float(vorticity or 0), float(velocity or 0), int(every), int(max_level))
+        self._follow = (float(vorticity or 0), float(velocity or 0), int(every), int(max_level),
+                        [(int(s), float(limit)) for s, limit in (scalars or {}).items()])
 
     def _ids_function(self, ids):
         """An id array on the level-0 grid as a function of points."""
@@ -1348,6 +1353,7 @@ class RefinedSolver:
             _run_steps(self, steps)
         finally:
             self._noting = True
+        _check_ice(self)
         _check_grains(self)
         if self._viscosity_note is not None:
             self._check_viscosity()
@@ -1546,13 +1552,14 @@ class RefinedSolver:
         :meth:`Solver.add_scalar`); the filter width of ``nu_t`` is the cell
         size of each level.
 
-        ``finer``: only 1; cells of its own for a scalar need a regular grid."""
-        if finer != 1:
-            raise NotImplementedError("a scalar on finer cells (finer= of add_scalar) needs a regular grid: "
-                                      "leave refine= or finer= out")
+        ``finer``: 2 or 4, cells that many times finer than those of the flow on
+        every level, as :meth:`Solver.add_scalar`; not together with ice."""
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
-        _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"))
-        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
+        _check_finer(finer, scheme, bounds, turbulent_prandtl)
+        _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"), *["finer"] * (finer != 1))
+        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl), int(finer))
+        if finer != 1:
+            self._in_use.add("finer")
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)
         if scheme != "lattice":
@@ -1591,7 +1598,8 @@ class RefinedSolver:
         There is no interpolation: the mean over each level-0 cell is the
         given value, and values next to a wall are not mixed with values
         inside it. Fine cells then start in steps of one level-0 cell; give a
-        function for a field that is smooth on the fine levels."""
+        function for a field that is smooth on the fine levels. A scalar with
+        ``finer`` takes the function at its finer cells."""
         if not callable(values) and _np.ndim(values) == 0:
             self._c.set_scalar_uniform(float(values), int(i))
             return
@@ -1618,8 +1626,9 @@ class RefinedSolver:
 
     @_setup(state=True)
     def add_ice(self, share, temperature: int = 0, *, latent_heat: float, melting_point: float = 0.0,
-                conductivity: float = 1.0, heat_capacity: float = 1.0) -> None:
-        """Ice that melts and freezes in fresh water, as :meth:`Solver.add_ice`, after :meth:`build`.
+                conductivity: float = 1.0, heat_capacity: float = 1.0, salt: int | None = None,
+                melting_slope: float = 0.0) -> None:
+        """Ice that melts and freezes, as :meth:`Solver.add_ice`, after :meth:`build`.
 
         share: a function ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0 units) that gives the
         share of ice, 0 to 1, or an array of shape ``shape`` on the level-0 grid. The surface of the ice must
@@ -1628,10 +1637,12 @@ class RefinedSolver:
         temperature: the number of the scalar that is the temperature.
         latent_heat: heat to melt over the heat capacity of the water, in units of the temperature.
         melting_point: temperature at which ice melts and water freezes.
-        conductivity, heat_capacity: of the ice over those of the water."""
+        conductivity, heat_capacity: of the ice over those of the water.
+        salt: the number of the scalar that is the salinity; None: fresh water.
+        melting_slope: the melting point is ``melting_point - melting_slope * salinity``."""
         _combinations.adding(self, "ice")
         self._c.add_ice(int(temperature), self._on_cells(share), float(latent_heat), float(melting_point),
-                        float(conductivity), float(heat_capacity))
+                        float(conductivity), float(heat_capacity), -1 if salt is None else int(salt), float(melting_slope))
         self._in_use.add("ice")
 
     def liquid_fraction(self, level: int | None = None) -> _np.ndarray:
@@ -1639,9 +1650,13 @@ class RefinedSolver:
         level, shape = self._grid(level)
         return self._c.liquid_fraction(level).reshape(shape)
 
-    def scalar(self, i: int = 0, level: int | None = None) -> _np.ndarray:
-        """Scalar ``i`` on the uniform grid of ``level`` (default: the finest)."""
+    def scalar(self, i: int = 0, level: int | None = None, finer: bool = False) -> _np.ndarray:
+        """Scalar ``i`` on the uniform grid of ``level`` (default: the finest). ``finer=True``: on its own
+        cells, for a scalar with ``finer`` (:meth:`add_scalar`), ``finer`` times as many along each axis."""
         level, shape = self._grid(level)
+        if finer:
+            r = self._c.scalar_finer(int(i))
+            return self._c.finer_scalar(level, int(i)).reshape([r * n for n in shape])
         return self._c.scalar(level, int(i)).reshape(shape)
 
     def total_scalar(self, i: int = 0) -> float:

@@ -125,6 +125,11 @@ struct WenoFaces {
                    : weno5z_face(v[5], v[4], v[3], v[2], v[1]);
   }
 };
+// WenoFaces for a part of a window: a scalar on cells finer than those of the flow.
+struct FineWenoFaces : WenoFaces {
+  static constexpr bool parts = true;
+  static constexpr const char* label = "lattiflow::fine_weno_stage";
+};
 // All other schemes: one kernel, since they are cheap beside the rest of it.
 struct MusclFaces {
   static constexpr int reach = 2;
@@ -165,6 +170,9 @@ inline std::string fv_name(ScalarScheme scheme) {  // for messages
   return std::string("ScalarScheme::") + names[int(scheme)];
 }
 
+// Largest CFL number of a window of Weno5. Not more: from 0.65 on, round-off grows at a front that moves with the
+// stream (three stages; at 0.8 to 3e-3 and at 1 to 0.3 of a step), far below the 1.43 of a single wave.
+constexpr double kFvCfl = 0.5;
 // Largest (C_f - c) / (c - b) of muscl_face; at the face of a finer level with the
 // distance of c to the nearest value around it instead: 0.3 + 0.663 * 0.6 = 0.698 (FvBoundCoarse).
 constexpr double kFvUp = 0.663, kFvSlope = 0.703;

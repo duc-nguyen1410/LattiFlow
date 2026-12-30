@@ -44,6 +44,22 @@ constexpr double kIceClose = 0.45, kIceOpen = 0.55;
 // An ice cell exchanges this part of the difference to the salt of the water beside it, per step.
 constexpr double kIceSalt = 0.05;
 
+// Whether a diagonal link c has no way through water: the cells at every order of its components are solid.
+// solid(o): of the cell at the offset o.
+template <class Solid>
+KOKKOS_INLINE_FUNCTION bool closed_corner(const int (&c)[3], const Solid& solid) {
+  bool reach[8] = {true};
+  int all = 0;
+  for (int a = 0; a < 3; ++a) all |= c[a] != 0 ? 1 << a : 0;
+  if ((all & (all - 1)) == 0) return false;  // along an axis
+  for (int m = 1; m < 8; ++m) {
+    reach[m] = false;
+    if ((m & ~all) != 0 || solid({m & 1 ? c[0] : 0, m & 2 ? c[1] : 0, m & 4 ? c[2] : 0})) continue;
+    for (int a = 0; a < 3; ++a) reach[m] = reach[m] || ((m >> a & 1) && reach[m ^ (1 << a)]);
+  }
+  return !reach[all];
+}
+
 template <class SS, class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real ice_feq(int i, Real part, Real H, Real T, Real jx, Real jy, Real jz, Real ref) {
   if (i == 0) return H - part * Real(1.0 - SS::w(0)) * T;
