@@ -468,7 +468,7 @@ def _run_steps(sim, steps):
     while t < end:
         for id, (fn, args) in sim._amplitudes.items():
             args[6] = float(fn(t))
-            sim._c.update_boundary(id, *args)
+            sim._c.update_boundary(id, *args, False)
         stop = min(t + 1 if sim._amplitudes else end, _update_timed(sim, t))
         sim._c.run(stop - t)
         t = stop
@@ -528,7 +528,7 @@ def _load_checkpoint(sim, path):
     if t >= 0:
         for id, (fn, args) in sim._amplitudes.items():
             args[6] = float(fn(t))
-            sim._c.update_boundary(id, *args)
+            sim._c.update_boundary(id, *args, False)
     nu = _checkpoint_viscosity(path)
     if nu is not None and abs(nu - sim.viscosity) > 1e-9 * nu:
         _warnings.warn(
