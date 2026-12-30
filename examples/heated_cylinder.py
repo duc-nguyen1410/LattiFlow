@@ -23,8 +23,9 @@ mean over whole shedding periods in the second half of the run.
 Published values for an unbounded stream and Pr = 0.7: Nu = 2.46 and 3.28 at
 Re = 20 and 40, 5.02 at Re = 100 (Deka and Sen 2024, arXiv 2403.02293, tables 8
 and 9), 5.09 at Re = 100 (Golani and Dhiman 2014, table 3). This script gives
-5.26 with 32 cells across the cylinder and 5.15 with 48. For the temperature
-the surface follows the cell faces, so the error falls slowly, about as the cell size.
+5.26 with 32 cells across the cylinder and 5.15 with 48. For the temperature the
+surface follows the cell faces, so the error falls slowly and not evenly with
+the cell size.
 
 Saves heated_cylinder.png (the temperature); with --gif PATH also an animation
 of the last 12 D / U (48 frames; needs Pillow). The default takes a few
