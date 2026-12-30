@@ -588,6 +588,8 @@ NB_MODULE(_core, m) {
              if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
            })
+      .def("add_particles", [](PySolver& p, const FlatIn<double>& start) { return p.s().add_particles(to_vector(start)); })
+      .def("particle_positions", [](const PySolver& p, int id) { return to_numpy(p.s().particle_positions(id)); })
       .def("body_position",
            [](const PySolver& p, int id) {
              if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
@@ -1227,6 +1229,8 @@ NB_MODULE(_core, m) {
              if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
            })
+      .def("add_particles", [](PyRefined& p, const FlatIn<double>& start) { return p.s().add_particles(to_vector(start)); })
+      .def("particle_positions", [](const PyRefined& p, int id) { return to_numpy(p.s().particle_positions(id)); })
       .def("body_position",
            [](const PyRefined& p, int id) {
              if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");

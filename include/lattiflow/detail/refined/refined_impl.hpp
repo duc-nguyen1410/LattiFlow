@@ -83,6 +83,7 @@
 #include "lattiflow/detail/cell/step_cells.hpp"
 #include "lattiflow/detail/output/derivatives.hpp"
 #include "lattiflow/detail/output/reductions.hpp"
+#include "lattiflow/detail/particles.hpp"
 #include "lattiflow/detail/uniform/fields.hpp"
 #include "lattiflow/refined.hpp"
 
@@ -388,6 +389,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
                        std::array<double, 3> angular_velocity) override {
     ibm_.set_motion(id, velocity, angular_velocity);
   }
+  int add_particles(const std::vector<double>& start) override;
+  std::vector<double> particle_positions(int id) const override { return tracers_.positions(id); }
   std::array<double, 3> body_position(CellId id) const override { return ibm_.position(id); }
   std::array<double, 3> body_displacement(CellId id) const override {
     return ibm_.displacement(id);
@@ -1079,6 +1082,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   double fv_largest_flux(int L) const;
   // The cells of a level beside a boundary cell, as in KokkosSolver::find_near().
   void find_near(Level& l);
+  void find_tracer_blocks();
   // What the surfaces of the porous zones add to the populations that are pulled from g, for the step and the
   // records (cell_values.hpp). output: with the force of the stored populations, as in sources().
   void porous_jump(int L, const FView& g, const ScalarsT& sc, bool output = false);
@@ -1090,6 +1094,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- time stepping -----------------------------------------------------
   bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
+
+  // ---- tracers (refined_particles.hpp) ------------------------------------
+  using TreeView = Kokkos::View<int* [2], Kokkos::LayoutRight, DeviceT>;
+  using TracerWalls = Kokkos::View<float**, Kokkos::LayoutRight, DeviceT>;
+  using TracerSampler = BlockSampler<D, B, ValuesView, TracerWalls, TreeView>;
+  void check_tracers() const;  // throws if a feature in use does not know them
+  void fill_tracer_field();    // the velocity of all cells as it is
+  void start_tracers();        // before the first step of a run, and after a change of the blocks
+  void step_tracers();         // after a level-0 step of the flow
 
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
@@ -1113,7 +1126,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::logic_error("lattiflow::run: a stress on a free-slip boundary is not available "
                              "with two fluids (add_phase_field), where every boundary is a wall");
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
-    if (two_.on) return advance_two_fluids(steps);
+    if (steps > 0 && tracers_.any()) start_tracers();
+    if (two_.on) {
+      if (!tracers_.any()) return advance_two_fluids(steps);
+      for (int s = 0; s < steps; ++s) {
+        advance_two_fluids(1);
+        step_tracers();
+      }
+      return;
+    }
     if (steps > 0) restart_ = nullptr;
     if (steps > 0 && has_force_formula() && !force_known_) start_force(double(time_step_));
     if (steps > 0 && any_fv()) start_fv();
@@ -1165,6 +1186,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       else
         step_level<false, false>(0, Real(0), double(time_step_), model);
       ++time_step_;
+      if (tracers_.any()) step_tracers();
     }
     for (int s = 0; steps > 0 && s < int(scalars_.size()); ++s)  // for the outputs
       for (int L = 0; scalars_[s].fv && L < num_levels(); ++L) fv_copy(L, s, false);
@@ -1513,6 +1535,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   RefinedSponge sponge_fn_;
   VectorFn rotation_fn_;  // set_rotation_profile()
   double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
+  Tracers<D, Exec> tracers_;
+  TracerSampler tracer_sampler_{};    // find_tracer_blocks()
+  bool tracer_blocks_known_ = false;  // false after a change of the blocks or the boundaries
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::vector<WallBody> wall_bodies_;  // resting bodies with an interpolated wall (refined_links.hpp)
@@ -1600,6 +1625,7 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
 #include "lattiflow/detail/refined/refined_bodies.hpp"
 #include "lattiflow/detail/refined/refined_forcing.hpp"
 #include "lattiflow/detail/refined/refined_fv_scalars.hpp"
+#include "lattiflow/detail/refined/refined_particles.hpp"
 #include "lattiflow/detail/refined/refined_results.hpp"
 #include "lattiflow/detail/refined/refined_scalars.hpp"
 #include "lattiflow/detail/refined/refined_setup.hpp"

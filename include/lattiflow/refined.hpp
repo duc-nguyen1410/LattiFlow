@@ -438,6 +438,10 @@ class RefinedSolver {
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   virtual std::array<double, 3> body_position(CellId id) const = 0;
+  // Solver::add_particles, after build(), in level-0 cells. A tracer on level L moves in 2^L parts per
+  // level-0 step. The blocks may change (set_adaptive_refinement).
+  virtual int add_particles(const std::vector<double>& start) = 0;
+  virtual std::vector<double> particle_positions(int id) const = 0;
   virtual std::array<double, 3> body_displacement(CellId id) const = 0;
   virtual std::array<double, 3> body_velocity(CellId id) const = 0;
   // As Solver::body_history(): one record per level-0 step of a spring-mounted

@@ -41,6 +41,13 @@ def timed_force(s):
                   lambda step, every: setattr(s, "body_force", (1e-7 * step, 0.0, 0.0)[:s.dim]))
 
 
+def ice(s):
+    """Ice in the upper quarter of the last axis."""
+    share = np.zeros(s.shape)
+    share[..., s.shape[-1] * 3 // 4:] = 1.0
+    s.add_ice(share, s.add_scalar(0.05), latent_heat=1.0)
+
+
 SWITCH = {
     "scalars": lambda s: s.add_scalar(0.05),
     "fv": lambda s: s.add_scalar(0.04, scheme="weno5"),
@@ -65,6 +72,8 @@ SWITCH = {
     "slip": boundary("free_slip"),
     "profile": boundary("velocity", velocity=lambda x, *y: (0.001 + 0.0 * x,) + (0.0 * x,) * len(y)),
     "averages": lambda s: s.start_averaging("velocity", every=1),
+    "particles": lambda s: s.add_particles(np.full((1, s.dim), 4.5)),
+    "ice": ice,
     "timed": timed_force,
     "force_formula": lambda s: s.set_body_force_field(
         lf.formula(lambda x: (1e-7 + 0.0 * x, 0.0 * x, 0.0 * x)[:s.dim])),
@@ -139,6 +148,8 @@ def test_every_pair(device, dim, grid, key, monkeypatch):
         if (grid == "regular" and "adaptive" in (key, other)) or (  # not there at all: two fluids on it in 3D
                 (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):
             continue
+        if "ice" in (key, other) and (grid == "refined" or {key, other} & {"scalars", "fv"}):
+            continue  # not there on refined grids; no scalars but the temperature and the salt (test_ice.py)
         no = row(grid, key, other, dim)
         for keys in ([key, other], [other, key]):
             try:

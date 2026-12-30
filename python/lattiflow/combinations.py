@@ -62,6 +62,8 @@ FEATURES = {
     "slip": ("a free-slip or partial-slip boundary", _kind("slip")),
     "profile": ("an inlet with a velocity profile", _used("profile")),
     "averages": ("time averages (start_averaging)", _used("averages")),
+    "particles": ("particles (add_particles)", _used("particles")),
+    "ice": ("ice that melts and freezes (add_ice)", _used("ice")),
     "moving": ("a body or a porous shape that moves (velocity=, angular_velocity= or spring= of add_geometry)",
                lambda s: bool(s._moving_bodies)),
     "timed": ("a force, a source or an inlet that depends on time",
@@ -81,6 +83,8 @@ _ECS = "its state holds only the flow and the scalars, without it"
 _WALLS = 'use walls or periodic faces'
 _STAIRCASE = 'use method="staircase" for a shape at rest'
 _BGK = 'use collision="bgk" or "trt"'
+_ICE = "its cells change between water and ice, which the feature does not know"
+_HEAT = "the temperature and the salt of ice take no source"
 
 #: (feature, does not work with, grid ("" both, "regular" or "refined"; "2D": only there), reason, way out)
 NOT_TOGETHER = [
@@ -154,6 +158,21 @@ NOT_TOGETHER = [
     ("pressure_extrapolated", "brinkman", "regular", _ADJOINT, 'use a "pressure" outlet'),
     ("slip", "brinkman", "regular", _ADJOINT, "use a wall or a periodic face"),
     ("profile", "brinkman", "regular", _ADJOINT, "use a uniform inlet"),
+    # particles
+    ("particles", "porous", "", "their velocity between the grains of a medium is not known", ""),
+    ("particles", "moving_porous", "", "their velocity between the grains of a medium is not known", ""),
+    ("particles", "brinkman", "", "its solid cells are not walls for them", "add a shape with add_geometry"),
+    # ice
+    ("ice", "two_fluids", "", _FLUIDS, ""),
+    ("ice", "immersed", "", _ICE, _STAIRCASE),
+    ("ice", "interpolated", "", _ICE, _STAIRCASE),
+    ("ice", "porous", "", _ICE, ""),
+    ("ice", "moving_porous", "", _ICE, ""),
+    ("ice", "brinkman", "", _ICE, ""),
+    ("ice", "source", "", _HEAT, ""),
+    ("ice", "reaction", "", _HEAT, ""),
+    ("ice", "sponge_scalar", "", _HEAT, "relax only the velocity"),
+    ("ice", "particles", "", _ICE, ""),
     # lattiflow.ecs
     ("timed", "ecs", "", "it needs equations that do not change in time", ""),
     ("moving", "ecs", "", "its state does not hold the place of the body", ""),
@@ -164,6 +183,8 @@ NOT_TOGETHER = [
     ("viscosity", "ecs", "", _ECS, ""),
     ("sponge_scalar", "ecs", "", _ECS, "relax only the velocity"),
     ("two_fluids", "ecs", "", "the phase is not part of its state", ""),
+    ("particles", "ecs", "", "the positions are not part of its state", ""),
+    ("ice", "ecs", "", "the share of water is not part of its state", ""),
     # refined grids
     ("averages", "adaptive", "refined", "the blocks of the average would change", "use fixed boxes (refine=[...])"),
 ]

@@ -536,6 +536,15 @@ def _load_checkpoint(sim, path):
             "units, so the velocity in m/s and the time would change", stacklevel=3)
 
 
+def _start_points(start, dim):
+    """The points of add_particles() as (n, 3), z = 0 in 2D."""
+    x = _np.asarray(start, dtype=_np.float64)
+    if x.ndim != 2 or x.shape[1] != dim or len(x) == 0:
+        raise ValueError(f"start must hold the {dim} coordinates of at least one point per row, shape (n, {dim}), "
+                         f"got shape {x.shape}")
+    return _np.pad(x, ((0, 0), (0, 3 - dim)))
+
+
 def _profile_values(fn, dim, x, y, z):
     """A profile callable's velocity at the points, as a flat (dim * n) array."""
     pts = (x, y) if dim == 2 else (x, y, z)
@@ -1161,6 +1170,23 @@ class Solver:
         self._c.set_body_motion(int(id), v, w)
         self._note_motion(int(id), v, w)
 
+    def add_particles(self, start) -> int:
+        """Particles that follow the flow from the points ``start``, shape
+        ``(n, dim)``, in cells (cell ``i`` spans ``i`` to ``i + 1``), as
+        :meth:`Simulation.add_particles <lattiflow.Simulation.add_particles>`,
+        which has the rules at walls and outlets. Returns their number for
+        :meth:`particle_positions`."""
+        x = _start_points(start, self.dim)
+        _combinations.adding(self, "particles")
+        id = self._c.add_particles(x.ravel())
+        self._in_use.add("particles")
+        return id
+
+    def particle_positions(self, id: int = 0):
+        """Positions now of the particles ``id``, shape ``(n, dim)``, in cells.
+        Crossings of periodic sides count: they are not wrapped."""
+        return self._c.particle_positions(int(id)).reshape(-1, 3)[:, : self.dim]
+
     def body_position(self, id: int):
         """Current centre (surface centroid) of an IBM body, lattice units."""
         return _np.array(self._c.body_position(int(id)))[: self.dim]
@@ -1368,9 +1394,11 @@ class Solver:
         conductivity, heat_capacity: of the ice over those of the water.
         salt: the number of the scalar that is the salinity; None: fresh water.
         melting_slope: the melting point is ``melting_point - melting_slope * salinity``."""
+        _combinations.adding(self, "ice")
         self._c.add_ice(int(temperature), _np.asarray(share, dtype=_np.float64).ravel(), float(latent_heat),
                         float(melting_point), float(conductivity), float(heat_capacity),
                         -1 if salt is None else int(salt), float(melting_slope))
+        self._in_use.add("ice")
 
     def liquid_fraction(self) -> _np.ndarray:
         """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`)."""

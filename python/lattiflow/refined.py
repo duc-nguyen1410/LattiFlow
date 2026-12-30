@@ -11,7 +11,7 @@ from . import _core
 from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _NO_VESSEL, _VTK_DEFAULT, _behind_opening, _check_porous_shape, _check_vessel, _check_wetted,
-                     _damping_parts, _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
+                     _damping_parts, _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint, _start_points,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
                      _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
                      initialize, load_stl)
@@ -162,6 +162,7 @@ class RefinedSolver:
         self._log = []  # with refine=: (needs the blocks, method, args, kwargs) until the first step
         self._noting = True  # False while a noted call runs (its inner calls are not noted)
         self._started = False  # with refine=: a step was run, the blocks stay
+        self._particles = []  # start of each add_particles(), given to every new _c in build()
         self._run_seconds, self._mlups = 0.0, None  # of the last run()
 
     @staticmethod
@@ -696,6 +697,25 @@ class RefinedSolver:
         self._c.set_body_motion(int(id), v, w)
         Solver._note_motion(self, int(id), v, w)
 
+    def add_particles(self, start) -> int:
+        """Particles that follow the flow from the points ``start``, shape
+        ``(n, dim)``, in level-0 cells, as :meth:`Solver.add_particles`. The
+        blocks may be fixed or follow the flow."""
+        x = _start_points(start, self.dim).ravel()
+        self._ready()  # first: what was given before the blocks counts below
+        _combinations.adding(self, "particles")
+        if self._c.num_levels:  # else build() adds them
+            self._c.add_particles(x)
+        self._particles.append(x)
+        self._in_use.add("particles")
+        return len(self._particles) - 1
+
+    def particle_positions(self, id: int = 0):
+        """Positions now of the particles ``id``, shape ``(n, dim)``, in level-0
+        cells, as :meth:`Solver.particle_positions`."""
+        self._ready()
+        return self._c.particle_positions(int(id)).reshape(-1, 3)[:, : self.dim]
+
     def body_position(self, id: int):
         """Current centre (surface centroid) of an IBM body, level-0 units."""
         return _np.array(self._c.body_position(int(id)))[: self.dim]
@@ -883,6 +903,13 @@ class RefinedSolver:
                     break
                 self._replay(state=True)
         self._cover_zones(self._c.body_level)
+        try:
+            for x in self._particles:
+                self._c.add_particles(x)
+        except ValueError:  # a body over a particle: not a solver without them
+            if self._refine is not None:
+                self._regrid("particles")
+            raise
 
     def set_adaptive_refinement(self, vorticity: float | None = None, velocity: float | None = None,
                                 max_level: int = 2, every: int = 32) -> None:

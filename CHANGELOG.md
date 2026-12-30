@@ -26,6 +26,11 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Added
 
+- Particles that follow the flow (tracers): `dye = sim.add_particles(start)` with the start points in metres, then `dye.positions()`
+  and, for ParaView, `dye.write_vtk(path)` (`Solver.add_particles`, `Solver.particle_positions` in cells; C++ the same names). They move
+  with the velocity between the cells, second order in time, on regular and refined grids, adaptive refinement included; they do not
+  enter walls and bodies at rest, and stay where they leave the domain through an outlet. In checkpoints. Not with porous zones, `set_brinkman`,
+  the adjoint or `lattiflow.ecs`, which raise an error.
 - Reactions of scalars: `Simulation.set_reaction(name, f)` and `Solver.set_reaction(i, f)` (C++ `Solver::set_reaction` with a
   `Formula`). `f` is a Python function of the scalars and the position, e.g.
   `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,

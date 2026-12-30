@@ -119,6 +119,7 @@ void KokkosSolver<S, Exec, Real>::check_ice(const char* what) const {
   else if (!ibm_.empty() || pm_.active()) no = "moving bodies";
   else if (!link_rows_.empty()) no = "bodies with interpolated walls (use the staircase wall)";
   else if (next_porous_ > kFirstPorousId) no = "porous zones";
+  else if (tracers_.any()) no = "particles";
   else if (adj_.active() || sadj_.active() || shape_.active()) no = "the adjoint";
   const int used[] = {ice_.law.temperature, ice_.law.salt};
   for (const int s : used) {

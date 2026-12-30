@@ -1104,6 +1104,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
   for (int L = 0; L < nlev && !rep.changed; ++L) rep.changed = t[L].coords != levels_[L].coords;
   rep.leaves = lap();
   if (rep.changed || always) {
+    tracer_blocks_known_ = false;
     if (time_step_ <= set_at_)  // Level::old does not hold the step before
       throw std::logic_error("lattiflow::RefinedSolver::rebuild: run at least one step after the "
                              "state was set (start, checkpoint, another rebuild)");

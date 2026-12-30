@@ -146,6 +146,7 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
   w.header("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
+  if (tracers_.any()) w.header("particles", tracers_.summary());
   if (ice_.on) w.header("ice", "on");  // the cells that are ice change: they are in the file
   else w.header("boundary cells", static_cast<long long>(bc.size()));
   w.header("immersed bodies", static_cast<long long>(ibm_.size()));
@@ -202,6 +203,7 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
     write_view(w, avg_.sum1);
     write_view(w, avg_.sum2);
   }
+  tracers_.save(w);
   checkpoint_viscosity(w, viscosity());
   w.close();
 }
@@ -217,6 +219,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   r.expect("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
+  if (tracers_.any()) r.expect("particles", tracers_.summary());
   if (ice_.on) r.expect("ice", "on");
   else r.expect("boundary cells", static_cast<long long>(bc.size()));
   r.expect("immersed bodies", static_cast<long long>(ibm_.size()));
@@ -287,6 +290,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   } else {
     reset_averaging();  // the samples taken so far are of another history (as RefinedSolver)
   }
+  tracers_.load(r);
   Kokkos::fence();
 }
 
