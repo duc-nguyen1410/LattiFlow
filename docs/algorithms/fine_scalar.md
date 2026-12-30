@@ -93,7 +93,7 @@ Ada, double precision:
 ```
 
 *The salinity at the end of three of these runs. Grey: ice, dark: fresh meltwater. `python docs/pictures/fine_scalar_runs.py`
-repeats them and draws the picture; with `64:4 128:1 128:2` it prints the other rows.*
+repeats them and draws the picture; with `64:4 128:1 128:2 256:2` it prints the other rows.*
 
 ## Limits
 
