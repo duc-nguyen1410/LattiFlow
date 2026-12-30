@@ -60,7 +60,7 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
 
 ## Refined grids
 
-`RefinedSolver::add_ice()` takes the same step on every level (`ice_step()`), in fresh water and with fixed blocks:
+`RefinedSolver::add_ice()` takes the same step on every level (`ice_step()`), in fresh water:
 
 - **The surface lies on the finest level.** Only there cells melt, freeze and change their ids. Levels meet in water or in
   ice, where the heat is an ordinary scalar with the diffusivity of that phase. A run stops with an error when the surface
@@ -68,6 +68,11 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
 - **Between levels** the records of the [coupling](level_coupling.md) hold $T$ and the flux in place of $H$ and the flux. The coupling
   makes the populations of the halo cells from them with the equilibrium of step 3 (`IceHalo`), and the scale factor of
   the non-equilibrium part is that of the phase.
+- **Blocks that follow the surface** (`refined_ice_follow.hpp`): with adaptive refinement every block with a cell of the
+  surface in it, or closer than 8 cells of the finest level, is on the finest level; the rule of the vorticity holds beside
+  that. So a block that is made or removed holds water or ice alone. Its cells get $T$ and the part of the flux that the
+  flow does not carry from the moments, as every scalar ([refined_follow.md](refined_follow.md)), with slopes from cells of the same phase; the share of water of a coarse
+  cell goes to its fine cells unchanged. The first blocks come from the function of the ice, looked at in all cells of the finest level.
 - **Force.** The momentum in step 3 has the constant force and the buoyancy. A force that differs from cell to cell, a
   sponge, a drag and a rotation raise an error.
 - **Heat** is kept as well as any scalar on refined grids, not to round-off: it changes where levels meet.
@@ -92,3 +97,8 @@ On a refined grid, with fine cells around the ice only, compared with fine cells
 it, 64 fine cells across the height, `test_melting_above_convection_on_a_refined_grid`): the gain of water differs by
 0.03 %, the mean speed by 1.2 %. The heat changes by 0.45 % of the total there; with twice as many cells by 0.03 % of the heat of the warm water,
 as without ice.
+
+With blocks that follow the ice the same case gives the same differences to two digits (`test_blocks_follow_the_ice_above_convection`).
+A front that melts from 0.05 to 0.51 of the height, while the fine blocks go with it and the water behind becomes
+coarse, stays within 0.15 of a fine cell of the front with fine cells everywhere (128 across the height), and the heat within 0.3 %
+(`test_blocks_follow_a_front`).

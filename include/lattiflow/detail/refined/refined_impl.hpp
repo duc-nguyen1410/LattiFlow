@@ -17,6 +17,7 @@
 //   refined_follow.hpp   adaptive refinement: where which level is wanted
 //   refined_phase_follow.hpp  the same for two fluids: the finest level around the interface
 //   refined_phase.hpp    two fluids (phase field), the interface on the finest level
+//   refined_ice.hpp      ice that melts and freezes; refined_ice_follow.hpp: blocks that follow its surface
 //
 // The cell physics is the regular solver's flow_cell(), so both solvers
 // compute exactly the same thing on a uniform grid; only the memory access
@@ -288,6 +289,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     CView phi[2];
   };
   void find_interface(int L, int first);
+  // The boxes of the finest level around the places where phi changes from 0 to 1.
+  std::vector<RefineBox> surface_boxes(const ScalarFn& phi, double margin) const;
   void phase_blocks(const ScalarFn& phi);
   void phase_transfer(const TransferPlan<D>& plan, const std::vector<PhaseMoves>& moves, PhaseRoom& room,
                       std::vector<Level>& next);
@@ -1119,6 +1122,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     CellId id = 0;           // of the ice cells, a wall at rest for the flow
     std::vector<CView> phi;  // the share of water per level and cell
     FlagView next;           // the ids of the finest level after the step
+    ScalarFn share;          // of ice at the start, for the first blocks of adaptive refinement
   } ice_;
   bool is_ice(int s) const { return ice_.on && s == ice_.law.temperature; }
   void check_ice(const char* what) const;  // throws if a feature in use does not know ice
@@ -1133,6 +1137,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void ice_change();                        // the new ids on the finest level
   void count_ice();                         // Level::fluid
   void ice_values(int L, bool water, const ValuesView& d) const;
+  // Blocks that follow the surface: refined_ice_follow.hpp
+  using IceRows = Kokkos::View<Real* [2], Kokkos::LayoutRight, DeviceT>;
+  void find_ice(int L, int first);
+  std::vector<IceRows> ice_transfer(const std::vector<PhaseMoves>& moves, std::vector<Level>& next);
+  void ice_fill(int L, const PhaseMoves& moves, const IceRows& rows, const FView& h_was, const CView& c_was,
+                const FView& h, const CView& c);
 
  private:
 

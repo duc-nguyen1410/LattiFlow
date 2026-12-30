@@ -79,7 +79,6 @@ void RefinedKokkosSolver<S, Exec, Real, B>::check_ice(const char* what) const {
   else if (sponge_on() || rotation_on() || sources_on() || force_field_on() || has_force_formula())
     no = "a source, a sponge, or a force that differs from cell to cell";
   else if (has_viscosity()) no = "a viscosity formula";
-  else if (follow_.rule.every > 0) no = "blocks that change during the run";
   else if (scalars_[ice_.law.temperature].prandtl > 0.0) no = "an eddy diffusivity";
   if (!no.empty())
     throw std::logic_error(std::string("lattiflow::RefinedSolver::") + what + ": ice on refined grids does not support " +
@@ -106,7 +105,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_ice(const Ice& p, const ScalarFn
   for (const auto& v : vals)
     need(std::all_of(v.begin(), v.end(), [](double a) { return a >= 0.0 && a <= 1.0; }),
          "the share of ice must lie between 0 and 1 in every cell");
-  ice_.id = add_boundary({BoundaryType::Wall});
+  if (ice_.id == 0) ice_.id = add_boundary({BoundaryType::Wall});  // else given again on new blocks (adaptive_start())
+  ice_.share = share;
   has_boundaries_ = true;
   ice_.phi.clear();
   for (int L = 0; L < num_levels(); ++L) {

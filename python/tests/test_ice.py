@@ -347,6 +347,85 @@ def test_restart_on_a_refined_grid(tmp_path, device):
         np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
 
 
+def thick_layer(device, dim, fine):
+    """Ice that a warm plate melts, without flow: the front goes from one block of the finest level into the next ones."""
+    sim = lf.Simulation((0.25,) * (dim - 1) + (1.0,), ref_length=1.0, cells=128 if fine else 64, ref_velocity=1.0, viscosity=0.05,
+                        lattice_velocity=0.1, periodic=(True,) * (dim - 1) + (False,), device=device, **({} if fine else {"refine": []}))
+    T, up = sim.add_scalar(0.05), "xyz"[dim - 1]
+    if not fine:
+        sim.set_adaptive_refinement(max_level=1)
+    sim.set_boundary(up + "-", "wall", scalar=1.0, scalar_bc="value")
+    sim.set_boundary(up + "+", "wall")
+    sim.set_scalar(lambda *p: np.where(p[-1] < 0.05, 1 - p[-1] / 0.05, 0.0))
+    sim.add_ice(lambda *p: p[-1] > 0.05, temperature=T, latent_heat=0.5, heat_capacity=0.5, conductivity=2.0)
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [2, 3])
+def test_blocks_follow_a_front(dim, device):
+    """The same front as with fine cells everywhere, while the fine blocks go with it."""
+    found, levels = [], []
+    for fine in (True, False):
+        sim, fronts = thick_layer(device, dim, fine), []
+        heat = sim.solver.total_scalar(0)
+        for _ in range(4):
+            sim.run(time=0.5 if dim == 2 else 0.1)
+            fronts.append(sim.liquid_fraction()[(0,) * (dim - 1)].sum() / 128)
+            if not fine:
+                levels.append(sim.solver.level_map()[(0,) * (dim - 1)])
+        T = sim.scalar(0)[(0,) * (dim - 1)]  # two equal values where the cells are coarse
+        found.append((fronts, sim.solver.total_scalar(0) / heat, 0.5 * (T[::2] + T[1::2])))
+    print("fronts", found[0][0], found[1][0], "heat", found[0][1], found[1][1], "T", np.abs(found[0][2] - found[1][2]).max())
+    print("fine cells at the first and the last look", (levels[0] == 1).mean(), (levels[-1] == 1).mean())
+    assert (levels[0] != levels[-1]).any() and all(0 < (l == 1).mean() < 1 for l in levels)
+    assert found[1][0] == pytest.approx(found[0][0], abs=0.5 / 128)
+    assert found[1][1] == pytest.approx(found[0][1], rel=0.01)
+    assert np.abs(found[0][2] - found[1][2]).max() < 0.01
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_blocks_follow_the_ice_above_convection(device):
+    """The same water and speed as with fine cells everywhere."""
+    found = []
+    for options in (dict(cells=64), dict(refine=[])):
+        sim = convection(device, **options)
+        if "refine" in options:
+            sim.set_adaptive_refinement(vorticity=1.0, max_level=1)  # fine only at the ice
+        water, heat = sim.liquid_fraction().sum(), sim.solver.total_scalar(0)
+        sim.run(time=6.0)
+        found.append((sim.liquid_fraction().sum() / water - 1, np.sqrt((sim.velocity()**2).sum(0).mean()),
+                      sim.solver.total_scalar(0) / heat - 1))
+    print("water, speed, heat", found, "fine cells", (sim.solver.level_map() == 1).mean())
+    assert (sim.solver.level_map() == 0).any()
+    assert found[0][0] > 0.02
+    assert found[1][:2] == pytest.approx(found[0][:2], rel=0.05)
+    assert abs(found[1][2]) < 0.01
+
+
+def test_adaptive_blocks_find_thin_ice():
+    """A plate of ice between two cell centres of level 0 is there on the finest level."""
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.01, device="cpu", refine=[])
+    T = sim.add_scalar(0.01)
+    sim.set_adaptive_refinement(max_level=2)
+    sim.set_scalar(0.0)
+    sim.add_ice(lambda x, y: np.abs(y - 0.5) < 0.6 / 64, temperature=T, latent_heat=1.0)
+    ice = 1 - sim.liquid_fraction()
+    assert ice.sum(1).mean() == pytest.approx(2)  # cells of level 2
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_restart_with_blocks_that_follow_the_ice(tmp_path, device):
+    sims = [convection(device, refine="adaptive") for _ in range(2)]
+    sims[0].run(steps=700)
+    sims[0].save_checkpoint(tmp_path / "ice.chk")
+    sims[1].load_checkpoint(tmp_path / "ice.chk")
+    for sim in sims:
+        sim.run(steps=700)
+    for name in ("liquid_fraction", "velocity", "scalar"):
+        np.testing.assert_array_equal(getattr(sims[0], name)(), getattr(sims[1], name)())
+
+
 def test_the_surface_must_stay_on_the_finest_level():
     sim = convection("cpu", refine=[((0.0, 0.0), (2.0, 0.49), 1)])
     with pytest.raises(RuntimeError, match="finest level"):

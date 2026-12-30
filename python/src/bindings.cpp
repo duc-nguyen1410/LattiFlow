@@ -1549,12 +1549,7 @@ NB_MODULE(_core, m) {
               double conductivity, double heat_capacity) {
              p.s().add_ice(
                  {temperature, latent_heat, melting_point, conductivity, heat_capacity},
-                 [&cb](std::size_t n, const double* x, const double* y, const double* z, double* values) {
-                   auto a = nb::cast<FlatIn<double>>(cb(to_numpy(std::vector<double>(x, x + n)),
-                                                        to_numpy(std::vector<double>(y, y + n)),
-                                                        to_numpy(std::vector<double>(z, z + n))));
-                   std::copy(a.data(), a.data() + n, values);
-                 });
+                 refined_field(p.s(), cb));  // kept for the blocks of adaptive refinement
            })
       .def("liquid_fraction", [](const PyRefined& p, int level) { return to_numpy(p.s().liquid_fraction(level)); })
       .def("total_scalar", [](const PyRefined& p, int s) { return p.s().total_scalar(s); })

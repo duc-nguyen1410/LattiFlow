@@ -2858,9 +2858,9 @@ class Simulation:
         water and ice with the latent heat; without heat through the walls it stays the same. That of the
         salinity is the salt of both. :meth:`scalar` gives the salt that a cell of ice holds, per volume.
 
-        On a refined grid the water is fresh and the blocks are fixed: refine the whole region where ice melts or
-        water freezes, because its surface must stay on the finest level (:meth:`run` stops with an error where it
-        does not). Ice works without other scalars, and not with two fluids, moving bodies,
+        On a refined grid the water is fresh. With ``refine="adaptive"`` the finest level follows the surface of the
+        ice. With boxes refine the whole region where ice melts or water freezes, because the surface must stay on
+        the finest level (:meth:`run` stops with an error where it does not). Ice works without other scalars, and not with two fluids, moving bodies,
         interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
         density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
         melting itself uses the share of water in the cell. With a conductivity other than 1 the front is

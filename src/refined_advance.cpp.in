@@ -89,6 +89,7 @@ using React = typename SolverT<Exec>::SrcReactT;
   template void SolverT<Exec>::advance_two_fluids(int);                              \
   template void SolverT<Exec>::phase_values(int, int, const SolverT<Exec>::ValuesView&) const; \
   template void SolverT<Exec>::find_interface(int, int);                             \
+  template std::vector<RefineBox> SolverT<Exec>::surface_boxes(const ScalarFn&, double) const; \
   template void SolverT<Exec>::phase_transfer(const TransferPlan<@LF_LATTICE@::dim>&, \
                                               const std::vector<SolverT<Exec>::PhaseMoves>&, \
                                               SolverT<Exec>::PhaseRoom&,             \

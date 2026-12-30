@@ -291,6 +291,7 @@ template <class S, class Exec, class Real, int B>
 std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::find_boxes() {
   std::vector<RefineBox> out;
   const AdaptiveRefinement& r = follow_.rule;
+  if (ice_.on && time_step_ == 0) out = surface_boxes(ice_.share, kIceMargin);  // ice that level 0 does not show
   int blocks = 0;
   for (const Level& l : levels_) blocks += l.nblocks;
   if (blocks > int(follow_.box.extent(2)) || r.max_level != int(follow_.box.extent(1))) {
@@ -311,6 +312,7 @@ std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::find_boxes() {
     for (int m = 1; m <= r.max_level; ++m)  // change per cell of level m - 1, as change per cell of level L
       find.limit[m - 1] = Real((m <= L ? kKeepLevel : 1.0) * r.vorticity * r.velocity * std::ldexp(h, m - 1));
     Kokkos::parallel_for("lattiflow::find_vortices", Policy(0, Shape::interior * index_t(l.nblocks)), find);
+    if (ice_.on) find_ice(L, first);  // refined_ice_follow.hpp
   }
   Kokkos::deep_copy(follow_.host, follow_.box);
   const double n[3] = {double(cfg_.nx), double(cfg_.ny), double(cfg_.nz)};
@@ -466,6 +468,10 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::adaptive_start() {
   set_at_ = -1;  // what change_blocks() moves is not used
   const bool changed = follow_flow();
   set_at_ = 0;
+  if (changed && ice_.on) {  // until add_ice() comes again
+    ice_.on = false;
+    set_scalar_uniform(0.0, ice_.law.temperature);
+  }
   if (changed) fill_flow({}, 1.0, 0.0, 0.0, 0.0);
   return changed;
 }
