@@ -824,7 +824,7 @@ on purpose; it is the only placeholder in this guide. To fill it:
 | 8 | — | *to be measured* | — | — |
 
 What to expect: on one A100 LattiFlow reaches 4,375 MLUPS for D3Q19 in double precision at 256³
-([performance](resources/performance.md)); with slabs the halo of a 512² cut in
+([performance](resources/performance-details.md)); with slabs the halo of a 512² cut in
 D3Q19 double is 40 MB per step and direction, which a 25 GB/s link moves in
 about 1.6 ms, against about 31/P ms of compute for a 512³/P slab.
 

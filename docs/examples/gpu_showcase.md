@@ -168,7 +168,7 @@ the kind the tests use:
 
 Both logs show 1 to 2 MLUPS on a machine that was busy, so they state that
 the commands run, not how fast the code is. The
-[performance page](../resources/performance.md) and the
+[performance page](../resources/performance-details.md) and the
 [GPU guide](../gpu-guide.md) hold the measured speeds.
 
 ## Run it
@@ -243,7 +243,7 @@ The page uses no value from the literature.
 
 - Guides: the [GPU guide](../gpu-guide.md) for what limits the speed;
   [GPU and MPI](../getting-started/gpu-mpi.md) for the build and the memory a
-  grid needs; the [performance page](../resources/performance.md);
+  grid needs; the [performance page](../resources/performance-details.md);
   [scalars and buoyancy](../user-guide/scalars.md).
 - Related: [flow past a cylinder](cylinder.md);
   [Rayleigh–Bénard convection](rayleigh_benard.md);

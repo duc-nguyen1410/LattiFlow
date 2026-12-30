@@ -151,7 +151,7 @@ On the CPU the refined grid is faster: it has 65 % of the cells, and the refined
 solver computes the 16 cells of a row together ([rows on a
 CPU](../algorithms/refined_step.md#rows-on-a-cpu)). On the GPU these grids are
 too small for that: the extra kernel launches of the refined solver take most of
-the time ([performance](../resources/performance.md)).
+the time ([performance](../resources/performance-details.md)).
 
 ## Run it
 

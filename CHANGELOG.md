@@ -6,6 +6,12 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ## Unreleased (towards 0.6.0)
 
+### Documentation
+
+- [Performance](https://duc-nguyen1410.github.io/LattiFlow/dev/resources/performance.html): speed of 0.4.0 and 0.5.0 for six small
+  cases on a GPU and a CPU, drawn by `scripts/plot_speed.py` from `docs/speed.csv`. The earlier tables are on a page of their own,
+  "More speed measurements".
+
 ## 0.5.0 (2026-12-30)
 
 ### Added
