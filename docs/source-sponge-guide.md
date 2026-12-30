@@ -306,6 +306,50 @@ complete case, written for the departure T' from the conduction profile
 pressure waves. In 3D the force needs the electric potential and is not this
 simple drag; it is not available.
 
+#### The limit of a drag that is a formula
+
+`set_drag` takes one constant rate per component. A drag that depends on the place or on the speed can be a
+[formula](user-guide/own-terms.md), for example `lf.formula(lambda u, v: (-k * u, -k * v))`. A formula cannot be
+solved together with the velocity as in §2.4. It takes the velocities of the steps before
+([algorithm](algorithms/formula.md)): with $\mathbf{G}_n = -k\,\mathbf{u}_n$, the force of the next step is
+
+$$
+\mathbf{F}_{n+1} = \mathbf{G}_n + \mathbf{G}_{n-1} - \mathbf{G}_{n-2} .
+$$
+
+What does this do to a small disturbance? In lattice units ($\rho = 1$, $k$ per time step) take one that grows by the
+factor $\lambda$ per step, $u_n \propto \lambda^n$.
+
+- **The same velocity everywhere.** A step gives $u_{n+1} = u_n + (F_n + F_{n+1})/2$, so
+  $\lambda^4 = \lambda^3 - \tfrac{k}{2}(\lambda^3 + 2\lambda^2 - 1)$. All roots have $|\lambda| \le 1$ up to $k = 0.72$.
+- **A velocity $u_x$ that changes its sign from cell to cell along x.** The populations carry it one cell on in every step, so it
+  changes its sign in time too. Viscosity does not act on it. Now $u_{n+1} = -u_n + (F_{n+1} - F_n)/2$, and with
+  $\lambda = -\mu$: $\mu^4 = \mu^3 + \tfrac{k}{2}(\mu^3 - 2\mu - 1)$. For small $k$ this is $\mu = 1 - k$, a decay as wanted, but above
+  $k = 0.338$ another root is larger than 1.
+
+The second case sets the limit. The largest stable $k$ over all wavelengths and directions, from the full equations of
+D2Q9:
+
+| $\tau$ | 0.501 | 0.505 | 0.51 | 0.55 | 0.6 | 0.7 to 1 | 1.5 | 2 |
+|---|---|---|---|---|---|---|---|---|
+| BGK | 0.002 | 0.010 | 0.020 | 0.10 | 0.20 | 0.34 | 0.33 | 0.22 |
+| TRT, $\Lambda = 3/16$ (less near $\tau = \tfrac12$, [as in every run](collision-guide.md#32-the-magic-parameter-λ)) | 0.25 | 0.34 | 0.34 | 0.34 | 0.34 | 0.34 | 0.31 | 0.20 |
+
+BGK close to $\tau = \tfrac12$ holds only $2\,(\tau - \tfrac12)$. Runs of 3000 steps with small noise agree, in 2D and 3D:
+0.33 holds and 0.36 grows, with BGK at $\tau = 0.8$ and with TRT (in 3D also MRT) at $\tau = 0.51$. BGK at $\tau = 0.51$ holds 0.018 and fails
+at 0.024, and at $\tau = 2$ (2D) it holds 0.21 and fails at 0.24. The test `test_drag_limit.py` checks that the warning comes where a run
+fails.
+
+So a run and [`lattiflow.check`](user-guide/preflight.md) warn above 0.33, or above a lower value:
+
+- 0.2 if $\tau > 1.5$;
+- $2\,(\tau - \tfrac12)$ with BGK, also with an eddy viscosity (`smagorinsky=`), because a weak flow has none;
+- $0.2 + 40\,(\tau - \tfrac12)$ with TRT and MRT, which counts below $\tau = 0.5033$. At $\tau = 0.501$ runs hold 0.24 and
+  fail at 0.26 (3D).
+
+A smaller time step (a lower `lattice_velocity`) makes $k$ smaller. With BGK close to $\tau = \tfrac12$ that does not help,
+because the limit becomes smaller too. Use `collision="trt"` there.
+
 ### 2.6 A rotating frame: `set_rotation`
 
 In a frame that rotates, the Coriolis force $-\mathbf{f}\times\mathbf{u}$ acts on

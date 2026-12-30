@@ -36,7 +36,7 @@ the buoyancy coefficient $Ra\, Pr$.
 The state of rest with heat conduction, $\mathbf u = 0$ and $T$ linear in $y$,
 solves these equations at every $Ra$. Above the critical Rayleigh number it is
 unstable, and time stepping cannot hold it. The script finds and tests it
-directly, with `lattiflow.ecs` on the solver of the simulation, `sim.solver`:
+directly, with `lattiflow.ecs`, which takes the simulation:
 
 1. **Newton–Krylov** (`ecs.newton`) solves $x = F^T(x)$. The state $x$ holds
    the populations of all fluid cells, and $F^T$ is the flow map: $T$ time

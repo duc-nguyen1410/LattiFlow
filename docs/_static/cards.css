@@ -8,3 +8,10 @@
     position: relative;
     z-index: 2;
 }
+
+/* The examples page: tiles that jump to a group, and short cards. */
+.bd-content .lf-tile .sd-card-img-top { height: 92px; padding: 0; object-fit: cover; }
+.bd-content .lf-tile .sd-card-body { padding: .6rem .75rem; }
+.bd-content .lf-tile .sd-card-title { font-size: .95rem; margin-bottom: 0; }
+.bd-content .lf-short .sd-card-img-top { height: 150px; }
+.bd-content .lf-short .sd-card-title { font-size: 1rem; }

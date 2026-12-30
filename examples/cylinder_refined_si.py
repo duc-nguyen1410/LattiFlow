@@ -104,7 +104,7 @@ if args.gif:
     run.add_callback(lambda run: sim.time > args.time - 12 and frames.append(vorticity(1)),
                      runner.EveryTime(0.25))
 run.run()
-print(f"{sim.solver.time_step} coarse steps, {sim.solver.num_cells} cells on {sim.levels} levels, "
+print(f"{sim.steps} coarse steps, {sim.num_cells} cells on {sim.levels} levels, "
       f"{run.solver_seconds:.1f} s in the solver, {run.wall_seconds:.1f} s total")
 
 # Drag and shedding frequency from the second half of the run, after the wake has developed.
@@ -144,7 +144,7 @@ else:
     fig.colorbar(im, ax=ax, shrink=0.8, label="vorticity")
     outlines(ax)
     ax.set_title(f"LattiFlow: vorticity behind a cylinder, Re = {args.re:g}, on {sim.levels} "
-                 f"levels ({sim.solver.device}, {sim.solver.precision})")
+                 f"levels ({sim.device}, {sim.precision})")
     ax.set_xlabel("x / D"), ax.set_ylabel("y / D")
     fig.savefig("cylinder_refined_si.png", dpi=110)
     print("saved cylinder_refined_si.png")

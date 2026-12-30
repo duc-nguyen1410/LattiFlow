@@ -122,6 +122,13 @@ def test_reductions_exact():
     assert s.integrate(f, region=((2, 3), (5, None))) == pytest.approx(f[2:5, 3:].sum())
     mask = f > 10
     assert s.integrate(f, region=mask) == pytest.approx(f[mask].sum())
+    box, part = ((2, 3), (5, None)), f[2:5, 3:]
+    assert s.rms(f, region=box) == pytest.approx(np.sqrt((part**2).mean()), rel=1e-14)
+    np.testing.assert_allclose(s.plane_average(f, axis=1, region=box), [np.nan] * 3 + list(part.mean(axis=0)))
+    assert s.surface_integral(f, axis=0, index=3, region=box) == pytest.approx(f[3, 3:].sum())
+    assert s.flux_through(1, 4, field=np.stack([f, -f]), dx=0.5, region=box) == pytest.approx(-0.5 * f[2:5, 4].sum())
+    np.testing.assert_allclose(s.pdf(f, bins=5, range=(5, 30), region=box)[1],
+                               np.histogram(part, bins=5, range=(5, 30), density=True)[0], rtol=1e-12)
     # wall cells are excluded
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0] = ids[:, -1] = s.add_boundary("wall")
@@ -160,6 +167,7 @@ def test_nusselt_conduction():
     assert np.isnan(nu["dissipation_u"])   # no gravity: Ra = 0
     assert nu["height"] == H and nu["delta"] == 1
     assert s.sherwood(0)["wall"] == nu["wall"]
+    assert s.sherwood(0, delta=2, height=H / 2)["wall"] == pytest.approx(nu["wall"] / 4, rel=1e-12)
     np.testing.assert_allclose(s.plane_average("scalar")[1:-1], 1 - z[1:-1], atol=1e-6)
 
 
@@ -189,6 +197,23 @@ def test_device_results(device):
     host = np.from_dlpack(w) if device == "cpu" else pytest.importorskip("cupy").from_dlpack(w).get()
     assert host.dtype == (np.float32 if single else np.float64) and host.shape == s.shape
     np.testing.assert_allclose(host, s.vorticity(), rtol=1e-6, atol=1e-9)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("nz", [None, 8])
+def test_device_result_of_every_quantity(device, nz):
+    s = _tg(n=16, nz=nz, device=device, steps=2)
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, 0] = s.add_boundary("wall")
+    s.geometry = ids
+    names = ["div", "curl", "laplacian", "strain_rate", "dissipation", "q_criterion", "liutex", "liutex_magnitude",
+             "liutex_omega", "omega_criterion", "delta_criterion", "wall_shear_stress"]
+    for name in names + ["stream_function" if nz is None else "lambda2"]:
+        call = lambda **kw: getattr(s, name)(*["velocity"] * (name == "laplacian"), **kw)  # noqa: B023, E731
+        host, there = call(), call(device=True)
+        there = np.from_dlpack(there) if device == "cpu" else pytest.importorskip("cupy").from_dlpack(there).get()
+        assert abs(host).max() > 0, name
+        np.testing.assert_array_equal(there, host, err_msg=name)
 
 
 def test_cupy_in_cupy_out():
@@ -328,6 +353,22 @@ def test_time_average_matches_snapshots(device):
     assert a.averaging_samples == 12
     a.reset_averaging()
     assert a.averaging_samples == 0
+
+
+@pytest.mark.parametrize("refine", [None, [((4, 4), (12, 12), 1)]])
+def test_averages_without_products(refine):
+    a, b = (lattiflow.Solver((16, 16), tau=0.8, refine=refine) for _ in range(2))
+    wave = np.sin(2 * np.pi * np.indices((16, 16)) / 16)
+    for s, products in ((a, True), (b, False)):
+        s.set_fields(1.0, 0.02 * wave[::-1])
+        s.start_averaging(["velocity"], every=2, products=products)
+        s.run(20)
+    assert a.averaging_samples == b.averaging_samples == 10
+    np.testing.assert_array_equal(a.time_average("velocity"), b.time_average("velocity"))
+    assert abs(a.time_rms("velocity")).max() > 0
+    for call in (b.reynolds_stress, lambda: b.time_rms("velocity")):
+        with pytest.raises((ValueError, RuntimeError), match="products"):
+            call()
 
 
 def test_time_average_of_periodic_signal():

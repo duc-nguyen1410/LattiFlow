@@ -51,7 +51,11 @@ The same runs as wall-clock time, in seconds per 1,000 time steps
 - **Small grids:** 2D grids whose populations fit in the GPU's L2 cache run
   much faster in single precision (8,200–10,700 MLUPS at 256² and 512²).
 - **CPU threads:** 32 threads was fastest on this machine (D2Q9 1024², double:
-  96 / 162 / 147 / 194 / 196 MLUPS with 4 / 8 / 16 / 24 / 32 threads).
+  96 / 162 / 147 / 194 / 196 MLUPS with 4 / 8 / 16 / 24 / 32 threads). The Python
+  package starts one thread per core, 16 as WSL2 shows this processor, since with two
+  per core a busy program easily slows down the whole run
+  ([pitfall 11](../students/pitfalls.md#11-more-threads-than-free-cores)). For a large
+  grid on a quiet computer try more, here `lattiflow.initialize(num_threads=32)`.
 - The code restructure into one file per step (textbook `f`) kept the speed:
   0.98–1.07× the previous version on the same cases.
 
@@ -138,6 +142,18 @@ of 64³ on level 1. MLUPS, and the share of the speed of the uniform grid per ce
 A body force changes the time of the 2D step with two levels by less than 2 %. One immersed body, 24 level-0
 cells across, makes that step 1.3 times as long (2.10 against 1.60 ms, double precision), and one `"weno5"`
 scalar 2.8 times (4.41 ms).
+
+Since then the rows of a block start at 32-byte places of the memory of a GPU
+([blocks](../algorithms/refined_blocks.md)). MLUPS without and with these places, on an NVIDIA RTX 2000 Ada
+(development version of 0.5.0 of 28 December 2026, BGK, periodic; the box on level 1 has half the size of the domain in
+each direction):
+
+| Level-0 grid | Double, without | with | Single, without | with |
+|---|---|---|---|---|
+| 2D, 2048², one level | 940 | 1,022 | 1,761 | 2,686 |
+| 2D, 1024², two levels | 893 | 962 | 1,698 | 2,516 |
+| 3D, 160³, one level | 371 | 504 | 688 | 1,103 |
+| 3D, 80³, two levels | 250 | 294 | 518 | 659 |
 
 On a CPU the refined solver computes the 16 cells of a row of a block together
 ([rows on a CPU](../algorithms/refined_step.md#rows-on-a-cpu)). MLUPS on 8 cores

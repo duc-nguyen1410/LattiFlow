@@ -12,16 +12,17 @@
 
 namespace lattiflow::detail {
 
-struct D2Q9;  // lattice velocity sets (detail/stencils.hpp)
+struct D2Q9;  // lattice velocity sets (detail/cell/stencils.hpp)
 struct D3Q19;
 struct D3Q27;
 
-// Defined in detail/refined_impl.hpp; one explicit instance per generated unit.
+// Defined in detail/refined/refined_impl.hpp; one explicit instance per generated unit.
 template <class Stencil, class Real, int B>
 std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device);
 
 // The error of a build without LATTIFLOW_SINGLE_PRECISION (src/lattiflow.cpp).
 [[noreturn]] void throw_no_single_precision();
+[[noreturn]] void throw_no_lattice(Lattice lattice);
 
 // Picks the precision.
 template <class Stencil, int B>

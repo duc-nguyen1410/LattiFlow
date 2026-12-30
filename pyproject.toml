@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "lattiflow"
-version = "0.4.0"
+version = "0.5.0"
 description = "Lattice Boltzmann framework for GPUs and CPUs (Kokkos): flow simulation, stability analysis and optimization"
 readme = "readme.md"
 requires-python = ">=3.10"
@@ -42,6 +42,7 @@ wheel.packages = ["python/lattiflow"]
 wheel.py-api = "cp312"            # one wheel for Python 3.12 and newer (stable ABI); older ones get their own
 install.components = ["python"]   # only the module, not the files of the Kokkos built inside
 sdist.exclude = ["backup", "third_party", "build", "docs", ".github"]
+sdist.include = ["docs/examples/reference/salt_fingers_rpo2.npz"]   # examples/salt_fingers_unbounded.py reads it
 
 # The C++ examples and tests are not part of the Python package.
 [tool.scikit-build.cmake.define]

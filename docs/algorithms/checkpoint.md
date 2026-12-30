@@ -1,4 +1,4 @@
-# Checkpoint and restart — `detail/checkpoint.hpp`
+# Checkpoint and restart — `detail/output/checkpoint.hpp`
 
 [← index](README.md) · API: `Solver::save_checkpoint`, `Solver::load_checkpoint` (`include/lattiflow/lattiflow.hpp`), the same two in `RefinedSolver` (`refined.hpp`) · tests: `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp`, `python/tests/test_checkpoint.py`
 
@@ -30,8 +30,8 @@ Build the solver with the same setup as the run that wrote the file, then load i
 | Solver | Header (checked on load) | State |
 |---|---|---|
 | all | format version, solver kind (regular / refined), lattice, `nx`, `ny`, `nz`, precision, MPI ranks | `time_step` |
-| regular (`solver_impl.hpp`) | number of scalars, phase field on/off, number of boundary cells, number of IBM bodies and of their markers | flow populations; the force of the last step; per scalar: populations and the field $C$; phase field: populations, $\phi$, pressure, velocity; per IBM body: position, velocity, angle, the spring-mount state and its history (`body_history`); marker positions and forces, the force field; running averages: settings, shift, sums, sample count |
-| refined (`refined_impl.hpp`, `refined_ibm.hpp`) | block size, number of levels, blocks per level, number of scalars, number of IBM bodies and of those on springs | per level: block coordinates (checked), both population buffers, the moments at the level interfaces of the last coarse step, per scalar both buffers and the field; the force of the last step; IBM bodies (with the spring-mount state and history) and, per level, marker positions, the accumulated marker forces and the force field |
+| regular (`solver_state.hpp`) | number of scalars, phase field on/off, number of boundary cells, number of IBM bodies and of their markers | flow populations; the force of the last step; per scalar: populations and the field $C$; phase field: populations, $\phi$, pressure, velocity; per IBM body: position, velocity, angle, the spring-mount state and its history (`body_history`); marker positions and forces, the force field; running averages: settings, shift, sums, sample count |
+| refined (`refined_state.hpp`, `refined_ibm.hpp`) | block size, number of levels, blocks per level, number of scalars, number of IBM bodies and of those on springs | per level: block coordinates (checked), both population buffers, the moments at the level interfaces of the last coarse step, per scalar both buffers and the field; the force of the last step; IBM bodies (with the spring-mount state and history) and, per level, marker positions, the accumulated marker forces and the force field |
 | MPI (`mpi.cpp`) | the global grid and the number of ranks, in the index file `path` | one file `path.rank<r>` per rank, written by the rank's local solver: its slab and ghost planes |
 
 Not in the file, because the script sets them again: boundary table and

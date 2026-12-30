@@ -73,6 +73,28 @@ Array derived_array(const std::string& name, const FieldData& d, int dim) {
                              })};
 }
 
+// The field that `name` of VtkOptions::extra stands for.
+const std::string& source(const VtkOptions& opt, const std::string& name) {
+  const auto u = opt.units.find(name);
+  return u == opt.units.end() || u->second.field.empty() ? name : u->second.field;
+}
+
+// Convert the arrays that have a unit.
+template <class Real>
+std::vector<Array> with_units(std::vector<Array> arrays, const VtkOptions& opt) {
+  for (const auto& [name, unit] : opt.units) {
+    std::string label = name;
+    std::replace(label.begin(), label.end(), ':', '_');
+    for (Array& a : arrays)
+      if (a.name == label) {
+        Real* v = reinterpret_cast<Real*>(a.bytes.data());
+        for (std::size_t k = 0; k < a.bytes.size() / sizeof(Real); ++k)
+          v[k] = Real(unit.factor * double(v[k]) + unit.offset);
+      }
+  }
+  return arrays;
+}
+
 template <class Real>
 std::vector<Array> collect(const Solver& solver, const VtkOptions& opt) {
   const auto [nx, ny, nz] = solver.shape();
@@ -121,8 +143,8 @@ std::vector<Array> collect(const Solver& solver, const VtkOptions& opt) {
                           [](const auto& v, std::size_t s, int) { return v[s]; })});
   }
   for (const std::string& name : opt.extra)
-    arrays.push_back(derived_array<Real>(name, solver.derived("value", name), dim));
-  return arrays;
+    arrays.push_back(derived_array<Real>(name, solver.derived("value", source(opt, name)), dim));
+  return with_units<Real>(std::move(arrays), opt);
 }
 
 std::string with_extension(std::string path, const std::string& ext) {
@@ -169,6 +191,7 @@ void write_image(const std::string& path, const std::vector<Array>& arrays,
   h.imbue(std::locale::classic());
   h.precision(17);
   std::ostringstream ext;
+  ext.imbue(std::locale::classic());
   for (int k = 0; k < 6; ++k) ext << (k ? " " : "") << extent[k];
   const char* kind = cells ? "CellData" : "PointData";
   h << "<?xml version=\"1.0\"?>\n"
@@ -274,7 +297,8 @@ std::vector<Array> collect_level(const RefinedSolver& solver, int L, const Level
                           solver.level_values(L, RefinedSolver::kCellId), 1, nx, ny, nz, n,
                           [](const auto& v, std::size_t s, int) { return v[s]; })});
   for (const std::string& name : opt.extra)
-    arrays.push_back(derived_array<Real>(name, cut(solver.derived("value", L, name), box), dim));
+    arrays.push_back(
+        derived_array<Real>(name, cut(solver.derived("value", L, source(opt, name)), box), dim));
   arrays.push_back({"level", "UInt8", 1,
                     to_vtk_order<std::uint8_t>(box.owned, 1, nx, ny, nz, n,
                                                [L](const auto&, std::size_t, int) { return L; })});
@@ -283,7 +307,7 @@ std::vector<Array> collect_level(const RefinedSolver& solver, int L, const Level
                                                [](const auto& v, std::size_t s, int) {
                                                  return v[s] ? 0 : 32;  // HIDDENCELL
                                                })});
-  return arrays;
+  return with_units<Real>(std::move(arrays), opt);
 }
 
 // Rank 0 writes; an error there is an error on every rank, so that none waits for
@@ -329,6 +353,7 @@ std::string write_vtk(const RefinedSolver& solver, const std::string& path_in,
   const fs::path stem = fs::path(path).replace_extension();
   fs::create_directories(stem);
   std::ostringstream m;
+  m.imbue(std::locale::classic());
   m << "<?xml version=\"1.0\"?>\n"
     << "<VTKFile type=\"vtkMultiBlockDataSet\" version=\"1.0\" byte_order=\"LittleEndian\" "
        "header_type=\"UInt64\">\n"

@@ -112,6 +112,8 @@ import numpy as _np
 import scipy.linalg
 import scipy.optimize
 
+from . import combinations as _combinations
+
 try:
     import cupy as _cp
 
@@ -149,7 +151,8 @@ class WindowTooLong(RuntimeError):
 
 
 class FlowMap:
-    """State vector and flow map of a :class:`lattiflow.Solver`.
+    """State vector and flow map of a :class:`lattiflow.Simulation` or a
+    :class:`lattiflow.Solver`.
 
     The state covers the flow and every scalar of the solver, at the active
     cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
@@ -170,9 +173,11 @@ class FlowMap:
 
     def __new__(cls, solver, *args, **kwargs):
         from . import RefinedSolver  # noqa: PLC0415
+        solver = getattr(solver, "solver", solver)  # of a Simulation
         return super().__new__(_RefinedFlowMap if isinstance(solver, RefinedSolver) else cls)
 
     def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
+        solver = getattr(solver, "solver", solver)  # of a Simulation
         self._start(solver, gpu_arrays)
         geometry = self._geometry = solver.geometry
         if geometry.ndim == 3:
@@ -204,15 +209,10 @@ class FlowMap:
         if gpu_arrays and _cp is None:
             raise ImportError("gpu_arrays=True needs CuPy and a GPU that it can use")
         self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
-        if getattr(solver, "_sponge", False):
-            raise NotImplementedError("lattiflow.ecs does not support a sponge layer that relaxes a "
-                                      "scalar (set_sponge) yet")
-        if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
-            raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
-                                      "solver has a force, a source or an inlet that depends on time")
-        if getattr(solver, "has_phase_field", False):
-            raise NotImplementedError("lattiflow.ecs does not support two fluids (add_phase_field) yet: "
-                                      "the phase is not part of its state")
+        if hasattr(solver, "_in_use"):
+            if hasattr(solver, "_ready"):
+                solver._ready()  # a refined grid: sources and forces wait for the blocks
+            _combinations.adding(solver, "ecs")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
         # finite-volume scalars and their schemes: values per cell, no populations ("Finite-volume scalars")
@@ -421,6 +421,7 @@ class _RefinedFlowMap(FlowMap):
     """FlowMap of a :class:`lattiflow.RefinedSolver` (see "Refined grids" above)."""
 
     def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
+        solver = getattr(solver, "solver", solver)  # of a Simulation
         self._start(solver, gpu_arrays)
         if getattr(solver, "_weno_scalars", None):
             raise NotImplementedError(
@@ -607,7 +608,7 @@ class _RefinedFlowMap(FlowMap):
         return self._per_part(x, mirror)
 
 
-# Lattice velocities in LattiFlow's order (detail/stencils.hpp): D2Q5 is the
+# Lattice velocities in LattiFlow's order (detail/cell/stencils.hpp): D2Q5 is the
 # first 5 of D2Q9; D3Q7 and D3Q19 are the first 7 and 19 of D3Q27.
 _VELOCITIES = {
     2: _np.array([[0, 1, 0, -1, 0, 1, -1, -1, 1],
@@ -627,7 +628,7 @@ def _mirror(q, dim, axis):
 
 
 # Powers of (c_x, c_y[, c_z]) in the flow moments of an interface record
-# (detail/refined_moments.hpp raw_moments)
+# (detail/refined/refined_moments.hpp raw_moments)
 _RECORD_POWERS = {
     2: [(0, 0), (1, 0), (0, 1), (2, 0), (0, 2), (1, 1), (1, 2), (2, 1)],
     3: [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (2, 0, 0), (0, 2, 0), (0, 0, 2),
@@ -893,8 +894,8 @@ def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None,
             Q[k] = v / h[k]
         w, res_sq = hookstep(H, beta, k, radius)
         logger.debug(f"GMRES {k}: squared linear residual {abs(res_sq):.3e}")
-        if (k >= kmin and abs(res_sq) < min_error) or h[k] == 0:
-            break
+        if (k >= kmin and abs(res_sq) < min_error) or h[k] <= 1e-14 * float(_np.linalg.norm(h)):
+            break  # the latter: no new direction is left, only round-off
         if rel_tol is not None and k >= kmin and linear_residual(H, beta, k) < rel_tol:
             break
     if reuse is not None:

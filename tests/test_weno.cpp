@@ -34,11 +34,12 @@
 #include <string>
 #include <vector>
 
-#include "lattiflow/detail/link_flux.hpp"
-#include "lattiflow/detail/weno_scalar.hpp"
+#include "lattiflow/detail/cell/link_flux.hpp"
+#include "lattiflow/detail/cell/weno_scalar.hpp"
 #include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "precisions.hpp"
+#include "worst.hpp"
 
 namespace {
 
@@ -188,7 +189,7 @@ void stays_uniform(Device d) {
   a->set_scalar_uniform(0.7);
   a->run(300);
   double dev = 0;
-  for (double v : a->scalar()) dev = std::max(dev, std::abs(v - 0.7));
+  for (double v : a->scalar()) dev = worst(dev, std::abs(v - 0.7));
   check(dev < 1e-13, "uniform flow (3D): max |C - C0| = %.2e < 1e-13", dev);
 
   auto b = make(Lattice::D2Q9, Precision::Double, d, 32, 34, 1);
@@ -202,7 +203,7 @@ void stays_uniform(Device d) {
   const std::vector<double> c = b->scalar();
   dev = 0;
   for (std::size_t i = 0; i < c.size(); ++i)
-    if (f[i]) dev = std::max(dev, std::abs(c[i] - 1.0));
+    if (f[i]) dev = worst(dev, std::abs(c[i] - 1.0));
   const double ux = b->velocity()[std::size_t(16) * 34 + 17];
   std::printf("  channel: centre velocity %.3e\n", ux);
   check(dev < 1e-13, "channel flow between walls (2D): max |C - 1| = %.2e < 1e-13", dev);
@@ -235,7 +236,7 @@ void conduction(Device d) {
     double err = 0;
     for (int x = 0; x < 4; ++x)
       for (int y = 1; y <= H; ++y)
-        err = std::max(err, std::abs(c[std::size_t(x) * (H + 2) + y] - (1.0 - (y - 0.5) / H)));
+        err = worst(err, std::abs(c[std::size_t(x) * (H + 2) + y] - (1.0 - (y - 0.5) / H)));
     char what[160];
     std::snprintf(what, sizeof what, "conduction from %s: max error of the linear profile %%.2e < 1e-10", w.name);
     check(err < 1e-10, what, err);
@@ -558,9 +559,9 @@ void links(Lattice l, Device d, Setting setting) {
         const bool near = lattiflow::detail::fv_near_boundary<S>(
             [&](const int(&o)[3]) { return g[at(x + o[0], y + o[1], z + o[2])]; });
         if (setting == Setting::Channel && x == 1)
-          open = std::max(open, std::abs(rest - in));
+          open = worst(open, std::abs(rest - in));
         else if (!near || (setting != Setting::Channel && setting != Setting::Circle))
-          inner = std::max(inner, std::abs(rest));
+          inner = worst(inner, std::abs(rest));
       }
   std::printf("  %s, %s: largest J %.2e\n", lattiflow::to_string(l).c_str(), name(setting), largest);
   check(inner < 1e-14, "mass change + div J: %.1e", inner);
@@ -579,7 +580,7 @@ void stage_at_a_wall(ScalarBC rule, bool in = true) {
   std::mt19937 gen(1);
   std::uniform_real_distribution<double> random(0.0, 1.0);
   for (auto scheme : {ScalarScheme::Muscl, ScalarScheme::MusclMinmod, ScalarScheme::Upwind1}) {
-    double worst = 0;
+    double most = 0;
     for (int k = 0; k < 200000; ++k) {
       FvAxis<double, MusclFaces::reach> x;
       for (double& v : x.v) v = k % 3 ? random(gen) : std::round(random(gen));
@@ -597,9 +598,9 @@ void stage_at_a_wall(ScalarBC rule, bool in = true) {
       double lower, upper;
       fv_cell_fluxes(MusclFaces{scheme}, x, D, lower, upper);
       const double next = (c - (upper - lower)) / (1.0 - out);
-      worst = std::max({worst, flux && !in ? 0.0 : -next, flux && in ? 0.0 : next - 1.0});
+      most = worst(worst(most, flux && !in ? 0.0 : -next), flux && in ? 0.0 : next - 1.0);
     }
-    check(worst < 1e-12, (fv_name(scheme) + ": outside [0, 1] by %.1e").c_str(), worst);
+    check(most < 1e-12, (fv_name(scheme) + ": outside [0, 1] by %.1e").c_str(), most);
   }
 }
 

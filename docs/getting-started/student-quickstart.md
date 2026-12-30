@@ -15,7 +15,7 @@ pip install lattiflow matplotlib jupyter
 and on Windows (see [Install](../index.md#install) for the Python versions).
 On Windows itself the package is several times slower than under WSL2.
 
-The first run below and the notebooks need version 0.3.0 or later. Each notebook tests this in its first code cell and tells you
+The first run below needs version 0.3.0 or later, the notebooks need 0.5.0. Each notebook tests this in its first code cell and tells you
 to upgrade (`pip install --upgrade lattiflow`) if they are missing.
 
 ## 2. A first run

@@ -598,7 +598,8 @@ class Runner:
 
     def add_output(self, writer, schedule, name: str | None = None) -> None:
         """Write a snapshot when ``schedule`` is due: ``writer`` is a
-        :class:`~lattiflow.VtkSeries` (it receives the solver, lattice units)
+        :class:`~lattiflow.VtkSeries` (lattice units; SI units if it comes from
+        :meth:`Simulation.vtk_series <lattiflow.Simulation.vtk_series>`)
         or an :class:`NpzSeries` or :class:`H5Series` (they receive
         ``runner.sim`` and the time), or any object with ``write(sim)``."""
         from . import VtkSeries  # noqa: PLC0415  (this module needs the compiled code only here)
@@ -735,6 +736,9 @@ class Runner:
             item.next, item.last = item.schedule.next_step(step, dt), start
         timed = [i for i in items if isinstance(i.schedule, EveryWallTime)]
         rate, piece = 0.0, 1                         # speed (steps/s) and size of the last piece
+        # The end of run() ends the window of the finite-volume scalars (up to 16 steps). Pieces of a
+        # fixed size then: the result must not depend on the speed of the computer.
+        fixed = max(64, 10**8 // solver.num_cells) if getattr(solver, "_weno_scalars", ()) else None
 
         while self.stop_reason is None and (last is None or step < last):
             # the number of steps to the next thing that is due
@@ -747,6 +751,8 @@ class Runner:
             if waits:      # wall clock: as many steps as should fit; a short piece
                 #            measures the speed badly, so at most 8 times the last piece
                 fit = max(1, min(int(rate * min(waits)), 8 * piece))
+                if fixed and not (rate and self.wall_time_limit is not None and rate * waits[-1] < fixed):
+                    fit = fixed - step % fixed       # but the run still stops at its time limit
                 n = fit if n is None else min(n, fit)
             solver.run(n)
             self.solver_seconds += solver.run_seconds

@@ -111,7 +111,7 @@ number, also the unstable ones, which a run in time never shows.
 ```python
 from lattiflow import ecs
 
-flow = ecs.FlowMap(sim.solver)
+flow = ecs.FlowMap(sim)
 orbit = ecs.newton(flow, flow.state(), period,
                    search_period=True)
 ecs.stability(flow, orbit.x, orbit.period)
@@ -189,9 +189,6 @@ The temperature, after one to two minutes on 8 CPU threads:
 :alt: Warm plumes rise from the floor of a layer 4 wide and 1 high
 :loading: lazy
 ```
-
-If it takes much longer or seems to hang, other programs keep some cores busy. Put
-`lf.initialize(num_threads=6)` below the import.
 :::::
 
 ```{literalinclude} home/first.py

@@ -22,16 +22,16 @@ Done items are struck through; the next steps of each line follow them.
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
    Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
    prescribed motion or on springs~~ (done) · ~~levels that follow the
-   flow~~ (done) · ~~two fluids in 2D, the finest level follows the
-   interface~~ (done) · next: two fluids in 3D
+   flow~~ (done) · ~~two fluids, the finest level follows the
+   interface~~ (done)
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
-   ~~multiphase flow (phase field)~~ (done; uniform grids, and refined grids in
-   2D; moving interfaces compared with references up to density ratio 1000) · ~~spring-mounted bodies (FSI), validated
+   ~~multiphase flow (phase field)~~ (done; uniform and refined grids;
+   moving interfaces in 2D compared with references up to density ratio 1000) · ~~spring-mounted bodies (FSI), validated
    in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
-   motion, spring-mounted bodies)~~ (done) · next: free rigid bodies (6 DOF),
-   contact angles
+   motion, spring-mounted bodies)~~ (done) · ~~contact angles of two fluids~~ (done) ·
+   next: free rigid bodies (6 DOF)
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;

@@ -1,4 +1,4 @@
-# Grid indexing — `include/lattiflow/detail/grid.hpp`
+# Grid indexing — `include/lattiflow/detail/cell/grid.hpp`
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision), [§16](../methods.md#16-implementation-notes-gpu--cpu)
 

@@ -4,7 +4,7 @@ This guide explains how LattiFlow runs **immersed-boundary (IBM) bodies on the
 block-refined solver** (`RefinedSolver`): where the markers live, what one
 time step does on every level, how the force is converted between levels,
 and how the body is kept away from level interfaces. Every formula below is
-the one in the code (`include/lattiflow/detail/refined_ibm.hpp`), and two
+the one in the code (`include/lattiflow/detail/refined/refined_ibm.hpp`), and two
 runnable scripts in [`docs/refined_ibm/`](refined_ibm/) compare the refined
 solver with the regular solver on a uniform fine grid.
 

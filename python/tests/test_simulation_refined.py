@@ -148,7 +148,7 @@ def test_solver_interpolated_body():
         assert np.array_equal(r.geometry, u.geometry) and (r.geometry == br).sum() > 20
         assert np.abs(r.velocity() - u.velocity()).max() < 1e-14  # measured 0; 4.3e-16 with fused multiply-add
         assert np.allclose(r.boundary_force(br, centre)[0], u.boundary_force(bu, centre)[0],
-                           rtol=1e-12, atol=1e-15)
+                           rtol=1e-12, atol=1e-14)      # measured 1.05e-15 with 8 threads
         assert r.boundary_force(br, centre)[1] == pytest.approx(u.boundary_force(bu, centre)[1],
                                                                 rel=1e-10)
     named, b = channel_with_cylinder([], method="interpolated")       # the name of the default

@@ -21,8 +21,8 @@ def test_uniform_force_from_rest(boxes, collision):
         sim.run(n)
         for level in range(sim.num_levels):
             u = sim.velocity(level)
-            assert np.nanmax(np.abs(u[0] - g * sim.time_step)) < 1e-6 * g * sim.time_step
-            assert np.nanmax(np.abs(u[1])) < 1e-6 * g * sim.time_step
+            assert np.max(np.abs(u[0] - g * sim.time_step)) < 1e-6 * g * sim.time_step
+            assert np.max(np.abs(u[1])) < 1e-6 * g * sim.time_step
 
 
 @pytest.mark.parametrize("boxes", BOXES)

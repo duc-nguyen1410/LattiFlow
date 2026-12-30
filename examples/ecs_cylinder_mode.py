@@ -1,8 +1,8 @@
 """Plot the steady (unstable) cylinder wake and its leading eigenmode from
-cyl_re100_D{D}/fields.npz (written by ecs_cylinder.py).
+cyl_re{RE}_D{D}{TAG}/fields.npz (written by ecs_cylinder.py).
 
-Run: python examples/ecs_cylinder_mode.py [--D 20]
-Writes cyl_re100_D{D}/mode.png.
+Run: python examples/ecs_cylinder_mode.py [--D 20] [--re 100]
+Writes mode.png there.
 """
 import argparse
 import pathlib
@@ -14,11 +14,12 @@ import numpy as np
 
 p = argparse.ArgumentParser()
 p.add_argument("--D", type=int, default=20)
+p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--tag", default="", help="output folder suffix, as in ecs_cylinder.py")
 p.add_argument("--xlim", type=float, nargs=2, default=[-2.0, 24.0])
 p.add_argument("--ylim", type=float, nargs=2, default=[-4.0, 4.0])
 args = p.parse_args()
-out = pathlib.Path(f"cyl_re100_D{args.D}{args.tag}")
+out = pathlib.Path(f"cyl_re{args.re:g}_D{args.D}{args.tag}")
 f = np.load(out / "fields.npz")
 D, U, cx, cy = float(f["D"]), float(f["U"]), float(f["cx"]), float(f["cy"])
 lam = complex(f["eigenvalue"])

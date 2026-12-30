@@ -29,15 +29,14 @@ print(again.time_step, np.abs(again.velocity() - sim.velocity()).max())   # 1000
 ```
 
 In C++ the two functions have the same names (`sim->save_checkpoint("state.chk")`),
-for `Solver` and `RefinedSolver`. With `Simulation` they are calls of
-`sim.solver`: `sim.solver.save_checkpoint("state.chk")`.
+for `Solver` and `RefinedSolver`. `Simulation` has the same two calls.
 
 - The file holds the state only: populations of the flow, of the scalars and
   of the phase field, the step counter, immersed bodies (positions,
   velocities, spring state and history), the convective outflow's values,
   running averages (uniform solver only), and for the refined solver every level. The set-up
-  (geometry, boundaries, bodies, forces, scalar source terms and the sponge
-  layer) comes from your script.
+  (geometry, boundaries, bodies, forces, scalar source terms, the sponge
+  layer and [your own formulas](own-terms.md)) comes from your script.
 - A header records lattice, grid size, precision, number of scalars and
   bodies, the refinement layout and the number of MPI ranks. A file that does
   not fit is refused with an error that names the entry, e.g.

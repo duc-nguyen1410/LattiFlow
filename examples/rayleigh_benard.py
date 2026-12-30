@@ -91,12 +91,12 @@ frames = []                                                 # temperature fields
 if args.gif:
     run.add_callback(lambda run: frames.append(sim["T"]), runner.EveryTime(args.time / 50))
 run.run()
-steps = sim.solver.time_step
-print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
+steps = sim.steps
+print(f"{steps} steps: {sim.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 
 late = np.array(nu_t[len(nu_t) // 2:])                      # second half of the run
-wall = sim.solver.nusselt(0)["wall"]                        # from dT/dy at the two walls
+wall = sim.nusselt(0)["wall"]                               # from dT/dy at the two walls
 print(f"Nusselt number Nu = {nusselt():.4f} (volume average), {wall:.4f} (at the walls); "
       f"second half of the run: mean {late.mean():.4f}, changes by {np.ptp(late):.1e}")
 print(f"largest speed {np.abs(sim['u']).max():.3f} free-fall speeds")

@@ -39,12 +39,13 @@ are defined in `CMakePresets.json`; `scripts/build.sh <preset>` uses them.
 
 ## Run the tests
 
-`scripts/build.sh` runs the tests after the build. To run them again:
+`scripts/build.sh` runs the tests after the build. The tests take the Python package from the build folder,
+and the build copies it there: after a change of a `.py` file, build again. To run them again:
 
 ```bash
 conda activate LattiFlow
 ctest --preset cpu                 # every C++ suite and the Python tests, CPU-only build
-ctest --preset cpu -LE long        # the short set: without the six suites labelled "long"
+ctest --preset cpu -LE long        # the short set: without the seven suites labelled "long"
 ctest --preset release             # the same with the GPU build
 PYTHONPATH=build/cpu/python python -m pytest -q python/tests   # the Python tests alone
 ```
@@ -54,7 +55,7 @@ need a GPU are skipped in a CPU-only build, and pytest lists them.
 
 The C++ suites are the files `tests/test_*.cpp`, listed in `CMakeLists.txt`;
 the Python tests are in `python/tests/`. The suites labelled `long` are
-`refined`, `refined_3d`, `refined_ibm`, `refined_curved`, `geometry` and `ibm`. Continuous
+`boundaries`, `refined`, `refined_3d`, `refined_ibm`, `refined_curved`, `geometry` and `ibm`. Continuous
 integration runs the short set and the Python tests on CPUs; it
 has no GPU. A change to the C++ kernels must therefore also be tested with the
 GPU build when a GPU is available. If you have none, say so in the pull request.

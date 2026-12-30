@@ -510,7 +510,7 @@ void fields(Device d, double ys) {
   // one level, functions as input: the regular solver with the arrays
   auto one = refined(d, false, ys);
   one->run(steps);
-  const double o = std::max(max_diff(slice(one->velocity(0)), uc) / um, max_diff(one->scalar(0, 0), cc));
+  const double o = worst(max_diff(slice(one->velocity(0)), uc) / um, max_diff(one->scalar(0, 0), cc));
   check(o < 1e-12, "one level, functions of position == regular solver with arrays: %.2e", o);
 }
 
@@ -569,8 +569,8 @@ void zeros_and_errors() {
     return std::move(b.sim);
   };
   const auto plain = make(false), zero = make(true);
-  const double dz = std::max(max_diff(plain->velocity(1), zero->velocity(1)),
-                             max_diff(plain->scalar(1, 0), zero->scalar(1, 0)));
+  const double dz = worst(max_diff(plain->velocity(1), zero->velocity(1)),
+                          max_diff(plain->scalar(1, 0), zero->scalar(1, 0)));
   check(dz == 0.0, "zero rate and zero source: identical to nothing set (%g)", dz);
 
   Box b(Lattice::D2Q9, Device::CPU);

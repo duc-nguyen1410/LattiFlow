@@ -1,4 +1,4 @@
-# Level coupling — `detail/refined_moments.hpp`, `detail/level_coupling.hpp`
+# Level coupling — `detail/refined/refined_moments.hpp`, `detail/refined/level_coupling.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver)
 
@@ -169,7 +169,7 @@ $\mathbf F_L = 2^{-L}\mathbf F$, so on one level a force changed by
 $\mathbf D$ starts half a step after the last one: the next step gains
 $(\mathbf F_{old} + \mathbf F_{new})/2$. On a finer level half a step is
 shorter and the new force would start earlier than on level 0.
-`start_changed_force()` (`refined_impl.hpp`) writes the state at the change as
+`start_changed_force()` (`refined_forcing.hpp`) writes the state at the change as
 that of the velocity $\mathbf u - \mathbf D/2\rho$ with the new force. The
 populations of level 0 are then unchanged, and
 
@@ -177,8 +177,8 @@ $$\mathbf j^*_L \mathrel{-}= \tfrac12(1 - 2^{-L})\,\mathbf D,\qquad
 \mathbf j_{record} \mathrel{-}= \tfrac12(1 + 2^{-L})\,\mathbf D ,$$
 
 with the second moments of the new momentum and the scalar fluxes
-$\mathbf J \mathrel{-}= C\mathbf D/2\rho$. The next level-0 step then gains the
-same on every level.
+$\mathbf J \mathrel{-}= (C - C_\text{ref})\,\mathbf D/2\rho$, with $C_\text{ref}$ the
+`reference` of the scalar. The next level-0 step then gains the same on every level.
 
 ## A given force per cell
 

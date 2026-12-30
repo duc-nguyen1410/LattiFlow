@@ -192,6 +192,22 @@ void detail::throw_no_single_precision() {
       "rebuild with -DLATTIFLOW_SINGLE_PRECISION=ON for single precision");
 }
 
+void detail::throw_no_lattice(Lattice lattice) {
+  std::string built;
+#ifdef LATTIFLOW_D2Q9
+  built += " D2Q9";
+#endif
+#ifdef LATTIFLOW_D3Q19
+  built += " D3Q19";
+#endif
+#ifdef LATTIFLOW_D3Q27
+  built += " D3Q27";
+#endif
+  throw std::runtime_error("lattiflow: this build of LattiFlow does not have the lattice " +
+                           to_string(lattice) + " (it has" + built +
+                           "); rebuild with it in -DLATTIFLOW_LATTICES, e.g. \"D2Q9;D3Q19;D3Q27\"");
+}
+
 bool gpu_available() { return LATTIFLOW_HAS_GPU != 0; }
 
 std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,
@@ -250,14 +266,19 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
+#ifdef LATTIFLOW_D2Q9
     case Lattice::D2Q9: return detail::make_uniform<detail::D2Q9>(cfg, device);
+#endif
+#ifdef LATTIFLOW_D3Q19
     case Lattice::D3Q19:
       if (corrected) return detail::make_uniform<detail::D3Q19C>(cfg, device);
       return detail::make_uniform<detail::D3Q19>(cfg, device);
+#endif
+#ifdef LATTIFLOW_D3Q27
     case Lattice::D3Q27: return detail::make_uniform<detail::D3Q27>(cfg, device);
-    case Lattice::Auto: break;  // resolved above
+#endif
+    default: detail::throw_no_lattice(cfg.lattice);
   }
-  throw std::invalid_argument("lattiflow: unknown lattice");
 }
 
 }  // namespace lattiflow

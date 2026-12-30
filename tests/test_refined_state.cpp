@@ -96,11 +96,14 @@ void matches_regular(Lattice l, Device d, Collision model, bool with_source) {
     ref->set_scalar_source(0, lattiflow::ScalarSource{1e-4, {0.01, 0.0, 0.0}, c});
   }
   const auto diff = [&] {
-    return std::max({rel_diff(ref->density(0), reg->density()),
+    double most = 0;
+    for (double d : {rel_diff(ref->density(0), reg->density()),
                      rel_diff(ref->velocity(0), reg->velocity()),
                      rel_diff(ref->scalar(0, 0), reg->scalar(0)),
                      rel_diff(ref->populations(), reg->populations()),
-                     rel_diff(ref->populations(0), reg->populations(0))});
+                     rel_diff(ref->populations(0), reg->populations(0))})
+      most = worst(most, d);
+    return most;
   };
   reg->set_fields(rho, u), ref->set_fields(rho, u);
   reg->set_scalar(c, 0), ref->set_scalar(lattiflow::level0_cells(c, {cfg.nx, cfg.ny, cfg.nz}), 0);
@@ -163,7 +166,7 @@ void vorticity_error(const lattiflow::RefinedSolver& s, int L, double k, double 
           near |= level[std::size_t((i + a + n) % n) * n + (j + b + n) % n] != L;
       const double x = (i + 0.5) * h, y = (j + 0.5) * h;
       const double e = std::abs(w[std::size_t(i) * n + j] / w0 - std::sin(k * x) * std::sin(k * y));
-      (near ? edge : inside) = std::max(near ? edge : inside, e);
+      (near ? edge : inside) = worst(near ? edge : inside, e);
     }
 }
 
@@ -286,8 +289,8 @@ void round_trip(Device d) {
   b->set_populations(f1), b->set_populations(h1, 0);
   b->set_interface_records(0, r0), b->set_interface_records(1, r1);
   a->run(7), b->run(7);
-  const double df = std::max(rel_diff(b->populations(), a->populations()),
-                             rel_diff(b->populations(0), a->populations(0)));
+  const double df = worst(rel_diff(b->populations(), a->populations()),
+                          rel_diff(b->populations(0), a->populations(0)));
   check(df < 1e-13, "7 more steps from populations and records: %.1e", df);
 
   // arrays on the level-0 grid: the value of the level-0 cell in every fine cell

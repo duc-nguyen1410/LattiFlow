@@ -23,8 +23,9 @@ the amplitude is large; a sweep over U* is in docs/viv/README.md.
 
 The domain is 30 D long and 20 D wide with the cylinder 10 D from the inlet;
 the inlet, the top and the bottom move at the free-stream velocity and the
-outlet holds the pressure. The cylinder starts with a transverse velocity of
-0.1 U, which starts the shedding sooner.
+outlet holds the pressure (with --refine it is a convective outflow). The
+cylinder starts with a transverse velocity of 0.1 U, which starts the shedding
+sooner.
 
 Lengths are in D, velocities in U and times in D / U (D = U = rho = 1), so the
 coefficients are those of the equations above: viscosity = 1 / Re,
@@ -117,20 +118,24 @@ up = np.flatnonzero((yc[:-1] < 0) & (yc[1:] >= 0))  # zero up-crossings
 f = (len(up) - 1) / (t[up[-1]] - t[up[0]]) if len(up) > 1 else 0.0
 peaks = [yc[a:b].max() - yc[a:b].min() for a, b in zip(up[:-1], up[1:])]
 A = 0.5 * np.mean(peaks) if peaks else 0.0
-print(f"{steps} steps on {sim.solver.num_fluid_cells} cells: {sim.solver.mlups:.0f} MLUPS "
+print(f"{steps} steps on {sim.num_fluid_cells} cells: {sim.mlups:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 print(f"A/D = {A:.3f} (largest {0.5 * max(peaks, default=0):.3f}), "
       f"f/f_n = {f / fn:.3f}, f D/U = {f:.4f}, "
       f"C_L rms = {2 * np.std(fy[last]):.3f}")
 if args.out:
     np.savez(args.out, t=t, y=y, v=h["velocity"][:, 1], fy=2 * fy, fx=2 * h["force"][:, 0],
-             D=cells, U=args.U, re=args.re, mstar=args.mstar, ustar=args.ustar,
+             D=args.D, U=args.U, re=args.re, mstar=args.mstar, ustar=args.ustar,
              damping=args.damping)
 
 if args.gif:                                                # the same colours in every frame
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib not installed; skipping the animation")
+        raise SystemExit
     from matplotlib import animation
     fig = plt.figure(figsize=(4.8, 1.92), dpi=100)             # 480 x 192 pixels
     ax = fig.add_axes([0, 0, 1, 1])

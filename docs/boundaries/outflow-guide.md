@@ -16,7 +16,7 @@ reproduces the before and after numbers:
 python docs/boundaries/outflow_check.py      # about 20 s on a CPU; writes outflow_check.png
 ```
 
-The code is in `include/lattiflow/detail/boundary.hpp` (short reference:
+The code is in `include/lattiflow/detail/cell/boundary.hpp` (short reference:
 [algorithms/outflow.md](../algorithms/outflow.md)); the physics summary is
 [methods §6.1–6.2](../methods.md#61-convective-outflow-boundarytypeoutflow).
 

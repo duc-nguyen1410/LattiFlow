@@ -74,13 +74,19 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    Creating a 3D refined solver in such a build raises an error that names the option;
    configure with `-DLATTIFLOW_REFINED_3D=ON` and build again to add it.
 
+   If you work in 2D only, compile the 2D lattice alone: configure in the same way with
+   `-DLATTIFLOW_LATTICES=D2Q9`. With 16 compilers at once the library then
+   took 3 minutes, with or without the GPU part. The other names are `D3Q19` and
+   `D3Q27`; give several as `"D2Q9;D3Q19"`. A solver with a lattice that is not in the build raises
+   an error that names the option.
+
    The build has double precision only, the choice for research runs. For
    `precision="single"` configure in the same way with `-DLATTIFLOW_SINGLE_PRECISION=ON`,
    which doubles the number of kernel files.
 
    The refined solver is built for blocks of 16 cells, the default. For `block_size=32` or
    `64` configure in the same way with `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the build then
-   takes longer. The pip packages have all three sizes and both precisions.
+   takes longer. The pip packages have blocks of 16 cells and both precisions.
 
    The script raises the stack limit (`ulimit -s unlimited`): the CUDA
    compilers need more than the default 8 MB for the kernel files and otherwise
@@ -91,7 +97,7 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    export OMP_PROC_BIND=spread OMP_PLACES=threads
    ./build/release/lattiflow_run --lattice D2Q9 --device gpu --size 2048 --steps 2000
    ./build/release/lattiflow_run --dim 3 --device gpu --size 256   # D3Q19
-   ./build/release/lattiflow_run --dim 3 --device gpu --walls      # with walls
+   ./build/release/lattiflow_run --dim 3 --device gpu --size 256 --walls      # with walls
    ./build/release/lattiflow_cavity --re 100 --n 128 --device gpu                     # vs Ghia
    ```
    `--dim 3` picks D3Q19; use `--lattice D3Q27` for the 27-velocity set.

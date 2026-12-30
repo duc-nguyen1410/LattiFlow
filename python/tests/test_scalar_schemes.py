@@ -159,9 +159,9 @@ def test_random_data_at_the_longest_window(device, name, diffusivity, dim):
         s.run(40 * m)
         c = s.scalar(0)
         size.append(c.std())
-        outside.append(max(c.max() - 1, -c.min()))
+        outside.append(np.maximum(c.max() - 1, -c.min()))
     print(f"standard deviation {size}, outside [0, 1] {outside}")
-    assert np.all(np.diff(size) < 0) and max(outside) < (0.05 if name == "weno5" else 1e-14)
+    assert np.all(np.diff(size) < 0) and np.max(outside) < (0.05 if name == "weno5" else 1e-14)
 
 
 @every_scheme

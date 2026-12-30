@@ -553,10 +553,10 @@ void views_and_probes() {
           const std::size_t o = std::size_t(x0 + x) * n1 + (y0 + y);
           if (lev[o] != L) continue;  // (every cell of a leaf block is owned)
           ++owned;
-          dmax = std::max({dmax, std::abs(at(dr, {b, x, y}) - rho[o]),
-                           std::abs(at(du, {0, b, x, y}) - u[o]),
-                           std::abs(at(du, {1, b, x, y}) - u[std::size_t(n0) * n1 + o]),
-                           std::abs(at(dc, {b, x, y}) - c[o])});
+          for (double d : {at(dr, {b, x, y}) - rho[o], at(du, {0, b, x, y}) - u[o],
+                           at(du, {1, b, x, y}) - u[std::size_t(n0) * n1 + o],
+                           at(dc, {b, x, y}) - c[o]})
+            dmax = worst(dmax, std::abs(d));
           double sum = 0;
           for (int i = 0; i < 9; ++i) sum += at(df, {b, x + 1, y + 1, i});
           pmax = worst(pmax, std::abs(sum - rho[o]));
@@ -579,8 +579,9 @@ void views_and_probes() {
   double e = 0;
   for (std::size_t k = 0; k < fine.size(); ++k) {
     const std::size_t o = std::size_t(fine[k][0]) * n1 + fine[k][1];
-    e = std::max({e, std::abs(pf[k * nv] - rho[o]), std::abs(pf[k * nv + 1] - u[o]),
-                  std::abs(pf[k * nv + 2] - u[N + o]), std::abs(pf[k * nv + 3] - c[o])});
+    for (double d : {pf[k * nv] - rho[o], pf[k * nv + 1] - u[o], pf[k * nv + 2] - u[N + o],
+                     pf[k * nv + 3] - c[o]})
+      e = worst(e, std::abs(d));
   }
   std::printf("Probes\n");
   check(e == 0.0, "probe(cells, finest) == density / velocity / scalar (max diff %g)", e);

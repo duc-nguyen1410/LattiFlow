@@ -39,6 +39,7 @@ profile next to the exact solution. With --snapshot PATH it also saves a
 picture of the velocity field at the end of each run.
 """
 import argparse
+import itertools
 import pathlib
 
 import numpy as np
@@ -113,7 +114,8 @@ else:
     fine = np.linspace(0, 1, 800)
     for ax in axes:
         ax.axhspan(0, a, color="0.9")
-        for Da, u, colour in zip(args.darcy, profiles, ("#0072B2", "#D55E00", "#009E73", "#CC79A7")):
+        for Da, u, colour in zip(args.darcy, profiles,
+                                 itertools.cycle(("#0072B2", "#D55E00", "#009E73", "#CC79A7"))):
             ax.plot(exact(fine, Da), fine, color=colour)
             ax.plot(u[::2], y[::2], "o", color=colour, mfc="none", ms=4, label=f"Da = {Da:g}")
         ax.set_xlabel(r"$u\,\nu / (G H^2)$")

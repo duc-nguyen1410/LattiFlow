@@ -41,12 +41,12 @@ print(sim)
 print(f"Reynolds number {sim.units.reynolds:g}, cell size {sim.units.dx * 1e6:.4g} um, "
       f"time step {sim.units.dt * 1e6:.4g} us, relaxation time {sim.units.tau:.4g}")
 
-run(sim.solver, sim.units.steps(3.0))   # 3 seconds: three diffusion times h^2 / nu
+run(sim, sim.units.steps(3.0))   # 3 seconds: three diffusion times h^2 / nu
 
 x, y = sim.coordinates()              # cell centres (m)
 u = sim.velocity()[0, 0]              # x velocity across the gap (m/s)
 exact = G * y * (h - y) / (2 * rho * nu)
-print(f"after {sim.time:.3f} s ({sim.solver.time_step} steps):")
+print(f"after {sim.time:.3f} s ({sim.steps} steps):")
 print(f"  largest velocity     {u.max() * 100:.4f} cm/s   (exact at the cell centres "
       f"{exact.max() * 100:.4f})")
 print(f"  largest error        {np.abs(u - exact).max() / u_max:.1e} of u_max")
@@ -56,9 +56,13 @@ stress = sim.force(bottom)[0] / length                 # N/m per metre of plate 
 print(f"  shear stress, plate  {stress:.5f} Pa   (exact {G * h / 2:.5f})")
 
 if args.snapshot:                     # the velocity field at the end, colours and arrows
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib not installed; skipping the picture")
+        raise SystemExit
     field = sim.velocity()            # (2, nx, ny), m/s
     fig, ax = plt.subplots(figsize=(4.4, 5.2), layout="constrained")
     im = ax.imshow(field[0].T * 100, origin="lower", extent=(0, length * 1e3, 0, h * 1e3),

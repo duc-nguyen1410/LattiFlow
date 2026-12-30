@@ -125,7 +125,7 @@ def test_mass_is_kept_beside_walls(device, walls):
         before = s._c.total_mass()
         x, y = place.uniform(-4, 40, 2)
         changed += rebuild(s, [((x, y), (x + 16, y + 16), int(place.integers(1, 3)))])["changed"]
-        worst = max(worst, abs(s._c.total_mass() - before) / before)
+        worst = np.maximum(worst, abs(s._c.total_mass() - before) / before)
     print(f"largest change in one rebuild, over the mass: {worst:.1e}")
     assert worst < 1e-14
 
@@ -152,7 +152,7 @@ def test_a_uniform_flow_stays_uniform(device, faces):
     s.run(3)
     fluid = s._cell_ids() == 0
     u, rho = s.velocity()[:, fluid], s.density()[fluid]
-    worst = max(np.abs(u[0] - U).max(), np.abs(u[1]).max(), np.abs(rho - 1).max())
+    worst = np.max([np.abs(u[0] - U).max(), np.abs(u[1]).max(), np.abs(rho - 1).max()])
     print(f"velocity {np.abs(u[0] - U).max():.1e} {np.abs(u[1]).max():.1e}, density {np.abs(rho - 1).max():.1e}")
     assert worst < 1e-13
 

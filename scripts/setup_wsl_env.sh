@@ -53,6 +53,10 @@ fi
 # conda's activation scripts read unset variables, so relax -u around them.
 set +u
 conda activate "$ENV_NAME"
+if [ "$CPU_ONLY" = 0 ] && [ ! -x "$CONDA_PREFIX/bin/nvcc" ]; then   # an env made with --cpu
+  echo ">>> Adding the CUDA compiler to ${ENV_NAME}"
+  conda install -y -c conda-forge $CUDA_PKGS
+fi
 set -u
 
 # nvcc_wrapper chooses the host compiler itself; drop conda's -ccbin injection.

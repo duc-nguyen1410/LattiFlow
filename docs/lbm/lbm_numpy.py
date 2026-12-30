@@ -1,7 +1,7 @@
 """A small, independent NumPy implementation of the formulas of docs/lbm-guide.md.
 
 Used by the check scripts to compare LattiFlow with the guide. Nothing here
-calls LattiFlow; the velocity order follows include/lattiflow/detail/stencils.hpp
+calls LattiFlow; the velocity order follows include/lattiflow/detail/cell/stencils.hpp
 (check_lattice.py checks that it is the order the code uses).
 
     c, w = velocity_set("D2Q9")         # c: (Q, D) integers, w: (Q,)

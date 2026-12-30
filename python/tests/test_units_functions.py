@@ -123,7 +123,7 @@ def test_every_holds_the_value_of_the_middle():
         for _ in range(80):                             # the pieces of the run do not matter
             sim.run(steps=1)
             error = np.abs(sim.velocity()[0] - A / W * np.sin(W * sim.time)).max()
-            errors[k] = max(errors[k], error / (A / W))
+            errors[k] = np.maximum(errors[k], error / (A / W))
         assert calls == pytest.approx([0.0] + [n + (k + 1) / 2 for n in range(0, 80, k)])
         assert errors[k] < (W * k * dt) ** 2 / 8
     print(errors)

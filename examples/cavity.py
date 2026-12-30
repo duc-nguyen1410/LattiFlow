@@ -59,8 +59,11 @@ middle = len(x) // 2
 
 
 def centre_line():
-    """u on the line x = 1/2: the mean of the two columns of cells next to it."""
+    """u on the line x = 1/2: the mean of the two columns of cells next to it. With an odd number
+    of cells the line goes through a column: this one and half of its two neighbours."""
     u = sim.velocity()[0]
+    if len(x) % 2:
+        return 0.25 * (u[middle - 1] + 2 * u[middle] + u[middle + 1])
     return 0.5 * (u[middle - 1] + u[middle])
 
 
@@ -76,6 +79,8 @@ def steady(run):
 run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
 run.add_callback(steady, runner.EveryTime(1.0))
 run.run()
+if len(profile) < 2:                     # a run shorter than one time unit
+    profile.append(centre_line())
 change = np.abs(profile[-1] - profile[-2]).max()
 print(f"stopped at t = {sim.time:.1f} L / U ({run.stop_reason}): the centre-line velocity "
       f"changed by {change:.1e} U in the last time unit")

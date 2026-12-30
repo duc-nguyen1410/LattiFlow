@@ -2,7 +2,7 @@
  * direction of the halo exchange without touching LattiFlow.
  *
  * LattiFlow sends its ghost planes with two MPI_Sendrecv calls per field and
- * step (include/lattiflow/detail/halo.hpp): tag 0 carries plane nl up to the
+ * step (include/lattiflow/detail/uniform/halo.hpp): tag 0 carries plane nl up to the
  * next rank's ghost plane 0, tag 1 carries plane 1 down to the previous rank's
  * ghost plane nl + 1. This library, loaded with LD_PRELOAD, wraps MPI_Sendrecv
  * through the standard PMPI profiling interface:

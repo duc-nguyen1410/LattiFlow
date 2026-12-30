@@ -10,7 +10,7 @@
 
 namespace lattiflow::detail {
 
-struct D2Q9;  // lattice velocity sets (detail/stencils.hpp)
+struct D2Q9;  // lattice velocity sets (detail/cell/stencils.hpp)
 struct D3Q19;
 struct D3Q19C;  // D3Q19 with the corrected equilibrium
 struct D3Q27;
@@ -21,6 +21,7 @@ std::unique_ptr<Solver> make_uniform(const Config& cfg, Device device);
 
 // The error of a build without LATTIFLOW_SINGLE_PRECISION (src/lattiflow.cpp).
 [[noreturn]] void throw_no_single_precision();
+[[noreturn]] void throw_no_lattice(Lattice lattice);
 
 // Picks the precision.
 template <class Stencil>

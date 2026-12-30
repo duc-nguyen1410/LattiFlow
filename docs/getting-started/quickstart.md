@@ -29,9 +29,6 @@ sim.run(time=100.0)             # 100 time units, each D / U
 
 Full script to run this case and plot the results: [`examples/cylinder.py`](../../examples/cylinder.py).
 
-If the run seems to hang, other programs keep some cores busy. Put
-`lf.initialize(num_threads=6)` below the import.
-
 Read the results after the run, or between several calls of `run`:
 
 ```python
@@ -197,9 +194,12 @@ Which one to use, and why: [docs/collision-guide.md](../collision-guide.md).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
 - `lattiflow.gpu_available()` tells whether the build has a GPU backend (false in
   the CPU-only build).
-- The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=threads` unless you set
-  them yourself. For small grids on the CPU, use few threads
-  (`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).
+- On the CPU the package starts one thread per processor core. If a small grid runs
+  slowly or seems to hang while other programs are busy, try fewer threads, with
+  `lattiflow.initialize(num_threads=6)` before the first solver or with
+  `LATTIFLOW_NUM_THREADS=6` ([pitfall 11](../students/pitfalls.md#11-more-threads-than-free-cores)).
+  The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=cores` unless you set them
+  yourself.
 - At interpreter exit LattiFlow releases every solver and shuts the backend down
   cleanly; it cannot be restarted in the same process afterwards.
 

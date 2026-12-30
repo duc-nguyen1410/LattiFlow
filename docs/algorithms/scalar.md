@@ -1,4 +1,4 @@
-# Scalar transport — `include/lattiflow/detail/scalar.hpp`
+# Scalar transport — `include/lattiflow/detail/cell/scalar.hpp`
 
 [← index](README.md) · physics: [methods §7](../methods.md#7-scalar-transport), [§8](../methods.md#8-buoyancy-boussinesq)
 
@@ -34,6 +34,11 @@ Each scalar has its own populations $h_i$ on a small lattice
 
 The equilibrium is linear in the flux: only the first two moments matter for
 advection–diffusion ($\sum_i h_i^{eq} = C$, $\sum_i \mathbf{c}_i h_i^{eq} = C\mathbf{j}$).
+
+With a reference value $C_0$ (`add_scalar(reference=)`) the flux carries only $C - C_0$:
+$h_i^{eq} = w_i\left[C + (C - C_0)\,\mathbf{c}_i\cdot\mathbf{j}/c_s^2\right]$. The density changes a little
+in time, so $\nabla\cdot\mathbf{j}$ is not exactly zero, and it would act on a large constant part of $C$.
+Adding the same number to $C$ and $C_0$ does not change a run.
 
 ## Source terms — `ScalarSources<Real, CView>`
 
@@ -106,6 +111,35 @@ populations is $C + Q/2$, not $C$. Three places keep this consistent:
 | `relax[s]`, `target[s]`, `tf[s]` | the sponge acts on `s`; $C_{t,s}$ as a constant or as a view |
 | `sig` | $\sigma(\mathbf{x})$, shared with the flow ([forcing.md](forcing.md)) |
 | `terms`, `solve`, `source`, `value_post` | $a$ and $\sigma$ at a cell; $C$, $Q$ from $m$; $Q$ for a given $C$; $C$ from $m^*$ |
+
+## Reactions — `Reactions<Real>` (`detail/formula/formula.hpp`)
+
+`set_reaction` adds a rate $R_s$ that depends on the values of the scalars and on the
+position, $Q_s = a - \sigma C_s + R_s(C_0, C_1, \dots, \mathbf{x})$. How a cell evaluates
+$R_s$ is in [formula.md](formula.md).
+
+The value is again $C = m + Q/2$, so $C$ is on both sides, and $R$ is not linear. The
+collision solves this with two evaluations of $R$. With $d = 1/(1 + \sigma/2)$:
+
+| Step | Formula |
+|---|---|
+| 1 value without the reaction | $C^{(1)} = (m + a/2)\,d$ |
+| 2 first rate, better value | $C^{(2)} = \big(m + (a + R(C^{(1)}))/2\big)\,d$ |
+| 3 second rate, final value | $C = \big(m + (a + R(C^{(2)}))/2\big)\,d,\quad Q = a + R(C^{(2)}) - \sigma C$ |
+| 4 collision | as in the table above, with this $C$ and $Q$ |
+
+- **Accuracy.** The error of one step is of third order, so a run is of second order in
+  time. A growth curve against its exact solution shows it:
+  [halve the time step, a quarter of the error](../user-guide/own-terms.md#check-your-term).
+- **Stability.** For a decay $R = -kC$ alone, one step multiplies the value by
+  $1 - k + k^2/2$, which is $e^{-k}$ to second order. It stays below 1 for $k < 2$ per time
+  step. A faster reaction needs a smaller time step.
+- **Several scalars.** If a reaction reads another scalar, `reaction_rates()` does steps 1 to 3
+  for all scalars of the cell together, so that each rate sees values of the same stage. What
+  one scalar loses and the other gains is then equal to round-off. A scalar whose reaction reads
+  no other one takes the shorter `reaction_rate()`.
+
+Only runs with a reaction use the kernel with these steps (`React` in the code).
 
 ## Eddy diffusivity — `EddyModel<Real>` (`eddy_diffusivity.hpp`)
 

@@ -43,17 +43,15 @@ the wall at its exact position, and no-slip channel walls.
 
 Both runs sample the velocity at a probe 2 D behind the cylinder during the
 second half of the run. The script prints, for each run, the mean streamwise
-velocity there (negative inside the recirculation zone), the amplitude of
-the cross-stream velocity, the Strouhal number St = f D / U of the vortex
+velocity there (negative inside the recirculation zone), the peak-to-peak range
+of the cross-stream velocity, the Strouhal number St = f D / U of the vortex
 shedding once the wake sheds, the number of cells (with --adaptive: at the end)
 and the solver time. It saves cylinder_refined.png (vorticity with the block outlines).
 
 With --gif PATH the script also saves an animation of the vorticity on the
 refined grid during the second half of the run (needs Pillow). With --vtk
-PREFIX it writes 30 snapshots of the refined run for ParaView with
-lattiflow.VtkSeries, which takes sim.solver: these files are in lattice units
-(lengths in coarse cells, velocities in cells per time step). The numbers of
-cells in the table are read from sim.solver too (num_cells).
+PREFIX it writes 30 snapshots of the refined run for ParaView, every level
+with its own cells.
 
 The default (2 levels, 4000 coarse steps = 15 D / U) takes about 10 s on 8
 CPU cores; the wake is still symmetric then and has not started to shed.
@@ -138,8 +136,8 @@ def probe(sim, level=None):
 
 
 def table_row(sim, run, t, u, v):
-    return dict(St=strouhal(np.array(t), np.array(v)), u=np.mean(u), amp=np.ptp(v),
-                cells=sim.solver.num_cells, seconds=run.solver_seconds)
+    return dict(St=strouhal(np.array(t), np.array(v)), u=np.mean(u), range=np.ptp(v),
+                cells=sim.num_cells, seconds=run.solver_seconds)
 
 
 pieces = args.steps // 50        # the probe is read every 50 coarse steps
@@ -173,8 +171,8 @@ M = 1  # sample the probe on the level-1 grid
 run = runner.Runner(ref, stop_step=50 * pieces)
 signal, sample = probe(ref, M)
 run.add_callback(sample, runner.EverySteps(50))
-if args.vtk:           # 30 snapshots, written by the solver in level-0 lattice units
-    run.add_output(lf.VtkSeries(args.vtk), runner.AtSteps(
+if args.vtk:           # 30 snapshots
+    run.add_output(ref.vtk_series(args.vtk), runner.AtSteps(
         [50 * (k + 1) for k in range(0, pieces, max(1, pieces // 30))]))
 frames = []                                    # level-1 velocity fields and the blocks for --gif
 if args.gif:           # about 50 frames, in the second half of the run
@@ -184,10 +182,10 @@ if args.gif:           # about 50 frames, in the second half of the run
 run.run()
 results["refined"] = table_row(ref, run, *signal)
 
-print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {ref.solver.device}")
-print(f"{'':10s} {'wake u/U':>9s} {'wake v amp/U':>13s} {'St':>7s} {'cells':>9s} {'solver s':>9s}")
+print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {ref.device}")
+print(f"{'':10s} {'wake u/U':>9s} {'wake v p-p/U':>13s} {'St':>7s} {'cells':>9s} {'solver s':>9s}")
 for name, r in results.items():
-    print(f"{name:10s} {r['u']:9.4f} {r['amp']:13.4f} {r['St']:7.4f} {r['cells']:9d} "
+    print(f"{name:10s} {r['u']:9.4f} {r['range']:13.4f} {r['St']:7.4f} {r['cells']:9d} "
           f"{r['seconds']:9.2f}")
 if np.isnan(results["refined"]["St"]):
     print("the wake does not shed yet (St nan): run longer, e.g. --steps 30000")

@@ -1,6 +1,6 @@
 """Leading eigenmodes of the cylinder wake: vorticity of the real part of each
 mode (one per conjugate pair), with its eigenvalue and Ritz residual.
-Reads cyl_re100_D{D}{tag}/fields.npz (ecs_cylinder.py --modes N),
+Reads cyl_re{RE}_D{D}{TAG}/fields.npz (ecs_cylinder.py --modes N),
 writes modes.png there.
 """
 import argparse
@@ -13,11 +13,12 @@ import numpy as np
 
 p = argparse.ArgumentParser()
 p.add_argument("--D", type=int, default=20)
+p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--tag", default="")
 p.add_argument("--xlim", type=float, nargs=2, default=[-2.0, 40.0])
 p.add_argument("--ylim", type=float, nargs=2, default=[-6.0, 6.0])
 args = p.parse_args()
-out = pathlib.Path(f"cyl_re100_D{args.D}{args.tag}")
+out = pathlib.Path(f"cyl_re{args.re:g}_D{args.D}{args.tag}")
 f = np.load(out / "fields.npz")
 D, cx, cy = float(f["D"]), float(f["cx"]), float(f["cy"])
 solid = f["geometry"] != 0
@@ -56,7 +57,7 @@ for ax in axs[-1]:
     ax.set_xlabel("x / D")
 for ax in axs[:, 0]:
     ax.set_ylabel("y / D")
-fig.suptitle("Cylinder wake Re 100: leading eigenmodes, vorticity (real part), λ in U/D", fontsize=11)
+fig.suptitle(f"Cylinder wake Re {args.re:g}: leading eigenmodes, vorticity (real part), λ in U/D", fontsize=11)
 fig.tight_layout()
 fig.savefig(out / "modes.png", dpi=130)
 print("wrote", out / "modes.png")

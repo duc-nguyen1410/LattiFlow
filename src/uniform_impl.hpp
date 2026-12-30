@@ -5,7 +5,7 @@
 
 #include <stdexcept>
 
-#include "lattiflow/detail/solver_impl.hpp"
+#include "lattiflow/detail/uniform/solver_impl.hpp"
 #include "uniform_factory.hpp"
 
 namespace lattiflow::detail {

@@ -64,6 +64,7 @@ def test_cavity(tmp_path):
     (deviation,) = numbers(rf"max \|u - u_Ghia\| / U = {NUM}", out)
     assert deviation < 0.03                                # measured 0.0098 (0.0054 with 64 cells)
     picture(tmp_path / "cavity.png")
+    run(tmp_path, "cavity.py", "--cells", "16", "--time", "0.5")   # shorter than the time between two checks
 
 
 def test_rayleigh_benard(tmp_path):
@@ -125,7 +126,7 @@ def test_stokes_ekman(tmp_path):
 def test_lee_waves(tmp_path):
     out = run(tmp_path, "lee_waves.py", "--cells", "8", "--time", "20")
     (ratio,) = numbers(rf"ratio {NUM}\)", out)
-    assert 0.8 < ratio < 1.6                               # measured 1.162
+    assert 1.0 < ratio < 1.35                              # measured 1.162
 
 
 def test_double_diffusive_wake(tmp_path):
@@ -154,6 +155,16 @@ def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)
     assert bubble > 0.1 and spike < -0.1                   # measured +0.381 and -0.497
+    out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "7")   # up to the lower wall
+    bubble, spike = numbers(rf"bubble {NUM} L, spike {NUM} L", out)
+    assert bubble > 1.0 and spike < -1.9                   # measured +1.317 and -1.984
+
+
+def test_drop_on_a_wall(tmp_path):
+    out = run(tmp_path, "drop_on_a_wall.py", "--cells", "12", "--angles", "60", "--time", "0.003")
+    (angle,) = numbers(rf"the drop at rest has {NUM} degrees", out)
+    assert 55 < angle < 65                                 # measured 57.8 (58.8 with 24 cells per radius)
+    picture(tmp_path / "drop_on_a_wall.png")
 
 
 def test_rising_bubble(tmp_path):
@@ -199,7 +210,7 @@ def test_adjoint_shape(tmp_path):
     adjoint, difference = numbers(rf"adjoint {NUM}, finite difference {NUM}", out)
     assert adjoint == pytest.approx(difference, rel=1e-4)  # measured -8.559727 and -8.559745
     before, after = numbers(rf"C_D {NUM} -> {NUM}", out)
-    assert after <= before                                 # measured 5.2893 and 3.4214
+    assert after < 0.8 * before                            # measured 5.2893 and 3.4214
     area_before, area_after = numbers(rf"area {NUM} -> {NUM}", out)
     assert area_after == pytest.approx(area_before, rel=1e-6)
 
@@ -236,7 +247,7 @@ def test_ecs_rbc_validation(tmp_path):
 def test_viv_cylinder(tmp_path):
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", timeout=400)
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
-    assert 0.05 < amplitude < 0.6                          # measured 0.210
+    assert 0.17 < amplitude < 0.25                         # measured 0.210
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine", timeout=400)
     (refined,) = numbers(rf"A/D = {NUM}", out)
     assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.211
@@ -259,7 +270,9 @@ def test_cylinder_refined_follow(tmp_path):
 
 
 def test_cylinder_refined_ibm(tmp_path):
-    run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
+    out = run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
+    (drag,) = numbers(rf"mean C_D \(second half\) = {NUM}", out)
+    assert 1.6 < drag < 1.9                                # measured 1.7467 (start of the run)
 
 
 def test_cylinder_refined_si(tmp_path):
@@ -290,6 +303,7 @@ def test_oscillating_cylinder(tmp_path):
     added, added_exact = numbers(rf"added mass C_a = {NUM} \(Stokes {NUM}\)", out)
     friction, friction_exact = numbers(rf"friction C_v = {NUM} \(Stokes {NUM}\)", out)
     assert abs(added - added_exact) < 0.3                  # measured 1.752 and 1.506
+    assert abs(added - 1.752) < 0.05                       # so that a change is seen
     assert abs(friction - friction_exact) < 0.2            # measured 0.528 and 0.566
 
 
@@ -319,9 +333,134 @@ def test_statistics(tmp_path):
     assert abs(ratio - 1) < 0.01                           # measured 0.999017
 
 
+# The add-ons, one example for each
+
+def test_blood_vessel(tmp_path):
+    out = run(tmp_path, "blood_vessel.py", "--cells", "16", "--beats", "0.2")
+    for law in ("Carreau", "Casson", "constant"):
+        assert numbers(rf"{law}: largest error {NUM} of u_max", out)[0] < 0.02
+
+
+def test_branching_vessel(tmp_path):
+    out = run(tmp_path, "branching_vessel.py", "--cells", "8", "--beats", "0.15")
+    assert 90 < numbers(rf"in all {NUM} %", out)[0] < 102
+    middle, high = numbers(rf"middle value {NUM} Pa, 99 % below {NUM} Pa", out)
+    assert 0 < middle < high
+
+
+def test_yield_stress_channel(tmp_path):
+    out = run(tmp_path, "yield_stress_channel.py", "--cells", "16")
+    for law in ("power law", "Cross", "Bingham", "Herschel-Bulkley"):
+        assert numbers(rf"{law}: .* largest error {NUM} of u_max", out)[0] < 0.03
+
+
+def test_water_layer(tmp_path):
+    out = run(tmp_path, "water_layer.py", "--cells", "16")
+    volume, walls = numbers(rf"Nu = {NUM} \(volume average\), {NUM} \(at the walls\)", out)
+    assert 2.7 < volume < 3.5 and 2.7 < walls < 3.5
+
+
+def test_cold_water(tmp_path):
+    out = run(tmp_path, "cold_water.py", "--cells", "32", "--time", "800")
+    low, high, volume, _, middle = numbers(
+        rf"Nu = {NUM} \(bottom\), {NUM} \(top\), {NUM} \(volume average\), Re = {NUM}, middle at {NUM} dT", out)
+    assert 6 < volume < 8 and 6 < low < 9 and 5 < high < 8 and 0.6 < middle < 0.7    # published: 7.05 and 0.649
+
+
+def test_stirred_reaction(tmp_path):
+    out = run(tmp_path, "stirred_reaction.py", "--cells", "64", "--time", "2")
+    assert numbers(rf"stirred: product .*, change of a \+ product {NUM}", out)[0] < 1e-11
+    assert numbers(rf"stirring makes {NUM} times", out)[0] > 1.5
+
+
+def test_plankton_bloom(tmp_path):
+    out = run(tmp_path, "plankton_bloom.py", "--cells", "24", "--time", "20")
+    assert numbers(rf"stirred: .*, change of the total {NUM}", out)[0] < 1e-11
+    assert 0.8 < numbers(rf"stirred water has {NUM} times", out)[0] < 2.0
+
+
+def test_gray_scott(tmp_path):
+    out = run(tmp_path, "gray_scott.py", "--check", "--time", "250")
+    assert numbers(rf"largest difference to finite differences {NUM}", out)[0] < 0.05    # measured 0.0323
+    assert numbers(rf"largest V {NUM}", out)[0] > 0.2
+
+
+def test_ocean_surface(tmp_path):
+    out = run(tmp_path, "ocean_surface.py", "--cells", "16", "--time", "300")
+    for line in ("mean current", "cooling"):
+        got, exact = numbers(rf"{line} {NUM} .*\(exact {NUM}\)", out)
+        assert abs(got / exact - 1) < 0.01
+
+
+def test_mantle_convection(tmp_path):
+    out = run(tmp_path, "mantle_convection.py", "--cells", "24")
+    assert abs(numbers(rf"Nu = {NUM} \(volume average\)", out)[0] / 4.884 - 1) < 0.05
+
+
+def test_smoke_plume(tmp_path):
+    out = run(tmp_path, "smoke_plume.py", "--cells", "32", "--time", "15")
+    assert abs(numbers(rf"{NUM} % of the released smoke is in the box", out)[0] - 100) < 1
+
+
+def test_heated_channel(tmp_path):
+    out = run(tmp_path, "heated_channel.py", "--cells", "16")
+    got, exact = numbers(rf"Nu = {NUM} near the outlet \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.03
+
+
+def test_packed_bed(tmp_path):
+    out = run(tmp_path, "packed_bed.py", "--cells", "50")
+    for line in ("slope of the pressure in the bed", "c behind the bed"):
+        got, exact = numbers(rf"{line} {NUM} .*\(exact {NUM}\)" if "slope" in line else rf"{line} {NUM} \(exact {NUM}\)", out)
+        assert abs(got / exact - 1) < 0.02
+
+
+def test_micro_mixer(tmp_path):
+    out = run(tmp_path, "micro_mixer.py", "--cells", "24")
+    assert numbers(rf"no friction: largest error {NUM}", out)[0] < 0.03
+
+
+def test_room_air(tmp_path):
+    out = run(tmp_path, "room_air.py", "--cells", "16")
+    got, exact = numbers(rf"in the outlet {NUM} ppm \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.03
+
+
+def test_river_outfall(tmp_path):
+    out = run(tmp_path, "river_outfall.py", "--cells", "24")
+    assert abs(numbers(rf"difference {NUM} %", out)[0]) < 1
+
+
+def test_heart_waves(tmp_path):
+    out = run(tmp_path, "heart_waves.py", "--cells", "96", "--size", "12", "--time", "0.5")
+    got, exact = numbers(rf"flat front: speed {NUM} \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.02
+
+
+def test_wind_farm(tmp_path):
+    out = run(tmp_path, "wind_farm.py", "--cells", "6", "--turbines", "1")
+    speed, power, theory, _ = numbers(rf"turbine 1: speed at the disc {NUM} .* power {NUM} .*theory {NUM} and {NUM}\)", out)
+    assert 0 < speed - theory < 0.04 and abs(power / (4 / 3 * speed**3) - 1) < 0.02
+
+
+def test_capillary_pulse(tmp_path):
+    out = run(tmp_path, "capillary_pulse.py", "--cells", "12", "--time", "0.6")
+    got, exact = numbers(rf"D_eff / D = {NUM} \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.07    # the error goes with the square of the cell size
+
+
+def test_planet_core(tmp_path):
+    out = run(tmp_path, "planet_core.py", "--cells", "16", "--time", "2")
+    inner, outer = numbers(rf"Ra = 100: Nu = {NUM} in the inner half, {NUM} in the outer half", out)
+    assert abs(inner - 1) < 0.05 and abs(outer - 1) < 0.05
+
+
 def test_wake2d(tmp_path):
     pytest.importorskip("matplotlib")
-    run(tmp_path, "wake2d.py", "--cells", "10", "--warmup", "2", "--frames", "2")
+    out = run(tmp_path, "wake2d.py", "--cells", "10", "--warmup", "2", "--frames", "2")
+    assert "2 frames;" in out
+    first, second = ((tmp_path / f"build/media/wake2d/frame_{k:03d}.png").read_bytes() for k in range(2))
+    assert first != second                                 # values that are not finite are left blank in both
 
 
 def test_gif(tmp_path):

@@ -54,49 +54,50 @@ The force used in steps 3–4 comes from `Forcing::at()`
 
 | Page | Source file | Content |
 |---|---|---|
-| [lattice.md](lattice.md) | `detail/stencils.hpp` | velocity sets D2Q9, D3Q19, D3Q27, D2Q5, D3Q7 |
-| [grid.md](grid.md) | `detail/grid.hpp` | cell index, periodic wrap, memory layout |
-| [boundary_table.md](boundary_table.md) | `detail/boundary_table.hpp` | cell ids and the boundary table |
-| [equilibrium.md](equilibrium.md) | `detail/equilibrium.hpp` | `feq()` |
-| [streaming.md](streaming.md) | `detail/streaming.hpp` | `stream()` |
-| [boundary.md](boundary.md) | `detail/boundary.hpp` | bounce-back, anti-bounce-back, Bouzidi |
-| [outflow.md](outflow.md) | `detail/boundary.hpp` | convective outflow (ghost values), moving walls with the local density |
-| [moments.md](moments.md) | `detail/moments.hpp` | ρ, j, u |
-| [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
-| [collision.md](collision.md) | `detail/collision.hpp`, `detail/hrr.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES); HRR |
-| [time_step.md](time_step.md) | `detail/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
-| [scalar.md](scalar.md) | `detail/scalar.hpp`, `detail/eddy_diffusivity.hpp` | temperature / concentration; eddy diffusivity with the Smagorinsky model |
-| [weno_scalar.md](weno_scalar.md) | `detail/weno_scalar.hpp`, `link_flux.hpp`, `scalar_bounds.hpp`, `refined_weno.hpp`, `refined_weno_advance.hpp`, `refined_weno_bounds.hpp` | finite-volume scalars (MUSCL with a limiter, WENO5-Z and others; a Runge-Kutta step every few flow steps) |
+| [lattice.md](lattice.md) | `detail/cell/stencils.hpp` | velocity sets D2Q9, D3Q19, D3Q27, D2Q5, D3Q7 |
+| [grid.md](grid.md) | `detail/cell/grid.hpp` | cell index, periodic wrap, memory layout |
+| [boundary_table.md](boundary_table.md) | `detail/cell/boundary_table.hpp` | cell ids and the boundary table |
+| [equilibrium.md](equilibrium.md) | `detail/cell/equilibrium.hpp` | `feq()` |
+| [streaming.md](streaming.md) | `detail/cell/streaming.hpp` | `stream()` |
+| [boundary.md](boundary.md) | `detail/cell/boundary.hpp` | bounce-back, anti-bounce-back, Bouzidi |
+| [outflow.md](outflow.md) | `detail/cell/boundary.hpp` | convective outflow (ghost values), moving walls with the local density |
+| [moments.md](moments.md) | `detail/cell/moments.hpp` | ρ, j, u |
+| [forcing.md](forcing.md) | `detail/cell/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
+| [collision.md](collision.md) | `detail/cell/collision.hpp`, `detail/cell/hrr.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES); HRR |
+| [time_step.md](time_step.md) | `detail/cell/flow_cell.hpp`, `detail/uniform/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
+| [scalar.md](scalar.md) | `detail/cell/scalar.hpp`, `detail/cell/eddy_diffusivity.hpp` | temperature / concentration; eddy diffusivity with the Smagorinsky model |
+| [formula.md](formula.md) | `detail/formula/formula.hpp`, `force_formula.hpp`, `viscosity.hpp`; `python/lattiflow/reactions.py` | functions of the user in every cell: reactions, viscosity, force, source |
+| [weno_scalar.md](weno_scalar.md) | `detail/cell/weno_scalar.hpp`, `link_flux.hpp`, `scalar_bounds.hpp`, `refined_weno.hpp`, `refined_weno_advance.hpp`, `refined_weno_bounds.hpp` | finite-volume scalars (MUSCL with a limiter, WENO5-Z and others; a Runge-Kutta step every few flow steps) |
 
 **Around the time step**
 
 | Page | Source file | Content |
 |---|---|---|
-| [fields.md](fields.md) | `detail/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
-| [refined_step.md](refined_step.md#curved-walls) | `detail/refined_links.hpp` | interpolated walls of resting bodies on refined grids |
-| [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp`, `detail/refined_force.hpp` | force and torque on walls, uniform and refined grids |
-| [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
+| [fields.md](fields.md) | `detail/uniform/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
+| [refined_step.md](refined_step.md#curved-walls) | `detail/refined/refined_links.hpp` | interpolated walls of resting bodies on refined grids |
+| [momentum_exchange.md](momentum_exchange.md) | `detail/cell/body_force.hpp`, `detail/uniform/momentum_exchange.hpp`, `detail/refined/refined_force.hpp` | force and torque on walls, uniform and refined grids |
+| [solver.md](solver.md) | `detail/uniform/solver_impl.hpp` | the `KokkosSolver` class and its time loop; its other functions by topic: `solver_setup.hpp`, `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`, `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_results.hpp`, `solver_state.hpp` |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
-| [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp`, `detail/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |
-| [phase_field.md](phase_field.md) | `detail/phase_field.hpp` | two-phase flow: per-cell phase-field physics (gradients, chemical potential, forces, collisions) |
-| [phase_step.md](phase_step.md) | `detail/phase_step.hpp` | two-phase flow: the time step of the regular solver |
-| [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement: overview, level loop |
-| [refined_blocks.md](refined_blocks.md) | `detail/refined_blocks.hpp`, `detail/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
-| [level_coupling.md](level_coupling.md) | `detail/refined_moments.hpp`, `detail/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
-| [refined_follow.md](refined_follow.md) | `detail/refined_follow.hpp`, `detail/refined_rebuild.hpp`, `detail/refined_store.hpp` | adaptive refinement, the levels follow the flow: where a level is wanted, new blocks during a run |
-| [refined_phase.md](refined_phase.md) | `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp` | two fluids on a refined grid: the finest level holds the interface and follows it |
-| [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
-| [refined_step.md](refined_step.md#rows-on-a-cpu) | `detail/refined_rows.hpp` | the same on a CPU, a row of cells at a time |
-| [refined_output.md](refined_output.md) | `detail/refined_output.hpp`, `detail/refined_post.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
-| [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
+| [ibm.md](ibm.md) | `detail/bodies/ibm.hpp`, `detail/bodies/ibm_markers.hpp`, `detail/bodies/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |
+| [phase_field.md](phase_field.md) | `detail/cell/phase_field.hpp` | two-phase flow: per-cell phase-field physics (gradients, chemical potential, forces, contact angle, collisions) |
+| [phase_step.md](phase_step.md) | `detail/uniform/phase_step.hpp`, `detail/cell/phase_volumes.hpp` | two-phase flow: the time step of the regular solver, the interface by populations or by finite volumes |
+| [refinement.md](refinement.md) | `detail/refined/refined_impl.hpp` | block-structured grid refinement: overview, level loop; the other functions of `RefinedKokkosSolver` by topic: `refined_setup.hpp`, `refined_bodies.hpp`, `refined_scalars.hpp`, `refined_fv_scalars.hpp`, `refined_forcing.hpp`, `refined_results.hpp`, `refined_state.hpp` |
+| [refined_blocks.md](refined_blocks.md) | `detail/refined/refined_blocks.hpp`, `detail/refined/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
+| [level_coupling.md](level_coupling.md) | `detail/refined/refined_moments.hpp`, `detail/refined/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
+| [refined_follow.md](refined_follow.md) | `detail/refined/refined_follow.hpp`, `detail/refined/refined_rebuild.hpp`, `detail/refined/refined_store.hpp` | adaptive refinement, the levels follow the flow: where a level is wanted, new blocks during a run |
+| [refined_phase.md](refined_phase.md) | `detail/refined/refined_phase.hpp`, `detail/refined/refined_phase_follow.hpp` | two fluids on a refined grid: the finest level holds the interface and follows it |
+| [refined_step.md](refined_step.md) | `detail/refined/refined_step.hpp` | one level's stream + collide; where extra physics goes |
+| [refined_step.md](refined_step.md#rows-on-a-cpu) | `detail/refined/refined_rows.hpp` | the same on a CPU, a row of cells at a time |
+| [refined_output.md](refined_output.md) | `detail/refined/refined_output.hpp`, `detail/refined/refined_post.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
+| [refined_ibm.md](refined_ibm.md) | `detail/refined/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
-| [checkpoint.md](checkpoint.md) | `detail/checkpoint.hpp` | checkpoint and restart: what is saved, the file, the checks on load |
-| [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
-| [derivatives.md](derivatives.md) | `detail/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |
-| [reductions.md](reductions.md) | `detail/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
+| [checkpoint.md](checkpoint.md) | `detail/output/checkpoint.hpp` | checkpoint and restart: what is saved, the file, the checks on load |
+| [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/uniform/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
+| [derivatives.md](derivatives.md) | `detail/output/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |
+| [reductions.md](reductions.md) | `detail/output/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
 | [statistics.md](statistics.md) | `python/lattiflow/post.py` | FFT, energy spectra, PDFs, frequencies, time series |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
-| [adjoint.md](adjoint.md) | `detail/adjoint_*.hpp`, `python/lattiflow/optimize.py` | discrete adjoint, design gradients, topology optimization |
+| [adjoint.md](adjoint.md) | `detail/adjoint/*.hpp`, `python/lattiflow/optimize.py` | discrete adjoint, design gradients, topology optimization |
 
 ## Figures
 

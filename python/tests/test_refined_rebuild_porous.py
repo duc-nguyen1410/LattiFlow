@@ -49,7 +49,7 @@ def test_a_porous_shape_and_its_wake(device, tmp_path):
             same.run(1)
             assert same.blocks == before
             assert s.mass() == pytest.approx(same.mass(), rel=1e-14)
-            worst = max(worst, np.abs(s.velocity(2) - same.velocity(2))[:, inside].max())
+            worst = np.maximum(worst, np.abs(s.velocity(2) - same.velocity(2))[:, inside].max())
     print(f"cells {cells}, changes {changed}; largest difference of the velocity in the zone between the step "
           f"with new blocks and the step without: {worst:.1e}")
     assert changed > 0 and cells[-1] > cells[0]

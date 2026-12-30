@@ -2,11 +2,11 @@
 
     from progress import Progress, run
 
-    run(sim, 20000, "warm-up: ")       # sim.run(20000) in pieces, a line about every 2 s
+    run(sim, 20000, "warm-up: ")       # sim.run(steps=20000) in pieces, a line about every 2 s
 
     p = Progress(total_steps)          # in a loop that already runs in pieces
     for k in range(pieces):
-        sim.run(n)
+        sim.run(steps=n)
         p.update(sim, n)
 
 The speed is in MLUPS (million lattice updates per second), as measured by the solver
@@ -36,12 +36,12 @@ class Progress:
 
 
 def run(sim, steps, label="", pieces=50):
-    """sim.run(steps) in `pieces` pieces with progress lines. Returns the solver time (s)."""
+    """sim.run(steps=steps) in `pieces` pieces with progress lines. Returns the solver time (s)."""
     steps = int(steps)
     progress, piece, done, seconds = Progress(steps, label), max(1, steps // pieces), 0, 0.0
     while done < steps:
         n = min(piece, steps - done)
-        sim.run(n)
+        sim.run(steps=n)
         seconds += sim.run_seconds
         done += n
         progress.update(sim, n)

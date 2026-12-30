@@ -5,11 +5,12 @@ import pytest
 import lattiflow
 from lattiflow.shape import D2Q9_C
 
+DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
 DISC = lattiflow.circle((0.0, 0.0), 8.0)
 
 
-def box(shape=(96, 64), u=(0.0, 0.0), **options):
-    s = lattiflow.Solver(shape, tau=0.8, device="cpu", **options)
+def box(shape=(96, 64), u=(0.0, 0.0), device="cpu", **options):
+    s = lattiflow.Solver(shape, tau=0.8, device=device, **options)
     s.set_uniform(1.0, u)
     return s
 
@@ -40,10 +41,11 @@ def test_calls_of_a_body():
         s.body_history(z)
 
 
-def test_momentum_balance_while_the_body_accelerates():
+@pytest.mark.parametrize("device", DEVICES)
+def test_momentum_balance_while_the_body_accelerates(device):
     # no walls, no body force: what the fluid gains in a step is minus the force on the medium
     # (porosity 1), to round-off, while the speed of the body changes from step to step
-    s = box()
+    s = box(device=device)
     z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=1.0, permeability=2.0, forchheimer=0.3,
                        velocity=(0.0, 0.0))
     worst = 0.0
@@ -54,7 +56,7 @@ def test_momentum_balance_while_the_body_accelerates():
         s.run(1)
         gain = momentum(s) - before
         force = s.boundary_force(z)[0]
-        worst = max(worst, abs(gain + force).max())
+        worst = np.maximum(worst, abs(gain + force).max())
         assert abs(force).max() > 1e-6
     assert worst < 1e-10  # 7e-12 measured
 
@@ -105,20 +107,68 @@ def test_galilean_pair():
                                                (0.4, 20.0, "mrt"), (0.4, 20.0, "hrr"), (0.25, 50.0, "trt")])
 def test_velocity_zero_is_close_to_the_zone_at_rest(eps, K, collision):
     # the same shape as marked cells (at rest), as a moving shape with velocity 0, and moving
-    # through fluid at rest. Porosity below 1: the momentum flux u u / eps of the pores
-    # (without it the force is 13 % and more too high at porosity 0.4)
-    out = []
-    for motion in ({}, {"velocity": (0.0, 0.0)}, {"velocity": (-0.08, 0.0)}):
-        s = box(u=(0.0, 0.0) if "velocity" in motion and motion["velocity"][0] else (0.08, 0.0),
+    # through fluid at rest. Porosity below 1: the pressure on the solid part (without it the force is
+    # 24 % too low at porosity 0.4); slow, since the pressure lost at the entrance of the pores, of the
+    # order u u / eps^2, differs between the sharp and the smooth edge (8 % at porosity 0.25 and u = 0.02)
+    U, out = 0.08 if eps == 1.0 else 5e-4, []
+    for motion in ({}, {"velocity": (0.0, 0.0)}, {"velocity": (-U, 0.0)}):
+        s = box(u=(0.0, 0.0) if "velocity" in motion and motion["velocity"][0] else (U, 0.0),
                 collision=collision)
         z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=eps, permeability=K, forchheimer=0,
                            **motion)
         s.run(400)
-        out.append(s.boundary_force(z, centre=(40.3, 32.4))[0][0])
+        force = []
+        for _ in range(1 if eps == 1.0 else 60):  # the mean over the sound waves of the start
+            force.append(s.boundary_force(z, centre=(40.3, 32.4))[0][0])
+            s.run(10)
+        out.append(np.mean(force))
     rest, zero, moving = out
-    assert rest > 5e-3
-    np.testing.assert_allclose(zero, rest, rtol=0.015)  # 0.6 to 1.0 % measured
+    assert rest > 0.06 * U
+    # 2.5 to 4.7 % measured below porosity 1: the edge of the moving shape is a cell wide, an error that
+    # halves with the cell size (the zone at rest is the more accurate one)
+    np.testing.assert_allclose(zero, rest, rtol=0.015 if eps == 1.0 else 0.06)
     np.testing.assert_allclose(moving, zero, rtol=0.004)  # 0.05 to 0.22 % measured
+
+
+@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt", "hrr"])
+def test_faster_flow_through_a_moving_shape(collision):
+    # as above at the speed 0.08: the edge of the moving shape loses less pressure than the sharp one of the
+    # zone at rest, on every grid (known issue 64). 0.3 to 4.8 % measured
+    U, out = 0.08, []
+    for motion in ({}, {"velocity": (0.0, 0.0)}, {"velocity": (-U, 0.0)}):
+        s = box(u=(0.0, 0.0) if motion.get("velocity", (0.0,))[0] else (U, 0.0), collision=collision)
+        z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=0.4, permeability=20.0, forchheimer=0, **motion)
+        s.run(400)
+        force = []
+        for _ in range(60):  # the mean over the sound waves of the start
+            force.append(s.boundary_force(z, centre=(40.3, 32.4))[0][0])
+            s.run(10)
+        out.append(np.mean(force))
+    rest, zero, moving = out
+    np.testing.assert_allclose([zero, moving], rest, rtol=0.1)
+
+
+@pytest.mark.parametrize("motion, low, high", [({}, 0.98, 1.02), ({"velocity": (0.0, 0.0)}, 0.75, 1.0)])
+def test_pressure_at_the_faces_of_a_slab(motion, low, high):
+    # flow through a slab: the pressure falls by rho u^2 (1 / eps^2 - 1) / 2 where the fluid enters the pores and
+    # rises by as much where it leaves them. 1.00 of it for the zone at rest, 0.8 for the shape (known issue 64)
+    n, a, b, eps, K, u = 96, 24, 60, 0.25, 50.0, 0.01
+    s = box((n, 4), u=(u, 0.0), collision="trt")
+    s.add_geometry([(a, -9), (b, -9), (b, 13), (a, 13)], porosity=eps, permeability=K, forchheimer=0, **motion)
+    s.body_force = (0.1 / K * u * (b - a) / n, 0.0)  # balances the drag
+    s.run(12000)
+    p = (s.density()[:, 2] - 1) / 3
+    if not motion:
+        p[a:b] /= eps  # the density of a zone at rest holds porosity x pressure
+    x = np.arange(n) + 0.5
+
+    def value(first, last, at):  # the straight line through the cells first ... last - 1, at a face
+        return np.polyval(np.polyfit(x[first:last], p[first:last], 1), at)
+
+    fall = value(a - 16, a - 6, a) - value(a + 6, a + 16, a)
+    rise = value(b + 6, b + 16, b) - value(b - 16, b - 6, b)
+    exact = s.velocity()[0][:a].mean() ** 2 * (1 / eps**2 - 1) / 2
+    assert low < fall / exact < high and low < rise / exact < high, (fall / exact, rise / exact)
 
 
 def test_turning_shape():
@@ -184,9 +234,8 @@ def test_set_body_motion_of_a_shape_at_rest_and_errors():
         s.run(600)
     t = box()
     t.add_geometry(DISC, offset=(30.3, 32.4), porosity=0.8, permeability=4.0, velocity=(0.01, 0))
-    t.set_sponge(np.zeros(t.shape) + 0.01)
-    with pytest.raises(RuntimeError, match="moving porous shapes"):
-        t.run(1)
+    with pytest.raises(RuntimeError, match="porous shape that moves"):
+        t.set_sponge(np.zeros(t.shape) + 0.01)
 
 
 @pytest.mark.parametrize("sign", [1, -1])

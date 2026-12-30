@@ -164,7 +164,10 @@ $\mathbf j$ term has three $\mathbf c$'s and vanishes).
 The equilibrium has no $\mathbf u\mathbf u$ term. That makes it simple and
 cheap, and it costs a small, known error (§2.3).
 
-**Code:** `scalar_feq()` in `include/lattiflow/detail/scalar.hpp`.
+If the scalar has a reference value $C_0$ (`add_scalar(reference=)`), the flux carries only $C - C_0$:
+$h_i^{eq} = w_i\left[C + (C - C_0)\,\mathbf c_i\cdot\mathbf j/c_s^2\right]$ ([why](algorithms/scalar.md)).
+
+**Code:** `scalar_feq()` in `include/lattiflow/detail/cell/scalar.hpp`.
 
 ### 2.3 Collision, and where the diffusivity comes from
 
@@ -219,7 +222,7 @@ measures it. (Chopard, Falcone & Latt 2009 discuss this term and how to
 remove it with a correction; LattiFlow does not correct it.)
 
 **Code:** $\omega_s$ = `1 / (diffusivity / SS::cs2 + 0.5)` in `add_scalar()`
-(`solver_impl.hpp`); the relaxation in `ScalarSet::update()` (`scalar.hpp`).
+(`solver_scalars.hpp`); the relaxation in `ScalarSet::update()` (`scalar.hpp`).
 
 ### 2.4 Coupling to the flow: the mass flux ρu
 
@@ -480,7 +483,7 @@ When not to use a finite-volume scheme:
 - where the grid resolves the scalar (first row of the table) the lattice scheme is accurate enough and costs less;
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
-- `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of
+- there is an error with immersed (IBM) bodies, porous zones, a viscosity per cell, the adjoint and the exact tangent steps of
   `lattiflow.ecs` (`tangent`, `vector_jacobian`, `optimal_perturbation`); the
   rest of `lattiflow.ecs` takes finite-volume scalars on a regular grid, best with `"weno5"`
   ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)); MPI does not offer it;
@@ -589,20 +592,21 @@ population:
 
 | Case | max \|Δf\| | max \|Δh\| | max \|Δu\| of `velocity()` |
 |---|---|---|---|
-| D2Q5, periodic, body force | 1.7e-16 | 8.3e-17 | |
-| D3Q7, periodic | 2.8e-16 | 8.3e-17 | |
-| D2Q5, walls (value, zero flux, outflow) | 1.1e-16 | 5.6e-17 | |
+| D2Q5, periodic, body force | 1.7e-16 | 1.1e-16 | |
+| D3Q7, periodic | 2.8e-16 | 5.6e-17 | |
+| D2Q5, walls (value, zero flux, outflow) | 1.1e-16 | 8.3e-17 | |
 | D3Q7, walls | 2.2e-16 | 8.3e-17 | |
-| D2Q9, buoyancy | 2.2e-16 | 8.3e-17 | |
-| D3Q19, buoyancy | 2.2e-16 | 8.3e-17 | |
-| D2Q9, porous (Ergun $F_\varepsilon$) + walls | 2.2e-16 | 8.3e-17 | 1.0e-17 |
-| D2Q9, porous Darcy + buoyancy | 1.1e-16 | 8.3e-17 | 6.9e-18 |
-| D3Q19, porous ($F_\varepsilon = 0.3$) | 2.8e-16 | 8.3e-17 | 4.9e-17 |
+| D2Q9, buoyancy | 2.2e-16 | 1.1e-16 | |
+| D3Q19, buoyancy | 2.2e-16 | 5.6e-17 | |
+| D2Q9, porous (Ergun $F_\varepsilon$) + walls | 2.2e-16 | 8.3e-17 | 6.9e-18 |
+| D2Q9, porous Darcy + buoyancy | 1.1e-16 | 1.1e-16 | 6.9e-18 |
+| D3Q19, porous ($F_\varepsilon = 0.3$) | 2.2e-16 | 8.3e-17 | 5.6e-17 |
 
 All differences are round-off (largest 2.8·10⁻¹⁶; the script prints `OK`
 in 2 s). The check is sensitive: with $c_s^2 = 1/3$ instead of $1/4$ for
-D3Q7 the scalar populations differ by 1.9·10⁻², and with ε = 1 in the
-porous velocity (P6) the flow populations differ by 1.6·10⁻³.
+D3Q7 the scalar populations differ by up to 3.0·10⁻². With ε = 1 in the
+porous velocity (P6) the flow populations differ by up to 2.0·10⁻³, and without the
+rule at the surface of a zone (P10) by up to 2.3·10⁻³.
 
 ### 3.2 Diffusion of a Gaussian, and the order of accuracy
 
@@ -747,7 +751,7 @@ $$
 The code folds the reference values into the uniform part:
 $\mathbf F = \mathbf f + \sum_s \mathbf b_s C_s(\mathbf x)$ with
 $\mathbf b_s = -\mathbf g\beta_s$ and $\mathbf f = \mathbf F_{body} + \sum_s\mathbf g\beta_sC_{0,s}$
-(`KokkosSolver::forcing()` in `solver_impl.hpp`; `Forcing::at()` in
+(`KokkosSolver::forcing()` in `solver_forcing.hpp`; `Forcing::at()` in
 `forcing.hpp`). Note that the force is $\rho_0\mathbf g\beta\Delta C$ with
 the constant $\rho_0 = 1$, not the local LBM density ρ — the Boussinesq form.
 
@@ -1022,7 +1026,7 @@ $\nu = (1/\omega - ½)/3$ of the cell (`flow_cell()`); with the Smagorinsky
 model the eddy viscosity does not enter the drag.
 
 **Code:** `porous_flow()` (P6, P7) in `forcing.hpp`; the porous branch of
-`flow_cell()` in `time_step.hpp`; `feq()` with `inv_eps` (P4) in
+`flow_cell()` in `flow_cell.hpp`; `feq()` with `inv_eps` (P4) in
 `equilibrium.hpp`; `guo_force()` with `inv_eps` (P5) in `forcing.hpp`. The
 collision models (BGK, TRT, MRT) all receive `inv_eps`. The zone data
 ($\varepsilon$, $1/K$, $F_\varepsilon/\sqrt K$) are stored per id by
@@ -1085,6 +1089,11 @@ $$
 - **Each cell is fully in one zone** (ids 128–255; up to 128 zones with
   different ε, K, F_ε). There are no fractional cells: a zone boundary is a
   staircase, and ε jumps at the cell face. Graded media need several zones.
+- **At the surface of a zone the pressure $p$ is continuous**, not
+  $\varepsilon p$. The force $p\,\nabla\varepsilon$ of the pressure on the solid part
+  acts on the links through the surface (P10), so the pressure
+  drop of a bed across a channel follows Darcy's and Ergun's law. `pressure()`
+  gives $\varepsilon p$ inside a zone.
 - LattiFlow does **not** implement the "partial bounce-back" or gray-lattice
   family (e.g. Walsh, Burwinkle & Saar 2009), in which a solid fraction per
   cell reflects part of the populations; nor the Brinkman model of Spaid &
@@ -1093,6 +1102,37 @@ $$
   $\nu_e \ne \nu$, it cannot be set per zone.
 - **Refined grids:** $K$ is given in level-0 units and scaled per level; a
   zone must lie inside one level ([Porous media in brief](user-guide/porous-media.md)).
+
+**The rule at the surface of a zone.** The momentum flux of a cell holds $\varepsilon p$. Without more,
+$\varepsilon p$ would be the same on both sides of the surface, and $p$ would jump. After streaming, each link through
+the surface gets the missing force. A prime marks the cell $\mathbf x - \mathbf c_i$, from which the link comes:
+
+$$
+f_i \leftarrow f_i + E_i\,\frac{\varepsilon - \varepsilon'}{\varepsilon + \varepsilon'} , \tag{P10}
+$$
+
+$$
+E_i = f_i^{*\prime} + f^*_{\bar i} - 2w_i - w_i\,(Q_i + Q_i') + w_i V_i . \tag{P11}
+$$
+
+$E_i$ is the pressure in the two populations of the link; in a fluid at rest it is $3w_i\,p\,(\varepsilon + \varepsilon')$.
+Its last terms take out what is not pressure:
+
+- $Q_i = \left[\tfrac92(\mathbf c_i\cdot\mathbf j)^2 - \tfrac32 j^2\right]/(\rho\varepsilon)$ is the momentum flux.
+- $V_i = 18\,\nu\,\mathbf c_i\cdot(\mathbf j - \mathbf j') + \tfrac{27}{8}\,h_i\,\mathbf c_i\cdot(\mathbf F - \mathbf F')$
+  is the viscous stress. Its second part, with $h_i = |\mathbf c_i|^2 - 1 - (d-1)/3$ in $d$ dimensions, is a
+  correction, because the force jumps at the surface.
+
+$\mathbf j = \rho\mathbf u$ and $\mathbf F$ of both cells come from their $f^*$ by (P8), with $a + b|\mathbf w|$, at
+most ½, in place of $a + b|\mathbf u|$. The opposite link gets the same amount with the other sign, so mass is conserved.
+
+In a flow straight through a flat surface, (P10) and the momentum balance give the jump of Bernoulli's equation with the
+pore velocity $u/\varepsilon$: the pressure falls by $\tfrac12\rho u^2(1/\varepsilon^2 - 1)$ where the fluid enters the
+pores, and rises by as much where it leaves them. Measured at a slab with the porosities 0.7, 0.4 and 0.25: 0.99 to 1.02
+of this.
+
+**Code:** `porous_side()` (ρ, **j** and **F** of a cell), `porous_link()` (P11) and `porous_surface()` (P10) in
+`flow_cell.hpp`. `porous_jump()` of the solvers calls them before the step ([time step](algorithms/time_step.md)).
 
 ### 5.6 Choosing K, ε and F_ε in lattice units
 
@@ -1195,7 +1235,7 @@ marks no cells: each step finds the part $\phi$ of every cell that the shape
 covers, so the medium does not jump from cell to cell. With the velocity of the
 body $\mathbf{u}_b = \mathbf{V} + \boldsymbol{\Omega}\times(\mathbf{x} - \mathbf{c})$
 and the relative velocity $\mathbf{w} = \mathbf{u} - \mathbf{u}_b$ a covered
-cell gets three things:
+cell gets four things:
 
 - **The drag** on the relative velocity,
   $\mathbf{D} = -\phi\,\rho\,\varepsilon\left(\nu/K + F_\varepsilon|\mathbf{w}|/\sqrt{K}\right)\mathbf{w}$,
@@ -1211,33 +1251,52 @@ cell gets three things:
   has the same in its own frame: after the collision the populations of a
   covered cell get
   $\omega\,w_i\,\rho\,\phi\,(1/\varepsilon - 1)\left[4.5\,(\mathbf{c}_i\cdot\mathbf{w})^2 - 1.5\,\mathbf{w}^2\right]$.
-  Mass and momentum of the cell do not change. Without this term the drag was
-  too high by 13 % at $\varepsilon = 0.7$ and by 42 % at $\varepsilon = 0.4$
-  (Re 100, Darcy number 10⁻²).
+  Mass and momentum of the cell do not change.
+- **The pressure on the solid.** The solid takes the part $1 - \varepsilon$ of the
+  pressure gradient, and $\varepsilon\,\nabla p$ stays for the fluid in the pores:
+  $\mathbf{P} = \phi\,(1 - \varepsilon)\,\nabla p$ with $p = \rho/3$, from the
+  densities of the neighbours.
 
 **The force on a porous shape.** `boundary_force(id)` and `Simulation.force(id)`
-return the drag of the fluid on the solid matrix: the sum over the cells of
-$\rho\,\varepsilon\left(\nu/K + F_\varepsilon|\mathbf{w}|/\sqrt{K}\right)\mathbf{w}$,
-times the covered part of the cell for a moving shape. For a zone at rest it is
-the momentum that the collision took from the fluid in the last step (momentum
-balance to 1.5 × 10⁻¹⁰). It holds the reaction to the inertia of the fluid in the
+return the force of the fluid on the solid matrix. It is the sum of two parts:
+
+- the drag, over the cells
+  $\rho\,\varepsilon\left(\nu/K + F_\varepsilon|\mathbf{w}|/\sqrt{K}\right)\mathbf{w}$,
+  times the covered part of the cell for a moving shape;
+- the pressure on the solid part: $-\mathbf{P}$ in the cells of a moving shape, the
+  force on the links through the surface for a zone at rest
+  ([methods §9](methods.md#9-porous-media-brinkmanforchheimer)).
+
+This is the momentum that the medium took from the fluid in the last step (balance in
+`test_porous_shapes.py`: 2 × 10⁻¹⁰). It holds the reaction to the inertia of the fluid in the
 pores, so a body on springs gets the mass of the matrix alone (`mass=`). With
 $K \to 0$ the motion tends to that of an immersed body with the mass of matrix
 plus fluid inside: 2.5 to 4.8 % in the displacement for Darcy numbers up to
 10⁻⁴.
 
-Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells (tests:
+Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells, if the row does not say otherwise (tests:
 `python/tests/test_porous_motion.py`, `test_porous_motion_refined.py`):
 
 | Check | Result |
 |---|---|
 | a shape with velocity 0 against the same shape marked on the cells: drag at Re 100, $\varepsilon = 1$ | +0.35 % (Darcy number 10⁻²), +0.78 % (10⁻³), +1.6 % (10⁻⁴) |
-| the same at $\varepsilon = 0.7$ and 0.4 | within 0.3 % |
-| the same at Re 20, Darcy numbers 10⁻² and 10⁻¹ | +0.3 % |
-| a shape that moves through fluid at rest against the shape at rest in a stream | within 0.2 % |
+| the same at $\varepsilon = 0.7$ | −0.8 % (Darcy number 10⁻²), +0.4 % (10⁻³), +1.6 % (10⁻⁴) |
+| the same at $\varepsilon = 0.4$ | −8.3 % (Darcy number 10⁻²), −0.8 % (10⁻³), +1.3 % (10⁻⁴) |
+| the same at Re 20, Darcy number 10⁻² | +0.3 % ($\varepsilon = 1$), +0.05 % (0.7), −1.1 % (0.4) |
+| a shape that moves through fluid at rest against the shape at rest in a stream | within 0.2 %; 2.1 % at $\varepsilon = 0.4$, Re 100, Darcy number 10⁻² |
 | noise of the force while the shape crosses cells (r.m.s. about a running mean, over the mean; measured with a prototype of the method), Darcy numbers 10⁻², 10⁻³, 10⁻⁴ | 1.3 × 10⁻⁴, 7.0 × 10⁻⁴, 1.4 × 10⁻³; with whole cells marked instead 3.3 × 10⁻³, 1.0 × 10⁻², 2.6 × 10⁻² |
-| cylinder that oscillates, KC = 5, Re 100, 16 against 32 cells per diameter: amplitude of the force | 0.1 % ($\varepsilon = 1$) and 0.6 % ($\varepsilon = 0.6$) at a Darcy number of 10⁻²; 6.5 % and 6.9 % at 10⁻⁴ |
-| in 3D on level 1 of a refined grid, a sphere of 16 cells of that level, $\varepsilon = 0.6$: with velocity 0 against the same sphere at rest; moving through fluid at rest against the stream | 0.13 %; 0.04 % |
+| cylinder that oscillates, KC = 5, Re 100, $\varepsilon = 1$, 16 against 32 cells per diameter: amplitude of the force | 0.1 % at a Darcy number of 10⁻², 6.5 % at 10⁻⁴ |
+| in 3D on level 1 of a refined grid, a sphere of 16 cells of that level, $\varepsilon = 0.6$: with velocity 0 against the same sphere at rest; moving through fluid at rest against the stream | 1.5 %; 0.04 % |
+| pressure jump at the faces of a slab over the exact one of §5.5, mean of both faces | zone at rest: 0.99 to 1.02; shape with velocity 0: 0.98 at $\varepsilon = 0.7$, 0.91 at 0.4, 0.80 to 0.85 at 0.25 |
+| a disc that moves through fluid at rest against the zone at rest in a stream: box of 6 × 4 diameters, 16 and 32 cells per diameter, $\varepsilon = 0.4$, Darcy number 0.08, with BGK, TRT, MRT and HRR | −3.2 to −1.8 % (Re below 0.2), −3.0 to +0.4 % (Re 3 and 6), −1.5 to +4.0 % (Re 13), −3.2 to +12 % (Re 26) |
+| the same at $\varepsilon = 0.25$, Darcy number 0.2, with TRT | −4.7 and −2.8 % (Re below 0.2), +7 % (Re 3), +10 % (Re 6), +16 % (Re 13), +25 % (Re 26) |
+| the same at Re 13 with 16, 32 and 64 cells per diameter, with TRT | +3.3, +1.7, +2.2 % at $\varepsilon = 0.4$; +16, +10, +13 % at 0.25 |
+
+**The edge in faster flow.** A zone at rest has a sharp edge and the exact pressure jump of §5.5. The edge of a
+shape that moves is one cell wide on every grid. At low porosity the jump there is too small, and a finer grid
+does not help ([known issue 64](known-issues.md)). It shows in the force when much fluid flows through the pores.
+The force can be too low (Re 100, $\varepsilon = 0.4$) or too high ($\varepsilon = 0.25$), and the error grows
+with the Reynolds number.
 
 **Limits.** A moving porous shape cannot be used together with checkpoints,
 sponge layers, finite-volume scalars, two fluids or the adjoint; each gives an
@@ -1319,13 +1378,15 @@ sim.body_force = (G, 0.0)                                        # acts as eps G
 ```
 
 ```
-flow rate per unit depth: clear fluid 1.3699e-02, in the block 1.3702e-02
-centre-line u: clear 5.132e-04, block 3.868e-04
+flow rate per unit depth: clear fluid 6.7285e-03, in the block 6.7301e-03
+centre-line u: clear 2.521e-04, block 1.895e-04
 dye total 1600.000 (start 1600: periodic in x, conserved)
 ```
 
 The flow rate through the block equals the one in clear fluid (to 2·10⁻⁴,
-the run is not fully steady): mass is conserved through the zone. Inside,
+the run is not fully steady): mass is conserved through the zone. By hand,
+with the parabola in the clear part, the Darcy–Brinkman profile in the block and a
+continuous pressure, the flow rate is 6.746e-03. Inside,
 the drag flattens the profile, so the centre-line velocity drops by a
 quarter. The dye total is conserved to the printed digits.
 
@@ -1507,6 +1568,8 @@ paper forms. None is a bug; they are choices to be aware of.
    porous model of Guo & Zhao (2005).
 6. **Effective viscosity $\nu_e = \nu$** in (P2) (§5.5).
 7. **Drag with the molecular ν** even with the Smagorinsky model (§5.2).
+8. **Pressure at the surface of a porous zone** (§5.5). (P2) has the pressure force $\nabla(\varepsilon p)$. The rule
+   (P10) adds $p\,\nabla\varepsilon$ there, the pressure on the solid part.
 
 ---
 

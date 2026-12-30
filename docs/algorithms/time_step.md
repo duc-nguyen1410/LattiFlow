@@ -1,4 +1,4 @@
-# One time step — `include/lattiflow/detail/time_step.hpp`
+# One time step — `detail/cell/flow_cell.hpp`, `detail/uniform/time_step.hpp`
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision)
 
@@ -47,6 +47,15 @@ flowchart TD
 Steps 1 and 2: the pre-collision populations `f[Q]` of one fluid cell.
 `stream()` pulls from the neighbours; with `General` it then calls
 `apply_boundaries()` for links that come from boundary cells.
+
+At the surface of a porous zone the populations also feel the pressure on the solid part
+([methods §9](../methods.md#9-porous-media-brinkmanforchheimer)). Few cells need this rule, `porous_surface()`,
+but inside the step it slows down all of them: a 3D flow between two walls (160³ cells, double precision),
+without any porous zone, ran at 755 instead of 4,380 million cells per second on an A100. So `porous_jump()`
+computes it before the step for the cells of a list (`CellValues` in `cell_values.hpp`), with two small kernels. The
+first, `porous_sides`, stores density, momentum and drag of each cell of the list (`PorousSide`). The second reads them
+for both ends of every link through the surface. `pull_cell()` then adds the stored result. Only the kernels with
+`Sources` ([below](#streamcollide--the-kernel)) do so.
 
 ## `flow_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, store, omega, fx, fy, fz, own_id, lev, rho, ux, uy, uz, links, model, ghost, extra, sponge)`
 
@@ -106,10 +115,12 @@ A finite-volume scalar has kernels of its own ([weno_scalar.md](weno_scalar.md))
 are of this kind, the flow takes the kernels with `Scalars = false`, which read the buoyancy as a
 part of the force.
 
-A third switch, `Sources`, is `true` when a force per cell, a sponge layer or
-a scalar source term is set (`set_body_force_field`, `set_sponge`,
-`set_scalar_source`). It selects a separate instantiation of the kernel that
-reads the force, the sponge rate and target and calls
+A third switch, `Sources`, is `true` when a force per cell, a sponge layer, a
+scalar source term, a stress on a free-slip face or a porous zone is set
+(`set_body_force_field`, `set_sponge`, `set_scalar_source`, `stress=` of a
+boundary, `add_porous`). It selects a separate instantiation of the kernel that
+reads the force, the sponge rate and target, holds the rule for the stress, adds
+the values of `porous_jump()`, and calls
 `ScalarSet::update_source()` instead of `update()`. Without them the kernel
 gets `ForcingBase`, `ScalarSetBase` and `NoSponge`: the same code and the
 same data as before these features existed, and the same speed.
@@ -128,11 +139,12 @@ $C\,\nabla\cdot\mathbf{u} = O(Ma^2)$ in this weakly compressible model.
 ## `step_cells()`: a short form for most cells
 
 The rules for boundaries are the longest part of the kernel, but only the
-cells beside a boundary cell need them. On a CPU all others take a short form:
+cells beside a boundary cell, and those in or beside a porous zone, need them.
+On a CPU all others take a short form:
 
 | Cells | `flags` | `own_ids` | `General` |
 |---|---|---|---|
-| no boundary cell among the $3^d - 1$ neighbours | `FluidIds`: the compiler leaves out all that belongs to boundaries | the ids, with all other cells marked as boundary cells | `false` without a force and scalars, else `true` |
+| not porous, and no boundary cell or porous cell among the $3^d - 1$ neighbours | `FluidIds`: the compiler leaves out all that belongs to boundaries | the ids, with all other cells marked as boundary cells | `false` without a force and scalars, else `true` |
 | the others | the ids | the ids | `true` |
 
 - **On a CPU** most of a step is arithmetic, and the short form saves most of

@@ -1,4 +1,4 @@
-# Collision — `include/lattiflow/detail/collision.hpp`
+# Collision — `include/lattiflow/detail/cell/collision.hpp`
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision), [§5](../methods.md#5-body-force-guo-forcing)
 

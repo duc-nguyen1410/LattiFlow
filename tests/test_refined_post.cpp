@@ -200,7 +200,7 @@ void matches_regular(Lattice l, Device d) {
   for (std::size_t k = 0; k < va.size(); ++k)
     largest = worst(largest, std::abs(va[k] - vb[k]) / std::max(std::abs(vb[k]), 1e-300));
   check(largest < 1e-12, "nusselt: largest relative difference %.2e", largest);
-  const double ec = std::max(
+  const double ec = worst(
       rel_diff(ref->time_covariance("velocity", "scalar:0", 0).values,
                reg->time_covariance("velocity", "scalar:0").values),
       rel_diff(ref->time_covariance("velocity", "velocity", 0).values,
@@ -250,7 +250,7 @@ Errors gradient_errors(Lattice l, Device d, int n, const std::string& what) {
         } else {
           const double gx = k * std::cos(k * X + 0.4) * std::cos(k * Y) * std::cos(k * Z);
           const double gy = -k * std::sin(k * X + 0.4) * std::sin(k * Y) * std::cos(k * Z);
-          err = std::max(std::abs(g.values[o] - gx), std::abs(g.values[cells + o] - gy)) / k;
+          err = worst(std::abs(g.values[o] - gx), std::abs(g.values[cells + o] - gy)) / k;
         }
         const double dist = std::min({std::abs(X - n / 2.0), X, n - X});  // periodic
         double& m = dist < 3 ? e.edge : X > n / 2.0 ? e.fine : e.coarse;

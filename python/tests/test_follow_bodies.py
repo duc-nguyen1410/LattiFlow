@@ -127,7 +127,7 @@ def test_new_blocks_change_neither_the_mass_nor_the_force(device, velocity, tmp_
             same.run(1)
             assert np.array_equal(s.body_position(body), same.body_position(twin))
             a, b = s.boundary_force(body)[0], same.boundary_force(twin)[0]
-            worst = max(worst, np.abs(a - b).max() / np.abs(b).max())
+            worst = np.maximum(worst, np.abs(a - b).max() / np.abs(b).max())
         assert levels_at(s, s.body_position(body), 5) == [2]
     print("changes", changed, "largest difference of the force one step later", worst)
     assert changed > 0 and worst < 1e-12
@@ -204,7 +204,7 @@ def test_each_shape_has_its_level(method):
         s.run(1)
         fixed.run(1)
         for mine, other in ((a, fa), (b, fb)):
-            worst = max(worst, np.abs(s.boundary_force(mine)[0] - fixed.boundary_force(other)[0]).max())
+            worst = np.maximum(worst, np.abs(s.boundary_force(mine)[0] - fixed.boundary_force(other)[0]).max())
     print("largest difference of a force to that with fixed blocks", worst)
     assert fixed.blocks == s.blocks and worst < 1e-13
 

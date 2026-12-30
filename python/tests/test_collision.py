@@ -188,7 +188,7 @@ def test_shear_layer_near_tau_half(collision, tau, time):
     for collision in ("bgk", "trt", "mrt", "hrr") if (lattice, collision) != ("D3Q27", "mrt")])
 @pytest.mark.parametrize("device", ["cpu"] + (["gpu"] if lattiflow.gpu_available() else []))
 def test_cells_away_from_walls(device, lattice, collision, refine):
-    """With and without a force, different kernels run (step_cells() in time_step.hpp): without
+    """With and without a force, different kernels run (step_cells() in step_cells.hpp): without
     one, a CPU steps the cells that have no boundary cell around them as in a periodic flow, and a
     GPU leaves out the force term. A force of 1e-30 changes nothing else: both runs agree to
     round-off, also with new walls."""

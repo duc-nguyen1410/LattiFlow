@@ -178,20 +178,28 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
+#ifdef LATTIFLOW_D2Q9
     case Lattice::D2Q9: return detail::make_refined<detail::D2Q9>(cfg, device, block_size);
-#ifdef LATTIFLOW_REFINED_3D
-    case Lattice::D3Q19: return detail::make_refined<detail::D3Q19>(cfg, device, block_size);
-    case Lattice::D3Q27: return detail::make_refined<detail::D3Q27>(cfg, device, block_size);
-#else
+#endif
+#ifdef LATTIFLOW_D3Q19
     case Lattice::D3Q19:
+#ifdef LATTIFLOW_REFINED_3D
+      return detail::make_refined<detail::D3Q19>(cfg, device, block_size);
+#endif
+#endif
+#ifdef LATTIFLOW_D3Q27
     case Lattice::D3Q27:
+#ifdef LATTIFLOW_REFINED_3D
+      return detail::make_refined<detail::D3Q27>(cfg, device, block_size);
+#endif
+#endif
+#if !defined(LATTIFLOW_REFINED_3D) && (defined(LATTIFLOW_D3Q19) || defined(LATTIFLOW_D3Q27))
       throw std::runtime_error(
           "lattiflow: this build of LattiFlow was configured with -DLATTIFLOW_REFINED_3D=OFF; "
           "rebuild with it ON to use 3D refined grids");
 #endif
-    case Lattice::Auto: break;  // resolved above
+    default: detail::throw_no_lattice(cfg.lattice);
   }
-  throw std::invalid_argument("lattiflow: unknown lattice");
 }
 
 std::vector<int> refined_block_sizes() {

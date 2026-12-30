@@ -857,8 +857,8 @@ def output_files():
     say(xc + size(t)[0] + 0.10, 4.76, "run.add_output(writer, schedule)", SLATE, 10.5, **MONO)
     say(xc, 1.92, "checkpoints", fs=11)
     rows = (
-        (4.25, BLUE, 'lf.VtkSeries("out/run")', ("run.pvd", "run_<step>.vti"),
-         (("ParaView: open run.pvd", INK, None),), "the whole grid, in lattice units"),
+        (4.25, BLUE, 'sim.vtk_series("out/run")', ("run.pvd", "run_<step>.vti"),
+         (("ParaView: open run.pvd", INK, None),), "the whole grid, in m, s and SI units"),
         (3.36, GREEN, 'runner.H5Series("out/flow", fields)', ("flow.h5", "flow.xdmf"),
          (("ParaView: open flow.xdmf", INK, None), ('runner.load_h5("out/flow")', GREEN, MONO)),
          "in the units of the simulation; needs h5py"),
@@ -887,7 +887,7 @@ def output_files():
     t3 = say(x, 0.66, "runner.EverySteps(500)", SLATE, 10.5, **MONO)
     t4 = say(x + size(t3)[0] + 0.10, 0.66, "or", GREY, 11)
     say(x + size(t3)[0] + 0.10 + size(t4)[0] + 0.10, 0.66, "runner.EveryTime(0.1)", SLATE, 10.5, **MONO)
-    say(xc, 0.40, "A single file without a runner, from a Solver: write_vtk(\"state.vti\"), save_checkpoint(\"state.chk\").",
+    say(xc, 0.40, "A single file without a runner: sim.write_vtk(\"state\"), sim.save_checkpoint(\"state.chk\").",
         GREY, 11)
 
 
@@ -1068,6 +1068,33 @@ def user_guide_map():
             say(xp + size(t)[0] + 0.08, ym - 0.13, more, fs=10.5)
         y -= h + 0.12
     say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
+
+
+@picture(3.85)
+def contact_angle():
+    """A drop on three walls, each with its contact angle (two-phase guide)."""
+    band(0.15, 3.70, "The contact angle: how the heavy fluid meets a wall, measured in the heavy fluid")
+    wide, high, R, y0 = 3.55, 1.62, 0.92, 1.42          # size of a panel, radius of the half disc, the wall
+    for k, (angle, what) in enumerate(((60, "the heavy fluid spreads"), (90, "the default"),
+                                       (120, "it draws together"))):
+        x0 = 0.42 + 3.80 * k
+        xm, t = x0 + wide / 2, np.radians(angle)
+        r = R * np.sqrt(np.pi / 2 / (t - np.sin(t) * np.cos(t)))     # the part of a circle with the area of the half disc
+        ax.add_patch(Rectangle((x0, y0), wide, high, fc=tint(BLUE, 0.10), ec="none", zorder=1))
+        a = np.linspace(-t, t, 181)
+        ax.fill(xm + r * np.sin(a), y0 + r * (np.cos(a) - np.cos(t)), color=BLUE, zorder=3, lw=0)
+        ax.plot([x0, x0 + wide], [y0, y0], color=INK, lw=5, zorder=4, solid_capstyle="butt")
+        xc = xm + r * np.sin(t)                          # where the interface meets the wall
+        ax.plot([xc, xc - 1.02 * np.cos(t)], [y0, y0 + 1.02 * np.sin(t)], color=RED, lw=2.0, zorder=6)
+        b = np.pi - np.linspace(0, t, 61)
+        ax.plot(xc + 0.40 * np.cos(b), y0 + 0.40 * np.sin(b), color="white", lw=2.0, zorder=6)
+        say(xc + 0.62 * np.cos(np.pi - t / 2), y0 + 0.62 * np.sin(np.pi - t / 2), f"{angle}°", "white", 13,
+            ha="center", weight="bold", zorder=7)
+        say(xm, y0 - 0.33, f"{angle}°: {what}", fs=12.5, ha="center", weight="bold")
+        say(xm, y0 - 0.63, f"contact_angle={angle}", SLATE, 12, ha="center", **MONO)
+    say(0.54, y0 + high - 0.20, "light fluid", fs=11.5, zorder=6)
+    say(0.42 + wide / 2, y0 + 0.17, "heavy fluid", "white", 11.5, ha="center", zorder=6)
+    code_after(2.75, 0.42, "In the call of the wall:", 'sim.set_boundary("y-", "wall", contact_angle=60)', SLATE)
 
 
 @picture(5.80)
@@ -1316,10 +1343,10 @@ def scalar_coupling():
     say(0.45 + size(t)[0] + 0.14, 0.48, "adds one scalar with its buoyancy term", GREY, 10.5)
 
 
-@picture(7.72)
+@picture(8.19)
 def code_layers():
     """The layers of the code from a script down to Kokkos, with the main files of each (code guide)."""
-    band(0.15, 7.57, "The layers of the code, from your script down to the GPU or the CPU")
+    band(0.15, 8.04, "The layers of the code, from your script down to the GPU or the CPU")
     x0, x1, xc = 0.45, W - 0.45, 3.05                    # the layers; the left end of the cards
 
     def layer(y, h, colour, name, path, cards=(), note="", more=""):
@@ -1330,7 +1357,7 @@ def code_layers():
         ym = y + h / 2
         say(x0 + 0.15, ym + (0.13 if path else 0), name, fs=11.5, weight="bold", zorder=6)
         say(x0 + 0.15, ym - 0.14, path, colour, 9, zorder=6, **MONO)
-        x, yk = xc, ym + (0.15 if more else 0)
+        x, yk = xc, y + h - 0.335 if more else ym
         for file, what in cards:
             a = say(x + 0.10, yk + 0.13, file, colour, 9.5, zorder=6, **MONO)
             b = say(x + 0.10, yk - 0.13, what, GREY, 9.5, zorder=6)
@@ -1339,29 +1366,31 @@ def code_layers():
                                         boxstyle="round,pad=0,rounding_size=0.06"))
             x += w + 0.14
         say(x + (0.06 if cards else 0), yk, note, fs=10, zorder=6)
-        say(xc, y + 0.17, more, GREY, 9.5, zorder=6)
+        say(xc, y + 0.17 + 0.10 * more.count("\n"), more, GREY, 9.5, zorder=6)
         if y > 1.0:                                      # it calls the layer below
             arrow((x0 + 0.55, y), (x0 + 0.55, y - 0.22), INK, lw=1.5, mutation_scale=9)
 
-    layer(6.42, 0.50, GREY, "your script", "")
-    say(xc, 6.67, "import lattiflow as lf      sim = lf.Simulation(...)      sim.run(time=...)", SLATE, 10,
+    layer(6.89, 0.50, GREY, "your script", "")
+    say(xc, 7.14, "import lattiflow as lf      sim = lf.Simulation(...)      sim.run(time=...)", SLATE, 10,
         zorder=6, **MONO)
-    layer(5.20, 1.00, BLUE, "Python package", "python/lattiflow/",
+    layer(5.45, 1.22, BLUE, "Python package", "python/lattiflow/",
           (("units.py", "Simulation: your units"), ("solver.py", "Solver: a regular grid"),
            ("refined.py", "RefinedSolver: a refined grid"), ("runner.py", "Runner: schedules, output")),
-          more="also preflight.py, post.py, viz.py, ecs.py, adjoint.py, optimize.py, shape.py, heat.py, geometry.py, "
-               "schemes.py")
-    layer(4.46, 0.52, SLATE, "bindings", "python/src/bindings.cpp",
+          more="your own terms: reactions.py and twelve files of ready formulas (bio.py, ocean.py, ...); checks: preflight.py,\n"
+               "combinations.py; results: post.py, viz.py; also geometry.py, schemes.py, ecs.py, adjoint.py, optimize.py, shape.py, heat.py")
+    layer(4.71, 0.52, SLATE, "bindings", "python/src/bindings.cpp",
           note="nanobind: a thin layer without logic; it makes the compiled module lattiflow._core")
-    layer(3.54, 0.70, GREEN, "public C++ API", "include/lattiflow/",
+    layer(3.79, 0.70, GREEN, "public C++ API", "include/lattiflow/",
           (("lattiflow.hpp", "Solver, Config, Boundary"), ("refined.hpp", "RefinedSolver"),
            ("geometry.hpp", "Mesh, Polygon, STL"), ("vtk.hpp", "VTK output")), note="no Kokkos here")
-    layer(2.62, 0.70, AMBER, "library, compiled once", "src/",
+    layer(2.87, 0.70, AMBER, "library, compiled once", "src/",
           (("lattiflow.cpp", "make_solver()"), ("*_instance.cpp.in", "one unit per lattice and precision"),
            ("*_advance.cpp.in", "kernels of the time step"), ("geometry.cpp, vtk.cpp", "STL, file writers")))
-    layer(1.70, 0.70, RED, "kernels", "include/lattiflow/detail/",
-          (("<step>.hpp", "one file per algorithm step"), ("time_step.hpp", "flow_cell(): one cell, one step"),
-           ("solver_impl.hpp", "the regular solver"), ("refined_impl.hpp", "the refined solver")))
+    layer(1.70, 0.95, RED, "kernels", "include/lattiflow/detail/",
+          (("cell/", "the physics of one cell, a file per step"), ("formula/", "your functions in a cell"),
+           ("uniform/", "the regular solver"), ("refined/", "the refined solver")),
+          more="cell/ and formula/ serve both solvers; also bodies/ (moving shapes), adjoint/ (gradients), "
+               "output/ (fields, checkpoints)")
     layer(0.78, 0.70, INK, "Kokkos", "", (("Kokkos::Cuda", "a GPU"), ("Kokkos::OpenMP", "the cores of a CPU")),
           note="the same kernel source runs on both")
     say(x0, 0.46, "Only src/ and include/lattiflow/detail/ see Kokkos: a C++ program includes lattiflow.hpp, links the "
@@ -1652,9 +1681,9 @@ def post_map():
     t = np.linspace(0, 1, 400)
     for x, title, lines, calls, code in (
             (0.40, "A mean over time", ("the mean in every cell, the", "fluctuations, the stresses"),
-             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging(["velocity"], every=10); run(1000)'),
-            (6.10, "A signal in time", ("one number every few steps,", "then its main frequency"),
-             ("post.dominant_frequency()", "post.time_spectrum()"), "monitor(energy=sim.kinetic_energy).run(1000, every=50)")):
+             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging("velocity", every=0.1); run(time=10)'),
+            (6.10, "A signal in time", ("the flow at one point, many", "times; its main frequency"),
+             ("post.dominant_frequency()", "post.time_spectrum()"), "run_probes(10, [(0.2, 0.1)], every=0.01)")):
         card(x, 1.02, 5.50, 1.95, RED, title)
         at = plot(x + 0.20, 1.45, 2.55, 1.06)
         if x < 1:                                        # the velocity in one cell, its samples, their mean and rms
@@ -1678,9 +1707,9 @@ def post_map():
         for k, call in enumerate(calls):
             say(x + 2.95, 1.90 - 0.20 * k, call, RED, 10.5, zorder=6, **MONO)
         say(x + 0.20, 1.22, code, INK, 10, zorder=6, **MONO)
-    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", "scalar:1") or an array of your own. Wall and obstacle cells are left out.',
+    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", the name of a scalar) or an array of your own. Wall and obstacle cells are left out.',
         fs=10.8)
-    say(0.40, 0.44, "With lf.Simulation the calls are on sim.solver, for example sim.solver.vorticity(), in lattice units.", GREY, 10.8)
+    say(0.40, 0.44, "With lf.Simulation: positions in m, times in s, results in SI units. An lf.Solver has the same names, in lattice units.", GREY, 10.8)
 
 
 def nine_numbers():
@@ -2172,6 +2201,222 @@ def shape_links():
         say(0.55 + size(t)[0], y, text, fs=11)
 
 
+@picture(7.35)
+def own_terms():
+    """Where a function of the user can go, and what the solver does with it."""
+    def equation(y, *parts):
+        """Parts (text, colour or None) in a row; returns the middle of each coloured part."""
+        t = [ax.text(0, y, s, fontsize=20, color=c or INK, va="center", zorder=5) for s, c in parts]
+        x = (W - sum(size(p)[0] + 0.14 for p in t)) / 2
+        middle = []
+        for p, (_, c) in zip(t, parts):
+            w = size(p)[0]
+            p.set_x(x)
+            if c:
+                ax.add_patch(FancyBboxPatch((x - 0.07, y - 0.25), w + 0.14, 0.5, zorder=4, fc=tint(c), ec=c,
+                                            lw=1.2, boxstyle="round,pad=0,rounding_size=0.08"))
+                middle.append(x + w / 2)
+            x += w + 0.14
+        return middle
+
+    band(2.50, 7.2, "Your terms in the equations")
+    x = equation(6.42, (r"$\partial_t \mathbf{u} + \mathbf{u}\cdot\nabla\mathbf{u} = -\nabla p/\rho + \nabla\cdot($", None),
+                 (r"$\nu$", BLUE), (r"$(\nabla\mathbf{u} + \nabla\mathbf{u}^T)) +$", None), (r"$\mathbf{a}$", RED), (r"$+$", None),
+                 (r"$\mathbf{b}$", AMBER), (r"$(C - C_0)$", None))
+    box(2.05, 5.28, BLUE, "viscosity: reads the shear rate,\nthe scalars, the position", "sim.set_viscosity(f)", to=(x[0], 6.17))
+    box(5.75, 5.20, RED, "force: reads the velocity, the\nscalars, position and time", "sim.set_body_force_field(",
+        "acceleration=lf.formula(f))", to=(x[1], 6.17))
+    box(9.72, 5.28, AMBER, "buoyancy of a scalar:\nreads the position", "sim.add_scalar(kappa, buoyancy=f)", to=(x[2], 6.17))
+    x = equation(4.22, (r"$\partial_t C + \mathbf{u}\cdot\nabla C = \kappa\nabla^2 C +$", None), (r"$R$", GREEN), (r"$+$", None),
+                 (r"$q$", PINK))
+    box(4.10, 3.22, GREEN, "reaction: reads the\nscalars, the position", 'sim.set_reaction("c", f)', to=(x[0], 3.97))
+    box(8.20, 3.22, PINK, "source: reads\nposition and time", 'sim.set_scalar_source("c",', "field=lf.formula(f))", to=(x[1], 3.97))
+
+    band(0.12, 2.35, "What happens with your function")
+    say(0.45, 1.72, "1. You write it.", weight="bold")
+    ax.text(0.45, 1.12, "def f(c):\n    return 2 * c * (1 - c)", fontsize=11.5, color=GREEN, va="center", linespacing=1.5, **MONO)
+    say(4.05, 1.72, "2. LattiFlow calls it once and", weight="bold")
+    say(4.05, 1.47, "writes down the operations.", weight="bold")
+    for k, s in enumerate(("2", "c", "\u00d7", "1", "c", "\u2212", "\u00d7")):
+        ax.add_patch(FancyBboxPatch((4.05 + 0.44 * k, 0.83), 0.36, 0.36, zorder=5, fc="white", ec=GREEN, lw=1.2,
+                                    boxstyle="round,pad=0,rounding_size=0.06"))
+        ax.text(4.23 + 0.44 * k, 1.01, s, fontsize=12, color=INK, ha="center", va="center", zorder=6)
+    say(4.05, 0.50, "7 operations; at most 64", GREY, 11)
+    say(8.05, 1.72, "3. Every cell does them with its own", weight="bold")
+    say(8.05, 1.47, "values, in every step, on the GPU too.", weight="bold")
+    for i in range(12):
+        for j in range(3):
+            c = np.exp(-((i - 5.5) ** 2 + 6 * (j - 1) ** 2) / 14)
+            ax.add_patch(Rectangle((8.05 + 0.28 * i, 0.38 + 0.28 * j), 0.28, 0.28, zorder=5, fc=tint(GREEN, 0.06 + 0.7 * c), ec="white", lw=1.2))
+    arrow((3.35, 1.05), (3.92, 1.05), INK, lw=1.8)
+    arrow((7.30, 1.05), (7.87, 1.05), INK, lw=1.8)
+
+
+@picture(6.76)
+def ready_formulas():
+    """The twelve modules of ready formulas: a sketch each, the name and the terms that they give."""
+    t = np.linspace(0, 1, 200)
+    X = Y = 0.0                                            # lower left corner of the sketch, 2.45 x 0.92 in
+
+    def line(x, y, colour, lw=1.9, ls="-"):
+        ax.plot(X + 2.45 * (0 * t + x), Y + 0.92 * (0 * t + y), color=colour, lw=lw, ls=ls, zorder=6)
+
+    def dot(x, y, r, colour, a=0.5, ec=None):
+        ax.add_patch(Circle((X + 2.45 * x, Y + 0.92 * y), r, fc=tint(colour, a), ec=ec or colour, lw=1.1, zorder=6))
+
+    def go(x0, y0, x1, y1, colour):
+        arrow((X + 2.45 * x0, Y + 0.92 * y0), (X + 2.45 * x1, Y + 0.92 * y1), colour)
+
+    def word(x, y, text, fs=10, colour=INK):
+        ax.text(X + 2.45 * x, Y + 0.92 * y, text, fontsize=fs, color=colour, ha="center", va="center", zorder=8)
+
+    def blood():
+        narrow = 0.27 * np.exp(-((t - 0.5) / 0.13) ** 2)
+        line(t, 0.95 - narrow, RED, 2.4)
+        line(t, 0.05 + narrow, RED, 2.4)
+        for x, y in ((0.07, 0.68), (0.10, 0.30), (0.24, 0.52), (0.37, 0.45), (0.50, 0.52), (0.63, 0.48), (0.77, 0.66), (0.80, 0.30), (0.93, 0.52)):
+            dot(x, y, 0.075, RED)
+
+    def mud():
+        line(0.05 + 0.92 * t, 0.04, GREY, 1.2)
+        line(0.05, 0.04 + 0.93 * t, GREY, 1.2)
+        line(0.08 + 0.88 * t, 0.17 + 0.78 * np.exp(-6 * t), BLUE)
+        line(0.08 + 0.88 * t, 0.43, GREY, 1.6, "--")
+        line(0.08 + 0.88 * t, 0.12 + 0.72 * t ** 0.8, AMBER)
+        word(0.60, 0.97, "viscosity over shear rate", 9, GREY)
+
+    def fluids():
+        for k, (name, colour) in enumerate((("water", BLUE), ("air", SLATE), ("glycerine", AMBER), ("oil", GREEN))):
+            dot(0.12 + 0.255 * k, 0.62, 0.22, colour, 0.35)
+            word(0.12 + 0.255 * k, 0.10, name)
+
+    def chemicals():
+        for x, name, colour in ((0.12, "a", BLUE), (0.42, "b", AMBER), (0.88, "p", GREEN)):
+            dot(x, 0.5, 0.25, colour, 0.35)
+            word(x, 0.5, name, 14)
+        word(0.27, 0.5, "+", 16)
+        go(0.57, 0.5, 0.74, 0.5, INK)
+
+    def populations():
+        line(t, 0.50 + 0.38 * np.sin(4 * np.pi * t), GREEN)
+        line(t, 0.42 + 0.28 * np.sin(4 * np.pi * t - 1.3), RED)
+        word(0.20, 0.99, "prey", 10, GREEN)
+        word(0.89, 0.80, "predators", 10, RED)
+
+    def spots():
+        for i in range(8):
+            for j in range(3):
+                dot(0.07 + 0.118 * i + 0.055 * (j % 2), 0.16 + 0.34 * j, 0.075 + 0.04 * ((3 * i + 5 * j) % 4) / 3, PINK, 0.55)
+
+    def sea():
+        line(t, 0.76 + 0.07 * np.sin(10 * np.pi * t), BLUE, 2.4)
+        go(0.10, 0.99, 0.42, 0.99, SLATE)
+        word(0.56, 0.99, "wind", 10, SLATE)
+        for k in range(5):
+            go(0.18, 0.57 - 0.125 * k, 0.24 + 0.62 * np.exp(-0.55 * k), 0.57 - 0.125 * k, BLUE)
+
+    def mantle():
+        a = np.pi * (0.08 + 0.84 * t)
+        for r, colour in ((0.34, RED), (0.95, BLUE)):
+            ax.plot(X + 1.22 + r * np.cos(a), Y + 0.02 + r * np.sin(a), color=colour, lw=2.4, zorder=6)
+        for b in np.pi * np.array((0.18, 0.39, 0.61, 0.82)):
+            arrow((X + 1.22 + 0.84 * np.cos(b), Y + 0.02 + 0.84 * np.sin(b)), (X + 1.22 + 0.46 * np.cos(b), Y + 0.02 + 0.46 * np.sin(b)), AMBER)
+
+    def smoke():
+        line(t, 0.02, GREY, 1.6)
+        for y in (0.13, 0.33, 0.53, 0.73, 0.93):
+            go(0.03, y, 0.03 + 0.27 * np.log(1 + 20 * y) / np.log(21), y, SLATE)
+        ax.add_patch(Rectangle((X + 0.95, Y + 0.02), 0.26, 0.46, fc=tint(AMBER, 0.5), ec=AMBER, lw=1.2, zorder=7))
+        for k in range(7):
+            dot(0.45 + 0.078 * k, 0.60 + 0.06 * np.sin(1.4 * k), 0.05 + 0.028 * k, GREY, 0.28, "none")
+
+    def heat():
+        line(t, 0.03, RED, 4)
+        line(t, 0.97, RED, 4)
+        for x in (0.2, 0.4, 0.6, 0.8):
+            go(x, 0.10, x, 0.38, RED)
+            go(x, 0.90, x, 0.62, RED)
+        go(0.03, 0.5, 0.97, 0.5, BLUE)
+
+    def grains():
+        for i in range(8):
+            for j in range(6):
+                dot(0.25 + 0.0645 * i + 0.032 * (j % 2), 0.10 + 0.155 * j, 0.074, AMBER, 0.45)
+        go(0.01, 0.5, 0.20, 0.5, BLUE)
+        go(0.81, 0.5, 1.0, 0.5, BLUE)
+
+    def mixer():
+        for i in range(24):
+            for j in range(10):
+                c = 0.5 * (1 + np.tanh((j - 4.5) / (0.3 + 0.28 * i)))
+                rgb = [c * int(BLUE[k:k + 2], 16) / 255 + (1 - c) * int(AMBER[k:k + 2], 16) / 255 for k in (1, 3, 5)]
+                ax.add_patch(Rectangle((X + 2.45 * i / 24, Y + 0.12 + 0.068 * j), 2.45 / 24 + 0.01, 0.075, fc=rgb, ec="none", zorder=6))
+
+    terms = {"viscosity": BLUE, "buoyancy": AMBER, "reaction": GREEN, "source": PINK, "boundary": SLATE, "properties": GREY, "resistance": RED,
+             "drift": RED}
+    tiles = ((blood, "Blood", "bio", "viscosity boundary"), (mud, "Paint, mud, polymers", "rheology", "viscosity"),
+             (fluids, "Water, air, oil", "materials", "properties"), (chemicals, "Chemistry", "chemistry", "reaction"),
+             (populations, "Populations, plankton", "ecology", "reaction"), (spots, "Patterns and fronts", "patterns", "reaction"),
+             (sea, "The sea surface", "ocean", "boundary drift buoyancy"), (mantle, "The Earth's mantle", "geo", "viscosity buoyancy"),
+             (smoke, "Wind and smoke", "atmosphere", "boundary source"), (heat, "Heating and cooling", "energy", "boundary source"),
+             (grains, "Filters, packed beds", "porous", "resistance reaction"), (mixer, "Small channels", "microfluidics", "boundary"))
+    for k, (sketch, title, module, gives) in enumerate(tiles):
+        x0, y0 = 0.17 + 2.955 * (k % 4), 4.58 - 2.225 * (k // 4)
+        ax.add_patch(FancyBboxPatch((x0, y0), 2.79, 2.08, zorder=0, fc=PANEL, ec="none", boxstyle="round,pad=0,rounding_size=0.12"))
+        ax.text(x0 + 0.17, y0 + 1.85, title, fontsize=12.5, color=INK, weight="bold", va="center")
+        ax.text(x0 + 2.62, y0 + 0.24, module, fontsize=10.5, color=INK, ha="right", va="center", **MONO)
+        X, Y = x0 + 0.17, y0 + 0.60
+        sketch()
+        x = x0 + 0.17
+        for g in gives.split():
+            x += size(ax.text(x, y0 + 0.24, g, fontsize=9.4, color=terms[g], va="center", weight="bold"))[0] + 0.08
+
+
+@picture(7.3)
+def formula_steps():
+    """A function of the user: the list of operations, the stack of one cell, its place in a time step (algorithms/formula)."""
+    def chip(x, y, text, colour=GREEN, w=0.52):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - 0.17), w, 0.34, zorder=5, fc="white", ec=colour, lw=1.2,
+                                    boxstyle="round,pad=0,rounding_size=0.06"))
+        ax.text(x, y, text, fontsize=11.5, color=INK, ha="center", va="center", zorder=6)
+
+    band(2.95, 7.15, "One cell with c = 0.5 works through the list")
+    ax.text(0.45, 6.33, "0.2 * c * (1 - c)", fontsize=13, color=GREEN, va="center", **MONO)
+    say(3.25, 6.33, "the function, called once with stand-ins, leaves this list:", GREY)
+    at = [2.45 + 1.33 * k for k in range(7)]
+    say(0.45, 5.70, "operation")
+    say(0.45, 4.95, "waiting values")
+    say(0.45, 4.70, "after it", )
+    stacks = (("0.2",), ("0.5", "0.2"), ("0.1",), ("1", "0.1"), ("0.5", "1", "0.1"), ("0.5", "0.1"), ("0.05",))
+    for k, (o, stack) in enumerate(zip(("0.2", "c", "\u00d7", "1", "c", "\u2212", "\u00d7"), stacks)):
+        chip(at[k], 5.70, o)
+        if k:
+            arrow((at[k - 1] + 0.36, 5.70), (at[k] - 0.36, 5.70), GREY, lw=1.2)
+        for i, v in enumerate(reversed(stack)):
+            last = k == 6
+            ax.add_patch(Rectangle((at[k] - 0.40, 3.62 + 0.42 * i), 0.80, 0.42, zorder=5, fc=tint(GREEN if last else BLUE, 0.2 if last or i == len(stack) - 1 else 0.07),
+                                   ec=GREEN if last else BLUE, lw=1.2))
+            ax.text(at[k], 3.83 + 0.42 * i, v, fontsize=11.5, color=INK, ha="center", va="center", zorder=6)
+    ax.plot([at[0] - 0.62, at[-1] + 0.62], [3.62, 3.62], color=INK, lw=1.2, zorder=6)
+    say(0.45, 3.25, "A number or a value of the cell goes on top. An operation takes two values from the top and puts its result there.", GREY, 11)
+
+    band(0.12, 2.80, "Where each term is evaluated in a time step")
+    parts = (("before the step", "arrays per cell", PINK, "source\nforce", "position and time of the\nnew level; velocity and\nscalars: G\u2099 + G\u2099\u208b\u2081 \u2212 G\u2099\u208b\u2082"),
+             ("before the step", "relaxation rate per cell", BLUE, "viscosity", "scalars, position, shear\nrate of the step before"),
+             ("flow", "streaming, walls, collision", GREY, "", "writes the shear rate\nfor the next step"),
+             ("scalars", "streaming, walls, collision", GREEN, "reaction", "value of this step,\nsolved in the cell with\ntwo evaluations"))
+    for k, (title, what, colour, term, reads) in enumerate(parts):
+        x = 0.42 + 2.86 * k
+        ax.add_patch(FancyBboxPatch((x, 0.36), 2.52, 1.92, zorder=4, fc="white", ec=colour, lw=1.4, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + 0.14, 2.05, title, weight="bold", zorder=6)
+        say(x + 0.14, 1.79, what, GREY, 10.5, zorder=6)
+        if term:
+            say(x + 0.14, 1.40, term.replace("\n", ", "), colour, 12, weight="bold", zorder=6)
+        ax.text(x + 0.14, 0.84, reads, fontsize=10.5, color=INK, va="center", linespacing=1.35, zorder=6)
+        if k:
+            arrow((x - 0.31, 1.32), (x - 0.03, 1.32), INK, lw=1.8)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
@@ -2243,6 +2488,55 @@ def adaptive_refinement():
         say(x + 0.26, yb + e - 0.40 - 0.27 * k, text)
     say(x, 0.60, "Density and momentum are the same")
     say(x, 0.36, "before and after a change")
+
+
+@picture(5.30)
+def vessel_steps():
+    """The set-up of examples/branching_vessel.py: surface, openings, blocks (vessel_blocks.txt; the one solid block
+    that is stored for all blocks without fluid is left out)."""
+    band(0.15, 5.15, "A vessel in three steps: its surface, its ends, its grid")
+    rows = np.loadtxt(HERE / "vessel_blocks.txt")
+    blocks, line, cuts = (rows[rows[:, 0] == k, 1:] for k in range(3))
+    blocks = blocks[1:]
+    s, y0, solid = 0.0735, 1.12, tint(SLATE, 0.30)                 # inches per mm; lower edge; colour of the solid
+
+    def vessel(k, colour, **more):
+        x0 = 0.42 + 3.84 * k + s * 3.75
+        ax.fill(x0 + s * line[:, 0], y0 + s * (line[:, 1] + 20.05), fc=colour, ec=INK, lw=1.2, **more)
+        return lambda x, y: (x0 + s * x, y0 + s * (y + 20.05))
+
+    for k, title, code, below in (
+            (0, "1  The surface", 'add_geometry(vessel, fluid="inside")', ("a closed surface of triangles, for", "example an STL file from a scan")),
+            (1, "2  The ends", "add_opening(centre, normal, radius, ...)", ("a flat cut in any direction; the normal", "points into the vessel")),
+            (2, "3  The grid", "lf.Simulation(..., refine=[])", ("only the blocks at the vessel are stored:", "112 of 624, each with 16 × 16 × 16 cells"))):
+        x = 0.42 + 3.84 * k
+        say(x, 4.52, title, fs=13, weight="bold")
+        say(x, 4.22, code, BLUE, 10.5, **MONO)
+        ax.add_patch(Rectangle((x, y0), 48 * s, 39 * s, fc="white" if k == 2 else solid, ec=tint(SLATE, 0.6), lw=0.8, zorder=1))
+        say(x, 0.80, below[0])
+        say(x, 0.54, below[1])
+
+    at = vessel(0, tint(BLUE, 0.30), zorder=3)
+    say(*at(1.0, 0), "fluid", fs=11, zorder=5)
+    say(*at(1.0, 12.5), "solid", fs=11, zorder=5)
+
+    at = vessel(1, tint(BLUE, 0.30), zorder=3)
+    for x, y, r, p, q in cuts:
+        behind = np.array([(0, 1.5 * r), (0, -1.5 * r), (-3.5, -1.5 * r), (-3.5, 1.5 * r)]) @ np.array([(p, q), (-q, p)])
+        ax.fill(*at(x + behind[:, 0], y + behind[:, 1]), fc=solid, ec="none", zorder=4)
+        ax.plot(*at(x + np.array([-1.5, 1.5]) * r * -q, y + np.array([-1.5, 1.5]) * r * p), color=RED, lw=2.4, zorder=6)
+        arrow(at(x, y), at(x + 5 * p, y + 5 * q), RED, lw=1.6)
+    say(*at(-2.6, -4.4), "velocity=", BLUE, 10.5, zorder=8, **MONO)
+    say(*at(43.6, -1.3), "pressure=", BLUE, 10.5, ha="right", zorder=8, **MONO)
+    say(*at(1.0, 3.6), "normal", RED, 11, zorder=8)
+
+    at = vessel(2, tint(BLUE, 0.45), zorder=4)
+    for i in range(16):
+        for j in range(13):
+            ax.add_patch(Rectangle(at(3 * i - 3.75, 3 * j - 20.05), 3 * s, 3 * s, fc="none", ec=tint(SLATE, 0.28), lw=0.6, zorder=2))
+    for x, y, e, *_ in blocks:
+        ax.add_patch(Rectangle(at(x, y), e * s, e * s, fc=tint(GREEN, 0.20), ec=GREEN, lw=1.0, zorder=3))
+    say(*at(-2.6, 12.5), "not stored", GREY, 11, zorder=5)
 
 
 if __name__ == "__main__":

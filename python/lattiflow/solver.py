@@ -12,6 +12,7 @@ import warnings as _warnings
 import numpy as _np
 
 from . import _core
+from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
 
 FLUID = 0
@@ -42,12 +43,39 @@ def _experimental(feature: str, stacklevel: int = 3) -> None:
         ExperimentalWarning, stacklevel=stacklevel)
 
 
+def _real_cores() -> int | None:
+    """Processor cores that this program may use; the two hardware threads of a core count once."""
+    if _sys.platform == "win32":
+        import ctypes
+        get, size = ctypes.WinDLL("kernel32").GetLogicalProcessorInformationEx, ctypes.c_ulong(0)
+        get(0, None, ctypes.byref(size))  # 0: one record per core; the record's length is its second number
+        records = ctypes.create_string_buffer(size.value)
+        if not get(0, records, ctypes.byref(size)):
+            return None
+        cores = at = 0
+        while at < size.value:
+            at += _struct.unpack_from("I", records, at + 4)[0]
+            cores += 1
+        return cores or None
+    try:
+        siblings = set()
+        for cpu in _os.sched_getaffinity(0):
+            with open(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list") as f:
+                siblings.add(f.read())
+        return len(siblings) or None
+    except (AttributeError, OSError):
+        return None
+
+
 def initialize(num_threads: int | None = None, device_id: int | None = None,
                args: tuple[str, ...] | list[str] = ()) -> None:
     """Start the compute backend. Optional: it starts automatically.
 
-    num_threads: CPU (OpenMP) threads. Small grids run faster with few threads.
-        Defaults to the ``LATTIFLOW_NUM_THREADS`` environment variable if set.
+    num_threads: CPU threads. The default is one thread per processor core (two hardware
+        threads of a core count once), or the number in the environment variable
+        ``LATTIFLOW_NUM_THREADS`` or, on Linux, ``OMP_NUM_THREADS``. The threads wait for each
+        other in every time step: if a small grid runs slowly while other programs are busy,
+        give fewer threads, e.g. ``num_threads=6``.
 
     device_id: which GPU to use.
     args: extra Kokkos options, e.g. ``["--kokkos-print-configuration"]``.
@@ -56,11 +84,19 @@ def initialize(num_threads: int | None = None, device_id: int | None = None,
     a = list(args)
     if num_threads is None and _os.environ.get("LATTIFLOW_NUM_THREADS"):
         num_threads = int(_os.environ["LATTIFLOW_NUM_THREADS"])
+    windows = _sys.platform == "win32"
+    given = ("KOKKOS_NUM_THREADS",) if windows else ("KOKKOS_NUM_THREADS", "OMP_NUM_THREADS")
+    if num_threads is None and not any(_os.environ.get(k) for k in given) \
+            and not any("threads" in x for x in a):
+        num_threads = _real_cores()
     if num_threads:
         a.append(f"--kokkos-num-threads={int(num_threads)}")
     if device_id is not None:
         a.append(f"--kokkos-device-id={int(device_id)}")
     _core.initialize(a)
+    if windows:  # a waiting thread sleeps for microseconds, which Windows rounds up to 15 ms without this
+        import ctypes
+        ctypes.WinDLL("winmm").timeBeginPeriod(1)
 
 
 def finalize() -> None:
@@ -339,7 +375,7 @@ def _scalar_args(kind, scalar, scalar_bc):
 
 
 def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_length, amplitude,
-                  scalar_transfer, stress=None):
+                  scalar_transfer, stress, contact_angle):
     """add_boundary (id None) and update_boundary of both solvers; returns the id.
 
     A velocity field (Solver: shape (dim, *shape)) or a callable of the cell
@@ -354,23 +390,65 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
         if not callable(profile) and _np.shape(profile) != (sim.dim,) + sim.shape:
             raise ValueError(f"a velocity profile must have shape {(sim.dim,) + sim.shape}, the "
                              f"components first; got {_np.shape(profile)}")
+    _combinations.adding(sim, *_combinations.boundary_keys(kind, profile is not None))
     a0 = amplitude(sim.time_step) if callable(amplitude) else amplitude
     args = [kind.lower(), _vec3(velocity, sim.dim), float(density), sbc, sval,
             float(slip_length), float(a0), transfer]
-    if stress is not None:
-        if not _np.isfinite(stress).all():
-            raise ValueError(f"the stress must be finite, got {stress!r}")
-        args.append(_vec3(stress, sim.dim))
+    if not _np.isfinite(stress).all():
+        raise ValueError(f"the stress must be finite, got {stress!r}")
+    args += [_vec3(stress, sim.dim), float(contact_angle)]
     if id is None:
         id = sim._c.add_boundary(*args)
     else:
         sim._c.update_boundary(int(id), *args)
     id = int(id)
+    sim._contact_angles[id] = args[-1]
     sim._amplitudes.pop(id, None)
     if callable(amplitude):
         sim._amplitudes[id] = (amplitude, args)
     if profile is not None:
         sim._set_profile(id, profile)
+        sim._in_use.add("profile")
+    return id
+
+
+def _check_wetted(contact_angle, method, porosity):
+    if contact_angle != 90 and (method.lower() != "staircase" or porosity is not None):
+        raise ValueError('add_geometry: contact_angle is for a solid body with method="staircase", '
+                         "the only one that works with two fluids")
+
+
+def _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity) -> bool:
+    """Whether a shape of add_geometry has the fluid inside; what does not go with it is an error."""
+    if fluid not in ("outside", "inside"):
+        raise ValueError(f'add_geometry: fluid is "outside" or "inside" of the shape, got {fluid!r}')
+    if fluid == "inside" and porosity is not None:
+        raise ValueError('add_geometry: a shape with fluid="inside" is not porous; add the porous part as '
+                         "a shape of its own")
+    if fluid == "inside" and (str(method).lower() == "ibm" or any(
+            a is not None for a in (velocity, angular_velocity, spring))):
+        raise ValueError('add_geometry: a shape with fluid="inside" does not move: no velocity, '
+                         'angular_velocity, spring or method="ibm"')
+    return fluid == "inside"
+
+
+_NO_VESSEL = ('mark_opening: an opening is cut into a vessel: add that first, add_geometry(shape, fluid="inside") '
+              "(on a regular grid after setting geometry, which removes it)")
+
+
+def _behind_opening(centre, normal, radius, x, y, z, wall=False):
+    """The cells of an opening as the solver marks them (geometry.hpp, opening_cell). ``wall``: those and
+    the layer around and behind them, where fluid becomes wall."""
+    d = [p - c for p, c in zip((x, y, z), centre)]
+    s = sum(a * b for a, b in zip(d, normal))
+    more = 2.0 if wall else 0.0
+    return (s <= 1e-3) & (s >= -2.0 - more) & (sum(a * a for a in d) - s * s <= (radius + more)**2)
+
+
+def _wetted(sim, id, contact_angle):
+    """The body ``id`` of add_geometry with its contact angle."""
+    if contact_angle != 90:
+        sim.update_boundary(id, contact_angle=contact_angle)
     return id
 
 
@@ -430,7 +508,7 @@ def _reset_timed(sim):
 def _checkpoint_viscosity(path):
     """The viscosity (lattice units) that a checkpoint ends with, or None: a file of a version
     before 0.4.0. The last 33 bytes: the text "viscosity", the number, the end mark
-    (detail/checkpoint.hpp)."""
+    (detail/output/checkpoint.hpp)."""
     tag = _struct.pack("=Q", 9) + b"viscosity"
     with open(path, "rb") as f:
         f.seek(-33, 2)
@@ -539,14 +617,16 @@ class VtkSeries:
     """
 
     def __init__(self, prefix, fields=_VTK_DEFAULT, precision: str = "single",
-                 spacing=1.0, origin=0.0, dt: float = 1.0, extra=()):
+                 spacing=1.0, origin=0.0, dt: float = 1.0, extra=(), _units=()):
         f, single, sp, og = _vtk_args(fields, precision, spacing, origin, extra)
-        self._c = _core.VtkSeries(str(prefix), f, single, sp, og, float(dt))
+        self._c = _core.VtkSeries(str(prefix), f, single, sp, og, float(dt), _units)
 
     def write(self, solver) -> str:
-        """Write the solver's current state; returns the .vti path (a
-        :class:`RefinedSolver` writes a .vtm, see :meth:`RefinedSolver.write_vtk`)."""
-        return self._c.write(solver._c)
+        """Write the current state of ``solver``; returns the .vti path (a
+        :class:`RefinedSolver` writes a .vtm, see :meth:`RefinedSolver.write_vtk`).
+        ``solver`` can be a :class:`Simulation`: the file is in SI units if the series
+        comes from :meth:`Simulation.vtk_series`, else in lattice units."""
+        return self._c.write(getattr(solver, "solver", solver)._c)
 
     @property
     def pvd_path(self) -> str:
@@ -631,8 +711,8 @@ class Solver:
         (docs/user-guide/grid-refinement.md lists them).
     block_size : int, optional
         Only with ``refine``: cells per block edge, 16 (default), 32 or 64;
-        ``shape`` must be a multiple of it. A build from source has 32 and
-        64 only if configured with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
+        ``shape`` must be a multiple of it. 32 and 64 need a build from
+        source with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
     """
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
@@ -683,13 +763,26 @@ class Solver:
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
         self._kinds = {}        # boundary id -> kind
+        self._contact_angles = {}  # boundary id -> contact angle of two fluids
+        self._in_use = set()    # features that leave no other trace here (combinations.py)
+        self._moving_bodies = set()
+        self._timed_sources = set()  # scalars with a source formula that reads the time
+        self._force_field = False  # a force per cell is set
         self._run_seconds, self._mlups = 0.0, None  # of the last run()
         self._amplitudes = {}   # id -> (amplitude(t), arguments): time-dependent inlets
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
         self._geometry_set = False
+        self._vessel = False    # a shape with the fluid inside was added
         self._porous_at_rest = {}  # zone id -> (shape, scale, offset) of a porous shape at rest
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
+        self._reactions = {}    # scalar index -> its reaction (set_reaction)
+        self._viscosity = None  # the formula of set_viscosity, and the message to give once
+        self._viscosity_note = None
+        self._force_formula = None  # the formula of set_body_force_field
+        self._drag_seen = True      # its drag has been compared with the limit (reactions.py)
+        self._reaction_seen = True  # the speed of the reactions too
+        self._buoyancy_fields = set()  # scalars with a buoyancy per cell
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._sponge_args = None    # the sponge layer as passed to the C++ solver (set_sponge)
         self._drag = self._rotation = None
@@ -752,7 +845,7 @@ class Solver:
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
                      slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                     stress=(0.0, 0.0, 0.0)) -> int:
+                     stress=(0.0, 0.0, 0.0), contact_angle: float = 90.0) -> int:
         """Register a boundary behaviour and return its cell id (1..127).
 
         kind: "wall" (no-slip; give ``velocity`` for a moving wall),
@@ -795,24 +888,28 @@ class Solver:
               edge cell of a wall the fluid lacks half of the component that
               points at the wall, and the total mass can drift
               (docs/source-sponge-guide.md section 8.1).
+        contact_angle: only for "wall", with two fluids
+              (:meth:`add_phase_field`): the angle in degrees, between 0 and
+              180, at which the interface meets the wall at rest, measured in
+              the heavy fluid. Below 90 the heavy fluid spreads on the wall.
         """
         self._check_velocity(velocity)
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc, slip_length,
-                           amplitude, scalar_transfer, stress)
+                           amplitude, scalar_transfer, stress, contact_angle)
         self._note_kind(id, kind)
         return id
 
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                        stress=(0.0, 0.0, 0.0)) -> None:
+                        stress=(0.0, 0.0, 0.0), contact_angle: float = 90.0) -> None:
         """Change a registered boundary (e.g. ramp an inlet) between runs. The
         arguments are those of :meth:`add_boundary`; what is not given goes back
-        to its default, also ``stress``. An inlet profile stays until a new one
+        to its default, also ``stress`` and ``contact_angle``. An inlet profile stays until a new one
         is given."""
         self._check_velocity(velocity)
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
-                      amplitude, scalar_transfer, stress)
+                      amplitude, scalar_transfer, stress, contact_angle)
         self._note_kind(id, kind)
         self._reference_runs = {}
 
@@ -843,7 +940,8 @@ class Solver:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None, max_level: int | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None,
+                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -912,6 +1010,24 @@ class Solver:
             :meth:`RefinedSolver.add_geometry`). This grid is regular: giving
             it is an error.
 
+        contact_angle: with two fluids (:meth:`add_phase_field`), as in
+            :meth:`add_boundary`; only for ``method="staircase"``, the bodies
+            that work with them.
+
+        fluid: "outside" (default: the shape is a body in the flow) or
+            "inside": the shape is a vessel, e.g. the surface of an artery.
+            The fluid is inside it, and every cell whose centre is outside it
+            is solid, up to the faces of the box; also cells of an earlier
+            inlet or outlet there. The wall is at its exact position as for
+            a body (``method`` "auto", "interpolated" or "staircase"), and
+            :meth:`boundary_force` gives the force of the fluid on it. The
+            surface must be closed, but its ends may be open where they are
+            cut flat: they get a flat lid. Where the flow enters or leaves
+            through a face of the box, let the shape reach beyond that face;
+            for any other place see :meth:`mark_opening`. The vessel
+            does not move and is not porous. One vessel per grid: a second
+            one would make the first solid.
+
         Call after setting ``geometry`` (which replaces bodies too).
         """
         if max_level is not None:
@@ -919,6 +1035,10 @@ class Solver:
                              "adaptive refinement, and this solver has a regular grid: give refine=[] "
                              "to Solver and call set_adaptive_refinement() "
                              '(lattiflow.Simulation: refine="adaptive")')
+        _check_wetted(contact_angle, method, porosity)
+        vessel = _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity)
+        key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
+        _combinations.adding(self, *[key] * (key is not None))
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
@@ -941,6 +1061,7 @@ class Solver:
                 self._move_porous(zone, velocity, angular_velocity, spring)
             else:
                 self._c.mark_porous(zone, _np.ascontiguousarray(mask, dtype=_np.uint8).ravel())
+            self._in_use.add(key)
             return zone
         if permeability is not None or forchheimer is not None:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
@@ -955,17 +1076,50 @@ class Solver:
                 spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0, 3)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
-                                           float(scale), off, method, v, w, sp, dof)
+                                           float(scale), off, method, v, w, sp, dof, vessel)
+            self._vessel |= vessel
             if spring is not None:
                 _experimental("A spring-mounted body in 3D")
-            return id
+            self._in_use |= {key} - {None}
+            self._note_motion(id, v, w, spring)
+            return _wetted(self, id, contact_angle)
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
         sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2, 2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                          off, method, v, w, sp, dof)
-        return id
+                                          off, method, v, w, sp, dof, vessel)
+        self._vessel |= vessel
+        self._in_use |= {key} - {None}
+        self._note_motion(id, v, w, spring)
+        return _wetted(self, id, contact_angle)
+
+    def mark_opening(self, id: int, centre, normal, radius: float) -> None:
+        """Let fluid in or out of a vessel (``fluid="inside"`` of
+        :meth:`add_geometry`, added before) through a flat cut in any
+        direction, e.g. at the end of a branch of an artery::
+
+            wall = sim.add_geometry("artery.stl", fluid="inside")
+            inlet = sim.add_boundary("velocity", velocity=(0.03, 0.04, 0.0))
+            sim.mark_opening(inlet, centre=(10, 12, 40), normal=(0.6, 0.8, 0.0), radius=8)
+
+        ``id`` comes from :meth:`add_boundary`, of the kind "velocity" or
+        "pressure". ``centre`` and ``radius``: the cut is a disc (2D: a line,
+        ``radius`` is half its length), in cells; it may be larger than the
+        vessel there. ``normal``: direction across the cut that points into
+        the vessel, of any length.
+
+        The cells up to 2 cells behind the cut become the inlet or outlet. The
+        vessel may end at the cut or go on behind it; what lies further behind
+        is closed off by a wall and stays at rest. An inlet or outlet that is not along an axis is a
+        staircase of cells: its place is right to about half a cell, the
+        amount of fluid through it is not affected by that.
+        """
+        if not self._vessel:
+            raise RuntimeError(_NO_VESSEL)
+        self._c.mark_opening(int(id), _vec3(centre, self.dim), _vec3(normal, self.dim), float(radius))
+        if int(id) in self._profiles:  # a profile lives on the marked cells
+            self._c.set_boundary_profile(int(id), self._profiles[int(id)])
 
     def _motion(self, velocity, angular_velocity):
         v = _vec3(velocity if velocity is not None else [0.0] * self.dim, self.dim)
@@ -980,9 +1134,19 @@ class Solver:
 
     def _move_porous(self, zone, velocity, angular_velocity, spring):
         """The porous shape ``zone`` of :meth:`add_geometry` becomes a body that moves."""
-        *cover, volume = _porous_coverage(self.dim, *self._porous_at_rest.pop(zone))
+        *cover, volume = _porous_coverage(self.dim, *self._porous_at_rest[zone])
         sp, dof = _spring_args(spring, volume, self.dim)
-        self._c.move_porous(zone, *cover, *self._motion(velocity, angular_velocity), sp, dof)
+        v, w = self._motion(velocity, angular_velocity)
+        self._c.move_porous(zone, *cover, v, w, sp, dof)
+        del self._porous_at_rest[zone]
+        self._in_use.add("moving_porous")
+        self._note_motion(zone, v, w, spring)
+
+    def _note_motion(self, id, v, w, spring=None):
+        """Whether the body ``id`` moves (combinations.py)."""
+        if spring is not None:
+            self._moving_bodies.add(("spring", id))  # also at velocity 0
+        (self._moving_bodies.add if any(v) or any(w) else self._moving_bodies.discard)(id)
 
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
         """Change the prescribed motion of an IBM body or of a porous shape
@@ -995,6 +1159,7 @@ class Solver:
             return self._move_porous(int(id), velocity, angular_velocity, None)
         v, w = self._motion(velocity, angular_velocity)
         self._c.set_body_motion(int(id), v, w)
+        self._note_motion(int(id), v, w)
 
     def body_position(self, id: int):
         """Current centre (surface centroid) of an IBM body, lattice units."""
@@ -1021,19 +1186,29 @@ class Solver:
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
         """Hydrodynamic force and torque (about ``centre``) on the cells of
         boundary ``id`` (e.g. a body from :meth:`add_geometry`), lattice units
-        per step. A wall or velocity boundary: momentum exchange. An IBM body:
+        per step. A wall, velocity or pressure boundary: momentum exchange (a
+        slip, outflow or extrapolated pressure boundary raises an error). An IBM body:
         minus the marker forces plus the inertia of the enclosed fluid. A
         porous shape or zone (the id of :meth:`add_geometry` with
         ``porosity=``, or of :meth:`add_porous`): the drag that the medium
         took from the fluid in the last step, the sum over its cells of
         ``rho eps (nu / K + F_eps |u| / sqrt(K)) u`` (Darcy and Forchheimer
-        part) with the velocity ``u`` that :meth:`velocity` returns. Not
+        part) with the velocity ``u`` that :meth:`velocity` returns, and the
+        pressure on the solid part, 1 - eps. With openings
+        (:meth:`mark_opening`) the pressure counts from that of density 1. Not
         available with a phase field or with shape links. Returns ``(force,
         torque)``: force has ``dim`` components; torque is a number in 2D, a
         3-vector in 3D."""
         c = (list(centre) + [0.0] * 3)[:3]
         r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
+
+    def flow_rate(self, id: int) -> float:
+        """Flow through the velocity or pressure boundary ``id`` (an inlet, an
+        outlet, an opening of :meth:`mark_opening`) into the domain, below 0 out
+        of it: mass per step in lattice units, the exact exchange with the
+        cells beside the boundary. For another boundary: :meth:`flux_through`."""
+        return self._c.boundary_flow(int(id))
 
     def add_porous(self, porosity: float, permeability: float,
                    forchheimer: float | None = None) -> int:
@@ -1049,8 +1224,10 @@ class Solver:
         cells are superficial (Darcy) velocities; body force and buoyancy act
         as eps * G there.
         """
-        return self._c.add_porous(float(porosity), float(permeability),
-                                  _forchheimer(forchheimer))
+        _combinations.adding(self, "porous")
+        zone = self._c.add_porous(float(porosity), float(permeability), _forchheimer(forchheimer))
+        self._in_use.add("porous")
+        return zone
 
     def update_porous(self, id: int, porosity: float, permeability: float,
                       forchheimer: float | None = None) -> None:
@@ -1072,6 +1249,9 @@ class Solver:
         the flow feels the force ``-gravity * expansion * (C - reference)``:
         expansion > 0 for temperature (warm fluid rises), < 0 for salinity.
         0 (default) keeps the scalar passive.
+        Give ``reference`` for a passive scalar too when it has a large
+        constant part (300 K, 35 g/kg): the scheme then carries the difference
+        to it, and small changes of the density do not act on the constant.
 
         scheme: ``"lattice"`` (default), ``"fv"``, ``"weno5"`` or a
         :class:`lattiflow.FiniteVolume`. All but ``"lattice"`` store one
@@ -1134,20 +1314,21 @@ class Solver:
         Guide: docs/scalar-porous-guide.md.
         """
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
+        _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"))
         i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)
-        if expansion != 0.0:
-            if self.dim == 3:
-                _experimental("Buoyant convection in 3D")
+        if expansion != 0.0 or reference != 0.0:
             self.set_buoyancy(i, expansion, reference)
         return i
 
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         """Change how scalar ``i`` acts on the flow (see :meth:`add_scalar`)."""
         self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        self._reference_runs = {}
+        self._references = {**getattr(self, "_references", {}), int(i): float(reference)}  # for lf.check
         if self.dim == 3 and expansion != 0.0:
             _experimental("Buoyant convection in 3D")
 
@@ -1158,13 +1339,18 @@ class Solver:
 
     def set_scalar(self, values, i: int = 0) -> None:
         """Set scalar ``i``: a number, or an array of shape ``shape``."""
-        if _np.isscalar(values):
-            self._c.set_scalar_uniform(float(values), int(i))
-            return
-        v = _np.asarray(values, dtype=_np.float64)
-        if v.shape != self.shape:
-            raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
-        self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
+        def change():
+            if _np.isscalar(values):
+                self._c.set_scalar_uniform(float(values), int(i))
+                return
+            v = _np.asarray(values, dtype=_np.float64)
+            if v.shape != self.shape:
+                raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
+            self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
+        if self._force_formula is not None or self._buoyancy_fields:  # a force that can read the scalar
+            self._keep_start(change)
+        else:
+            change()
 
     def scalar(self, i: int = 0) -> _np.ndarray:
         """Scalar ``i``, shape ``shape`` (boundary cells show their boundary value)."""
@@ -1177,6 +1363,7 @@ class Solver:
     def set_scalar_diffusivity(self, i: int, diffusivity: float) -> None:
         """Change the diffusivity of scalar ``i`` between runs."""
         self._c.set_scalar_diffusivity(int(i), float(diffusivity))
+        self._reference_runs = {}
 
     # ---- scalar source terms and sponge layers ----------------------------
     def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=(0.0, 0.0, 0.0),
@@ -1202,8 +1389,89 @@ class Solver:
             if f.shape != self.shape:
                 raise ValueError(f"source field must have shape {self.shape}, got {f.shape}")
             f = _np.ascontiguousarray(f).ravel()
+        on = bool(rate) or any(_vec3(velocity, self.dim)) or bool(f.any())
+        _combinations.adding(self, *["source"] * on)
         self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
-        self._sources[int(i)] = bool(rate) or any(_vec3(velocity, self.dim)) or bool(f.any())
+        self._sources[int(i)] = on
+        self._note_source(int(i))
+
+    def set_reaction(self, i: int, reaction) -> None:
+        """Reaction of scalar ``i``: a source that follows from the scalars in each cell,
+
+            dC_i/dt + div(C_i u) = D lap C_i + R(C_0, C_1, ..., x, y, z)
+
+        per time step, in lattice units. :meth:`Simulation.set_reaction` takes names and SI units.
+
+        reaction: a function whose arguments are the scalars ``c0`` to ``c3`` (by number) and the cell
+        index ``x``, ``y``, ``z``, e.g. ``lambda c0: 1e-3 * c0 * (1 - c0)``; a law of
+        ``lattiflow.reactions``; or None to remove the reaction. What a function can use and what is
+        not possible: see :meth:`Simulation.set_reaction`. It is added to the source of
+        :meth:`set_scalar_source`.
+        """
+        def index(j):
+            j = int(j[1:]) if isinstance(j, str) and j[:1] == "c" and j[1:].isdigit() else j
+            if isinstance(j, (str, bool)) or not 0 <= j < self.num_scalars:
+                raise IndexError(f"there is no scalar {j!r}: this solver has {self.num_scalars}")
+            return int(j)
+
+        self._set_reaction(index(i), reaction, index, [f"c{k}" for k in range(self.num_scalars)],
+                           {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0)
+
+    def _set_reaction(self, i, reaction, index, names, axes, dt):
+        from .reactions import record
+        _combinations.adding(self, *["reaction"] * (reaction is not None))
+        op, value = ([], []) if reaction is None else record(reaction, i, index, names, axes, dt)
+        self._c.set_reaction(i, op, value)
+        self._reactions.pop(i, None)
+        if reaction is not None:
+            self._reactions[i] = reaction
+        self._reaction_seen = False
+
+    def set_viscosity(self, viscosity, lowest: float | None = None, highest: float | None = None) -> None:
+        """Viscosity of each cell from a formula, in lattice units. :meth:`Simulation.set_viscosity`
+        takes names and SI units and has the details.
+
+        viscosity: a function whose arguments are the cell index ``x``, ``y``, ``z``, the scalars
+        ``c0`` to ``c3`` and ``shear_rate`` (per time step), e.g.
+        ``lambda shear_rate: 0.02 + 0.1 / (1 + 50 * shear_rate)``; None goes back to the viscosity of
+        ``tau``. lowest, highest: limits, by default 1/600 (tau = 0.505) and 1/2 (tau = 2).
+        """
+        def index(j):
+            return int(j[1:])
+
+        self._set_viscosity(viscosity, lowest, highest, index, [f"c{k}" for k in range(self.num_scalars)],
+                            {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0, 1.0)
+
+    def _set_viscosity(self, viscosity, lowest, highest, index, names, axes, factor, dt, top=0.5):
+        from .reactions import record
+        nu = self.viscosity
+        low = min(1 / 600, nu) if lowest is None else float(lowest) * factor
+        high = max(top, nu) if highest is None else float(highest) * factor
+        _combinations.adding(self, *["viscosity"] * (viscosity is not None))
+        op, value = ([], []) if viscosity is None else record(
+            viscosity, None, index, names, axes, factor, "viscosity", {"shear_rate": ("ShearRate", 1.0 / dt)})
+        self._c.set_viscosity(op, value, low, high)
+        self._reference_runs = {}
+        self._viscosity, self._viscosity_limits = viscosity, (low / factor, high / factor)
+        self._viscosity_note = None if viscosity is None or None not in (lowest, highest) else (
+            lowest is None, highest is None, low / factor, high / factor)
+
+    def viscosity_field(self) -> _np.ndarray:
+        """Viscosity of each cell now (lattice units), shape ``shape``: that of :meth:`set_viscosity`,
+        or one value everywhere."""
+        return self._c.viscosity_field().reshape(self.shape)
+
+    def _check_viscosity(self):
+        """One warning when the formula leaves limits that the user did not give."""
+        n = self._c.viscosity_limited()
+        if n == 0:
+            return
+        low, high = self._viscosity_note[2:]
+        self._viscosity_note = None
+        _warnings.warn(
+            f"set_viscosity: in {n} of {self.num_fluid_cells} cells the formula is outside the limits "
+            f"{low:.3g} to {high:.3g}, where the time step is safe; the limit is used there. Give lowest= "
+            "and highest= to choose the limits, or change the time step or the cell size", stacklevel=4)
 
     def set_sponge(self, rate, velocity=(0.0, 0.0, 0.0), scalars=None) -> None:
         """Sponge (relaxation) layer: where ``rate`` > 0 the flow and the
@@ -1349,17 +1617,13 @@ class Solver:
             return
         empty = _np.zeros(0)
         planes = rotation if _np.ndim(rotation) == 2 else None
-        if sponge is not None and (drag is not None or rotation is not None):
-            if drag is not None or self.dim != 3:
-                raise NotImplementedError(
-                    "a sponge layer (set_sponge) cannot be used together with set_drag"
-                    + ("" if self.dim == 3 else " or, in 2D, set_rotation") + " yet")
+        on = {"sponge": sponge is not None, "drag": drag is not None, "rotation": rotation is not None,
+              "drag_per_axis": drag is not None and _np.ptp(drag[:self.dim]) > 0, "planes": planes is not None}
+        _combinations.adding(self, *[k for k, v in on.items() if v], instead=_combinations.LAYER)
+        if sponge is not None and rotation is not None:
             if planes is None:
                 planes = _np.tile(rotation, (self.shape[2], 1))
         if planes is not None:
-            if drag is not None:
-                raise NotImplementedError("a drag (set_drag) cannot be used together with a "
-                                          "rotation that changes with z (a Stokes drift) yet")
             if _np.abs(planes).max() >= 2.0:
                 raise ValueError(f"a Coriolis parameter must be below 2 per time step, got "
                                  f"{_np.abs(planes).max():g}; use a smaller time step")
@@ -1382,11 +1646,12 @@ class Solver:
                                    [], [], empty, directions, rotation_part)
         self._sponge_args, self._drag, self._rotation = sponge, drag, rotation
         self._planes = planes is not None
+        self._reference_runs = {}
 
     # ---- two-phase flow (phase field) ---------------------------------------
     def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
                         nu_heavy: float, sigma: float, width: float = 4.0,
-                        mobility: float = 0.02) -> None:
+                        mobility: float = 0.02, scheme="lattice") -> None:
         """Switch to two immiscible fluids tracked by a phase field ``phi``
         (0 = light fluid, 1 = heavy fluid), docs/methods.md §18.
 
@@ -1400,12 +1665,20 @@ class Solver:
         viscosities; sigma: surface tension; width: interface width W in
         cells (3 - 5); mobility: M of the Allen-Cahn equation. Lattice units.
 
+        scheme: how the phase is moved. ``"lattice"`` (default), by populations
+        of its own; ``"weno5"``, by finite volumes, for the same equation: it
+        needs 26 values per cell in place of 41 in 2D (47 of 81 in 3D), keeps
+        the amount of each fluid to round-off and ``phi`` between 0 and 1 at a
+        small mobility too, and takes more time per step. It needs a mobility
+        below 0.375 (D3Q27: 0.346). The first call chooses it.
+
         Call after the geometry is set, then :meth:`set_phase`. Afterwards
         :meth:`density` is ``rho(phi)``, :meth:`velocity` the fluid velocity,
         :meth:`pressure` the hydrodynamic pressure. :attr:`gravity` gives the
         force ``rho(phi) g`` and :attr:`body_force` adds a uniform force (e.g.
-        ``-rho_mean g`` for a periodic direction). Walls (also moving) act
-        with a 90 degree contact angle. Not combinable with scalars, porous
+        ``-rho_mean g`` for a periodic direction). The interface meets a wall
+        (also a moving one) at the ``contact_angle`` of :meth:`add_boundary`,
+        default 90 degrees. Not combinable with scalars, porous
         zones, pressure boundaries, immersed or interpolated bodies, LES or
         probes. Calling it again changes the parameters and keeps the state.
 
@@ -1419,8 +1692,10 @@ class Solver:
             sim.run(10000)
             p = sim.pressure()
         """
+        _combinations.adding(self, "two_fluids")
         self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
-                                float(nu_heavy), float(sigma), float(width), float(mobility))
+                                float(nu_heavy), float(sigma), float(width), float(mobility),
+                                scheme_name(scheme))
 
     has_phase_field = property(lambda self: self._c.has_phase_field,
                                doc="True after :meth:`add_phase_field`.")
@@ -1669,7 +1944,10 @@ class Solver:
         a = _np.asarray(alpha, dtype=_np.float64)
         if a.shape != self.shape:
             raise ValueError(f"alpha must have shape {self.shape}, got {a.shape}")
+        _combinations.adding(self, "brinkman")
         self._c.set_brinkman(_np.ascontiguousarray(a).ravel())
+        self._in_use.add("brinkman")
+        self._reference_runs = {}
 
     def brinkman(self) -> _np.ndarray:
         """The Brinkman field, shape ``shape`` (zeros if never set)."""
@@ -1860,8 +2138,15 @@ class Solver:
                             "(e.g. ids = np.where(mask, wall, 0))")
         if ids.min(initial=0) < 0 or ids.max(initial=0) > 255:
             raise ValueError("geometry ids must be in 0..255")
+        zones = bool((ids >= 128).any())
+        if zones and "porous" not in self._in_use:
+            _combinations.adding(self, "porous")
         self._c.set_geometry(_np.ascontiguousarray(ids, dtype=_np.uint8).ravel())
+        self._in_use -= {"immersed", "interpolated", "porous", "moving_porous"}  # the shapes are gone
+        self._in_use |= {"porous"} if zones else set()
+        self._moving_bodies = set()
         self._geometry_set = True
+        self._vessel = False
         self._porous_at_rest = {}
         for id, u in self._profiles.items():  # inlet profiles live on the marked cells
             self._c.set_boundary_profile(id, u)
@@ -1890,8 +2175,25 @@ class Solver:
         :attr:`body_force`. Not stored in a checkpoint: set it again before
         :meth:`load_checkpoint`. Not with a phase field or the adjoint
         (:meth:`run` raises an error).
+
+        ``lattiflow.formula(f)`` in place of the array: the solver evaluates the function before every
+        step. Its arguments are the cell index ``x``, ``y``, ``z``, the number of the step ``t``, the
+        velocity ``u``, ``v``, ``w`` and the scalars ``c0`` to ``c3``; it returns the dim components.
+        A drag ``-k u`` in it must stay below k = 0.33 per time step (0.2 with tau above 1.5; BGK: at most
+        2 (tau - 1/2); TRT, MRT: at most 0.2 + 40 (tau - 1/2)), or the run can blow up: :meth:`run` warns once.
         """
+        from .reactions import _Formula
+        _combinations.adding(self, *["force_field"] * (field is not None))
+        if isinstance(field, _Formula):
+            self.set_body_force_field(None)
+            self._set_force_formula(field, lambda j: int(j[1:]), [f"c{k}" for k in range(self.num_scalars)],
+                                    {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0, 1.0, 1.0)
+            return
+        if self._force_formula is not None:
+            self._c.set_body_force_formula([], [])
+            self._force_formula = None
         self._force_field = field is not None
+        self._reference_runs = {}
         if field is None:
             self._c.set_body_force_field(_np.zeros(0))
             return
@@ -1901,10 +2203,57 @@ class Solver:
                              f"got {f.shape}")
         self._c.set_body_force_field(_np.ascontiguousarray(f).ravel())
 
+    def _check_formulas(self):
+        from .reactions import warn_fast_reaction, warn_strong_drag
+        warn_strong_drag(self)
+        warn_fast_reaction(self)
+
+    def _set_force_formula(self, formula, index, names, axes, factor, dt, speed, largest=None):
+        """A force formula next to the field set before. dt, speed: units of t and of the velocity;
+        largest: the lattice velocity expected."""
+        from .reactions import record
+        rates = {"t": ("Time", dt), **{n: ("Velocity" + a, speed) for n, a in zip("uvw"[:self.dim], "XYZ")}}
+        op, value = record(formula, None, index, names, axes, factor, "force", rates, self.dim)
+        self._keep_start(lambda: self._c.set_body_force_formula(op, value))
+        self._force_formula, self._drag_seen = formula, False
+        self._force_inputs = index, names, axes, factor, dt, speed, largest
+
+    def _set_source_formula(self, i, op, value):
+        """The source of scalar i from a recorded formula, next to the rate and velocity set before."""
+        self._c.set_scalar_source_formula(i, op, value)
+        self._note_source(i, op)
+
+    def _note_source(self, i, op=()):
+        from .reactions import _OP
+        (self._timed_sources.add if _OP["Time"] in op else self._timed_sources.discard)(i)
+        self._reference_runs = {}
+
+    def _set_buoyancy_field(self, i, field, reference):
+        """Buoyancy ``field * (C_i - reference)``, field of shape (dim, *shape), or None."""
+        values = _np.zeros(0) if field is None else _np.ascontiguousarray(field, dtype=_np.float64).ravel()
+        self._keep_start(lambda: self._c.set_buoyancy_field(i, values, reference))
+        self._buoyancy_fields.discard(i)
+        if field is not None:
+            self._buoyancy_fields.add(i)
+
+    def _keep_start(self, change):
+        """change() sets a force. The stored state holds half the force of the step: at the start of a
+        run it is set again, so that its velocity does not depend on the order of the calls."""
+        self._reference_runs = {}
+        if self.time_step > 0:
+            change()
+            return
+        rho, u = self.density(), self.velocity()
+        change()
+        self._c.set_fields(_np.ascontiguousarray(rho).ravel(), _np.ascontiguousarray(u).ravel())
+
     # ---- running and results ----------------------------------------------
     def run(self, steps: int) -> "Solver":
         """Advance ``steps`` time steps (other Python threads keep running)."""
+        self._check_formulas()
         _run_steps(self, steps)
+        if self._viscosity_note is not None:
+            self._check_viscosity()
         if self._reference:
             self._reference_age += int(steps)
         return self
@@ -2262,13 +2611,19 @@ class Solver:
         "dissipation_u" (1 + <eps_u> H^4 / (nu^3 Ra Pr^-2)), "dissipation_t"
         (<eps_T> H^2 / (kappa dT^2)), and "delta" dT, "height" H, "rayleigh",
         "prandtl" (from gravity, expansion, nu, kappa). dT and H default to
-        the wall temperatures and the fluid height. All forms are equal for a
-        statistically steady state (Ahlers, Grossmann & Lohse 2009).
+        the wall temperatures (low wall minus high wall) and the fluid height.
+        All forms are equal for a statistically steady state (Ahlers,
+        Grossmann & Lohse 2009). With other buoyant scalars, <eps_u> is taken
+        without their work. "dissipation_u" is NaN without a uniform buoyancy
+        of this scalar and with a viscosity per cell, and holds only for a
+        flow that buoyancy alone drives.
 
         Both walls need a fixed value of the scalar: a flux, transfer or
         no-flux wall, and a diffusivity per cell, raise an error.
         """
-        return self._c.nusselt(int(i), int(axis), -1.0 if delta is None else float(delta),
+        if height is not None and not height > 0:
+            raise ValueError(f"height must be > 0, got {height!r}")
+        return self._c.nusselt(int(i), int(axis), float("nan") if delta is None else float(delta),
                                -1.0 if height is None else float(height))
 
     def sherwood(self, scalar: int = 0, axis: int = -1, delta: float | None = None,
@@ -2291,7 +2646,9 @@ class Solver:
         over. Without averaging, :meth:`run` is unchanged (bit-identical)."""
         if isinstance(fields, str):
             fields = (fields,)
+        _combinations.adding(self, "averages")
         self._c.start_averaging([str(f) for f in fields], int(every), bool(products))
+        self._in_use.add("averages")
 
     def stop_averaging(self) -> None:
         """Pause the averaging (the sums are kept; :meth:`start_averaging` resumes)."""

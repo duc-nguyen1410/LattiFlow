@@ -4,6 +4,186 @@ All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## 0.5.0 (2026-12-30)
+
+### Added
+
+- Reactions of scalars: `Simulation.set_reaction(name, f)` and `Solver.set_reaction(i, f)` (C++ `Solver::set_reaction` with a
+  `Formula`). `f` is a Python function of the scalars and the position, e.g.
+  `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,
+  `michaelis_menten`, `second_order`. The function is recorded once and evaluated in every cell by the solver, on the CPU and the
+  GPU, without Python and without compiling. Second order in time. Lattice and finite-volume scalars on regular and refined grids,
+  adaptive refinement included; a run warns when the reaction is too fast for the time step. Not with `lattiflow.ecs` or the adjoint,
+  which raise an error.
+- Viscosity of each cell from a formula: `Simulation.set_viscosity(f)` and `Solver.set_viscosity(f)` (C++ `Solver::set_viscosity`),
+  with `f` a function of the shear rate, the scalars and the position, e.g.
+  `sim.set_viscosity(lambda shear_rate: 1e-6 + 1e-5 / (1 + 2 * shear_rate))` for a shear-thinning fluid. `lowest=` and `highest=` limit
+  the values; without them a warning says when the formula leaves the safe range. `viscosity_field()` returns the viscosity of each
+  cell; the dissipation and the wall shear stress use it. Regular and refined grids; not with LES, the HRR collision, finite-volume scalars,
+  porous zones, two fluids, `lattiflow.ecs` or the adjoint, which raise an error.
+- `lattiflow.formula(f)`: a body force (`set_body_force_field`) or a scalar source (`set_scalar_source`, `add_scalar(source=)`) that the
+  solver evaluates itself before every step, on the GPU too, in place of Python. A force can also read the velocity and the scalars:
+  `sim.set_body_force_field(acceleration=lf.formula(lambda u, v, c: (-a * c * u, -a * c * v)))`. Second order in time. A run and
+  `lattiflow.check` warn when such a drag is too strong for the time step. Functions without the marker work as before. Regular and refined grids (every level at its own time); a force with every scheme
+  of a scalar, a source with the lattice scheme. C++: `set_body_force_formula`, `set_scalar_source_formula`.
+- `add_scalar(buoyancy=f)` with a function of the position: buoyancy whose direction changes in space, e.g. gravity towards a centre
+  (C++ `Solver::set_buoyancy_field`). Regular and refined grids, every scheme of a scalar.
+- Water as it is: `ocean.buoyancy(gravity, temperature, salinity)`, the weight of seawater from its temperature and salinity as a force
+  (`set_body_force_field(acceleration=)`), and without a salinity that of fresh water, which is heaviest at 4 degrees. With it
+  `ocean.freshwater_density`, and `density_ratio`, `turner_angle` and `flux_ratio` of double diffusion. Example: `examples/cold_water.py`.
+- `Simulation` has the calls that needed `sim.solver` before, in metres and seconds: numbers of the run (`steps`, `num_cells`,
+  `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape`, `mass`), shapes by hand (`add_boundary`,
+  `update_boundary`, `add_porous`, `update_porous`, `set_geometry`, `geometry`, `torque`), checkpoints (`save_checkpoint`,
+  `load_checkpoint`), time averages (`start_averaging`, `stop_averaging`, `time_average`, `reynolds_stress`) and derived fields
+  (`vorticity`, `kinetic_energy`, `enstrophy`, `dissipation`, `nusselt`). `sim.solver` stays.
+- The analysis of a flow and files for ParaView in SI units, as calls of `Simulation` on regular and refined grids, with positions in
+  metres. Files: `write_vtk`, `vtk_series` (for `Runner.add_output`), scalars under their names. Points: `probe`, `run_probes`.
+  Derivatives: `grad`, `div`, `curl`, `laplacian`, `strain_rate`. Vortices: `q_criterion`, `lambda2`, `omega_criterion`,
+  `delta_criterion`, `liutex`, `liutex_magnitude`, `liutex_omega`, `stream_function`. Walls: `wall_shear_stress`. Totals and averages:
+  `integrate`, `mean`, `min`, `max`, `norm`, `rms`, `plane_average`, `surface_integral`, `flux_through`, each for a field by its name
+  or an array, and in a part of the domain (`region=`). Statistics: `pdf`, `joint_pdf`, `skewness`, `flatness`, `energy_spectrum`,
+  `scalar_spectrum`, `time_rms`, `time_covariance`. Heat and mass: `thermal_dissipation`, `buoyancy_flux`, `sherwood`,
+  `reynolds_number`. `lf.VtkSeries` still writes lattice units. C++: `VtkOptions::units`, a factor for each array of a file.
+- Contact angle of two fluids at a wall: `contact_angle=` (degrees, measured in the heavy fluid, default 90) in `set_boundary` and
+  `add_boundary`, and in `add_geometry(..., method="staircase")`, e.g. `sim.set_boundary("y-", "wall", contact_angle=60)`: water that
+  spreads on glass, drops on a coated surface. Regular and refined grids in 2D and 3D; `update_boundary` changes it during a
+  run. Without the argument every wall has 90 degrees. Example: `examples/drop_on_a_wall.py`. C++: `Boundary::contact_angle`.
+- Two fluids by finite volumes: `add_phase_field(..., scheme="weno5")` moves the interface by finite volumes, while the flow stays
+  lattice Boltzmann. About 40 % fewer values per cell than the populations of `scheme="lattice"`, the default, and the amount of each
+  fluid stays the same to round-off. Regular, refined and adaptive grids in 2D and 3D, walls with a contact angle, checkpoints on the regular grid.
+  On an RTX 2000 Ada a regular grid runs 1.3 times as fast in single precision and 0.6 (2D) to 0.7 times (3D) in double; on a CPU it runs at
+  about half the speed. C++: `PhaseField::scheme`. Option `--scheme` of `examples/rising_bubble.py`.
+- Two fluids on refined and adaptive grids in 3D too, with the calls of 2D: `refine=` or `set_adaptive_refinement(max_level=)`. The
+  finest level holds the interface, coarser blocks hold one fluid. Before, `add_phase_field` raised an error there. On refined grids
+  `Simulation` also takes bodies with `method="staircase"` next to two fluids.
+- Flow inside a shape: `add_geometry("artery.stl", fluid="inside")` makes the fluid cells inside the closed surface and the solid
+  outside it, with the wall at its exact position, in 2D (a closed polygon) and 3D, on a regular and a refined grid. Before, the
+  surface had to be put as a hole into a solid box. On a refined grid the blocks without fluid are not made, which saves their memory
+  and time; the results are the same. C++: `GeometryOptions::fluid_inside`.
+- Inlets and outlets on a flat cut through such a vessel, in any direction: `Simulation.add_opening(centre, normal, radius,
+  velocity=` or `pressure=)`, also as a function of time (a heartbeat) and with the profile of a long tube (`profile="parabolic"`), and
+  `Solver.mark_opening` (C++ too). The mesh may be open or closed there; what it holds behind the cut is closed off. Regular and refined grids.
+- Results for a vessel: `flow_rate(id)`, the exact flow through an inlet or outlet (C++ `boundary_flow`), and
+  `Simulation.surface_shear_stress(id)`, the shear stress on each triangle of a curved wall (Pa). With an opening the pressure in
+  `force(id)` counts from its reference, so that a vessel at rest feels no force. Example: `examples/branching_vessel.py`.
+- The phase of two fluids is a field by name on a regular grid too (`Solver.mean("phase")`, `extra=("phase",)` of `write_vtk`).
+- One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
+  and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run
+  after the whole setup, and `lattiflow.check` reads the same table. The errors are both a `RuntimeError` and a `ValueError`.
+- Twelve add-ons, one for each field, as plain Python on the public calls: `lattiflow.bio` (viscosity of blood by Carreau and Casson,
+  a heartbeat at an inlet), `rheology` (power law, Cross, Carreau, Bingham, Herschel-Bulkley, Casson, and the exact channel profile of
+  any law), `materials` (water, air, glycerine and oils at a temperature), `chemistry` (a + b, Arrhenius), `ecology` (predator and prey,
+  plankton and light), `patterns` (Gray-Scott, Brusselator, Fisher), `ocean` (Stokes drift, wind stress, heat flux, density of
+  seawater), `geo` (viscosity that depends on the temperature, gravity towards a centre), `atmosphere` (wind profiles, smoke source),
+  `energy` (heat fluxes in watts, Nusselt number along a channel), `porous` (Ergun, Kozeny-Carman, a reaction in a bed) and
+  `microfluidics` (slip length, pressure drop, mixing). Most functions return a formula for `set_viscosity`, `set_reaction`,
+  `add_scalar` or `set_boundary`; every constant is an argument with its source in the help text. One example for each add-on.
+- Six examples of other fields, each with a result that is known: air in a room (`room_air.py`), waste water in a river
+  (`river_outfall.py`), waves in heart tissue (`heart_waves.py`), wind turbines (`wind_farm.py`), a pulse in a capillary
+  (`capillary_pulse.py`) and convection inside a planet (`planet_core.py`).
+- `lattiflow.ecs.FlowMap(sim)` takes a `Simulation`; `sim.solver` works as before.
+- User guide: page "Write your own terms" on reactions, viscosities, forces and sources as Python functions, with four
+  complete scripts, three of them against exact solutions, what a formula can use and costs, and how to check it. Its pictures are drawn from the
+  scripts as printed (`docs/pictures/own_terms_runs.py`).
+- User guide: page "Ready formulas for your field": what each of the twelve add-ons gives and for which call, the lines
+  that matter, the picture of its example, and where the constants come from.
+- User guide: "Post-processing in brief" starts from the question (how often does the wake swing, how much water passes, where is a vortex) with a
+  complete script in SI units, its picture and tables of the calls; "ParaView output" starts from `Simulation` too.
+- User guide: the contact angle of two fluids at a wall, and which of the two schemes moves the interface, with a picture and
+  a table; the multiphase guide derives both. Page of `drop_on_a_wall.py`; the page of the rising bubble shows both schemes
+  side by side.
+- Ready formulas for the sea: the real density of seawater and fresh water as buoyancy, and the numbers of double diffusion. Page
+  of `cold_water.py`, water under ice, against published numbers.
+- Algorithm pages, GPU guide and Performance: the kernel for the surfaces of porous zones, the rows of a block on a GPU, the short
+  form of sharp scalars with `bounds` and eddy diffusivity.
+- User guide: a table of what works with a scalar of finite volumes. Porous media: how accurate a porous shape that moves is.
+- User guide: a bubble in 3D on an adaptive grid, and the memory that its start needs. Multiphase guide: where the
+  largest mobility of the finite volumes comes from. Methods: the force on a vessel with openings.
+- LBM guide: formula (2.1) is there again. Browsers showed an error message in its place.
+- Source and sponge guide: how strong a drag from a formula can be, with its analysis and runs. Methods: a reaction of a finite-volume
+  scalar in its window of flow steps.
+- User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
+  in place of lists typed by hand.
+- User guide: page "Domains": which domains work, a bend and a channel in any direction as complete scripts, pipes and
+  vessels from an STL file or a scan, and curved and slanted walls against three exact solutions.
+- Examples page: twelve new cards, each with a page of its own (problem, reference, result, how to run).
+- Examples page: ordered by field (health, water, air and Earth, buildings and machines, materials, flow basics, methods), with
+  a tile for each field at the top and short cards. The table by feature and the notes about the scripts stand at the end.
+- Pages of `room_air.py`, `river_outfall.py`, `heart_waves.py`, `wind_farm.py`, `capillary_pulse.py`, `planet_core.py` and
+  `stokes_ekman.py`.
+- Page of `branching_vessel.py`: blood in an artery that branches twice, with a picture of the three steps of the set-up
+  (surface, openings, blocks).
+- Page of `rising_bubble.py`: two films of a grid whose blocks follow the bubble, with cells 16 times as large far away as at the
+  interface (`--adaptive --max-level 4`).
+- Methods: page "Functions of the user in every cell" with a picture, and the time scheme of a reaction on the page about scalars.
+- Reading the code: the picture of the layers and the tables name the folders of `include/lattiflow/detail/`.
+- Pitfalls: a run on the CPU that almost stops because other programs are busy, with measured times and the remedy.
+- Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
+  A solver with another lattice raises an error that names the option. The default is all of them.
+- A build without a GPU uses `ccache` if it is installed.
+- `scripts/speed.py`: the time per step of six typical cases in both precisions, on the CPU or the GPU, written to a CSV file, to compare
+  versions of LattiFlow on one machine.
+
+### Changed
+
+- Refined grids are faster on a GPU: the rows of a block start at a 32-byte place of the memory. On an RTX 2000 Ada a 3D grid of blocks
+  runs 1.36 times (double precision) and 1.60 times (single) as fast as before, 2D 1.09 and 1.53 times; 3D with a box of finer cells runs
+  1.15 and 1.3 times as fast as with 0.4.0. The populations take 11 % (double)
+  or 33 % (single) more memory. The numbers and the checkpoint files stay the same. Builds for a CPU keep the short rows.
+- Sharp scalars (`scheme="weno5"`) with an eddy diffusivity or with `bounds` are faster on a GPU. On an RTX 2000 Ada, single precision:
+  1.8 to 2.0 times in 2D and 1.3 to 1.6 times in 3D; double precision up to 1.1 times. The numbers stay the same to round-off.
+- One iteration of the adjoint takes 3 to 14 % less time on the same GPU, with the same numbers.
+- Two fluids: where the interface meets a wall without a contact angle, or another boundary, it stands at 90 degrees more exactly: a drop at
+  rest has 90.0 degrees, before 89.4. Results with an interface at a wall change slightly.
+- The pip packages have the block size 16 only, the default. For `block_size=32` or `64` build from source with
+  `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the error of a solver with such a size names the option.
+
+### Fixed
+
+- `ecs.newton` and `ecs.continuation` with `krylov_reuse` could stop without converging when the state has very few free directions:
+  a direction made of round-off only was used as a new one.
+- Page of the Langmuir example: the run time given for Oceananigans contained the 11 s of its start. Without them LattiFlow takes
+  1.4 to 1.7 times as long in double precision, and about as long in single precision.
+- Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
+  cores of that Python (known issue 46).
+- CPU runs that almost stopped with the default number of threads when other programs were busy: the default is now one thread per
+  processor core, not one per hardware thread. On Windows a waiting thread sleeps 1 ms at most, before up to 15 ms (known issue 51).
+- Regular grid: a moving body added after a moving porous shape no longer ends the program (known issue 47).
+- Porous zones and porous shapes at rest: the pressure is continuous at their surface. Before, porosity x pressure was, and the
+  pressure drop of a bed across a channel came out too small by the factor of the porosity (known issue 48). `boundary_force()` and
+  `Simulation.force()` of a zone contain the pressure on its solid part. Results of flows through or around a porous body with a
+  porosity below 1 change. The surface of a zone takes extra time: on an RTX 2000 Ada, with a zone over a quarter of a box of
+  160 x 160 x 160 cells, a step takes 1.13 (double) or 1.6 (single precision) times as long as in 0.4.0; in 2D at most 1.05 times.
+- Porous shapes that move (`velocity=`, `spring=`): the pressure on their solid part acts on the shape and on the fluid. Before, the
+  shape felt the drag alone, and the force came out too small, for a disc in slow flow by 24 % at porosity 0.4 (known issue 48).
+  In faster flow the force on such a shape is still up to 3 % (porosity 0.4) or 16 % (0.25) too high (known issue 64).
+- Scalars with a large constant part, such as 300 K: `add_scalar(reference=300)` leaves the constant out of the transport, so that
+  small changes of the density do not act on it (known issue 49). `lattiflow.check` warns when the reference is missing. Runs with a
+  reference value other than 0 change by the size of the compressibility error.
+- Bodies with an interpolated wall that cross a periodic side: the links that go over the side see the surface too, so that a cylinder
+  along a periodic axis changes nothing along it (known issue 50). In a channel that crosses the sides at a slant the error is 7 times
+  smaller (2.4e-4 to 3.3e-5 of the largest speed). A face that goes exactly through cell centres, and a flat face of
+  a mesh, no longer lose or gain single cells and links by rounding (known issue 53). Forces on such bodies change slightly.
+- A porous shape that moves and is about as long as the box has its whole drag (known issue 52).
+- `update_porous()` between two runs, and the removal of a moving body, no longer change the outputs of the step that is already done;
+  the new values show from the next step on (known issue 54).
+- `nusselt()` with two buoyant scalars: `dissipation_u` counts the work of both. `delta` may be negative, as for salt with more at the
+  top; before, it was ignored (known issue 55).
+- `boundary_force()` is right at pressure boundaries and raises an error at slip and outflow boundaries, where it used the formula of a
+  wall (known issue 57). The HRR collision sees the porosity and the drag of porous zones (known issue 58).
+- `lattiflow.ecs` refuses bodies that move and scalar sources of the time, which are not part of its state (known issue 56).
+- Errors in place of a setting that vanished: `set_geometry` after a porous shape on a regular grid, cells marked with the id of a
+  porous shape that moves, and, in C++ on refined grids, `set_brinkman` after a rotation that changes with height (known issue 59). Adjoint: a wall
+  under `set_shape_links` that starts to move (known issue 63). A motion that is refused no longer blocks the corrected call.
+- `Runner` with finite-volume scalars: the result no longer depends on the speed of the computer; the run is cut into pieces of a
+  fixed number of steps (known issue 60).
+- `populations()` with a reference state after a change of the equations (known issue 61). Adaptive refinement with a moving body on a
+  finer level and a force that is a function of time (known issue 62).
+- C++: numbers in VTK files and in STL files as text do not follow the locale of the program.
+- A page with the LattiFlow logo to download ([Logo](docs/resources/logo.md)): with the tagline, the
+  name alone and the icon, as SVG and PNG, for light and dark backgrounds. The logo at the end of
+  every page opens it, and the icon marks the browser tab.
+
 ## 0.4.0 (2026-12-26)
 
 ### Added

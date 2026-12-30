@@ -1,4 +1,4 @@
-# Blocks and halos — `detail/refined_blocks.hpp`, `detail/refined_layout.hpp`
+# Blocks and halos — `detail/refined/refined_blocks.hpp`, `detail/refined/refined_layout.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver)
 
@@ -7,13 +7,18 @@ files hold the block geometry: how a cell finds its upstream neighbour
 (device code), and how the block tree and its tables are built once on the
 host.
 
-## A block: `BlockShape<Dim, B>`
+## A block: `BlockShape<Dim, B, Real>`
 
 ![blocks](figures/refinement_blocks.svg)
 
 - A block has $B^d$ interior cells ($B$ = 16, 32 or 64) plus a one-cell
   halo: $(B+2)^d$ padded cells. Populations are stored as `f(cell, i, block)`
-  (`LayoutLeft`: one block's cells contiguous, x fastest).
+  (`LayoutLeft`: one block's cells contiguous, x fastest). On a GPU a row has
+  $B + 4$ places in double and $B + 8$ in single precision, a few of them unused, so that its
+  interior cells start at a 32-byte place of the memory. With $B$ = 16 the populations take 11 % or 33 %
+  more memory, and a 3D grid of blocks runs 1.36 or 1.60 times as fast
+  ([performance](../resources/performance.md)). On a CPU a row has $B + 2$ places: longer
+  rows took 7 % (double) and 16 % (single) more time there in 3D.
 - `index(x, y, z)`: padded index of block-local cell (x, y, z), each in
   −1 … B (−1 and B are halo cells). `up(cx, cy, cz)`: index offset of the
   upstream neighbour $\mathbf{x} - \mathbf{c}_i$. `coords(r, …)`: interior
@@ -59,6 +64,11 @@ in place):
 `eval(level, corners, extent)` evaluates the user's geometry at cell centres
 (`RefinedKokkosSolver::eval_geometry()`). The solver copies the tables to the
 device in `create_levels()`.
+
+**Blocks without fluid** around a vessel (`fluid_inside`) are not made. Each level keeps
+one solid block for all of them (`LeftOut`), and the neighbour list points to it. So −1
+still means "another level", and no kernel changes. Outputs fill the places left out
+from this block. With adaptive refinement, two fluids or a staircase wall all blocks are made.
 
 `make_tables` refuses two layouts the coupling cannot handle: the fine cells
 under one coarse cell have different ids (a boundary crosses an interface

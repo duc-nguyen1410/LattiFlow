@@ -194,7 +194,7 @@ above:
 
 ```text
 Re = 100, 16000 level-0 steps, double on gpu
-            wake u/U  wake v amp/U      St     cells  solver s
+            wake u/U  wake v p-p/U      St     cells  solver s
 uniform      -0.0657        1.3234  0.1843    145540     30.54
 refined      -0.0663        1.3232  0.1843     95232     45.93
 refined grid: 2 levels, 372 blocks, 65% of the uniform grid's cells

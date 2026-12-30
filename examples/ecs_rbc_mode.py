@@ -42,7 +42,7 @@ sim.set_scalar(lambda x, y: 1.0 - y, "T")
 steps = sim.units.steps(0.2)               # flow-map time 0.2 H^2 / kappa in time steps ...
 steps -= 1 - steps % 2                     # ... an odd number
 
-fmap = ecs.FlowMap(sim.solver)
+fmap = ecs.FlowMap(sim)
 x = ecs.newton(fmap, fmap.state(), steps, tol=1e-11 * np.linalg.norm(fmap.state())).x
 st = ecs.stability(fmap, x, steps, n=60, tol=1e-6, nconv=6, nmodes=6)
 i = 0  # leading mode (ecs.stability drops the lattice odd-even modes)

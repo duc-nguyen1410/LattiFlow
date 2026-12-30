@@ -1,5 +1,5 @@
 // The refined solver on a CPU steps a row of cells at a time and fills several halo cells at a time
-// (detail/refined_rows.hpp). Both must give what the kernels for one cell give (BlockStreamCollide,
+// (detail/refined/refined_rows.hpp). Both must give what the kernels for one cell give (BlockStreamCollide,
 // StoreMoments, HaloFill), here on random populations:
 //
 //  1. step_rows() on blocks with boundary cells of every type at random places, porous cells, block
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "lattiflow/detail/refined_rows.hpp"
+#include "lattiflow/detail/refined/refined_rows.hpp"
 #include "worst.hpp"
 
 namespace {
@@ -67,12 +67,12 @@ using NbrView = HostView<int**>;
 template <class S, class Real>
 struct Blocks {
   static constexpr int B = 8, D = S::dim, nb = D == 2 ? 4 : 8;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using TableView = HostView<BcEntry<Real>*>;
   NbrView nbr{"nbr", 27, nb};
   TableView table{"table", kMaxBoundaryIds};  // one boundary id per type, and a porous zone
   FlagView flags{"flags", Shape::cells, nb};  // the ids, those of the halo as in the next block
-  FlagView marks{"marks", Shape::cells, nb};  // a boundary id in the cells beside a boundary too
+  FlagView marks{"marks", Shape::cells, nb};  // a boundary id in the cells beside a boundary or a porous zone too
 
   explicit Blocks(bool boundaries) {
     const auto block = [&](int x, int y, int z) { return (x & 1) + 2 * (y & 1) + (D == 3 ? 4 * (z & 1) : 0); };
@@ -109,7 +109,8 @@ struct Blocks {
             const int X = x + B * (b & 1), Y = y + B * ((b >> 1) & 1), Z = z + B * (b >> 2), p = Shape::index(x, y, z);
             flags(p, b) = marks(p, b) = id(X, Y, Z);
             for (int d = 0; d < 27; ++d)
-              if ((D == 3 || d / 9 == 1) && is_boundary(id(X + d % 3 - 1, Y + (d / 3) % 3 - 1, Z + d / 9 - 1)))
+              if (const CellId near = id(X + d % 3 - 1, Y + (d / 3) % 3 - 1, Z + d / 9 - 1);
+                  (D == 3 || d / 9 == 1) && (is_boundary(near) || near >= lattiflow::kFirstPorousId))
                 marks(p, b) = 1;
           }
   }
@@ -120,7 +121,7 @@ template <class S, class Real, bool General, bool Scalars, class Model>
 void rows(const std::string& name, const Model& model, bool boundaries, bool force) {
   using Grid = Blocks<S, Real>;
   constexpr int B = Grid::B, D = S::dim, nb = Grid::nb;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using SS = ScalarLattice<S>;
   using FView = HostView<Real***>;
   using TableView = typename Grid::TableView;
@@ -213,7 +214,7 @@ template <class S, class Real>
 void fluxes(const std::string& name, bool boundaries) {
   using Grid = Blocks<S, Real>;
   constexpr int B = Grid::B, D = S::dim, nb = Grid::nb;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using FView = HostView<Real***>;
   using RhoView = HostView<double**>;
   using WallsView = HostView<bool*>;
@@ -265,7 +266,7 @@ void halo(const std::string& name, const Model& model) {
   using FView = HostView<Real***>;
   using MView = HostView<Real**>;
   using HaloView = HostView<HaloEntry*>;
-  using Fill = HaloFill<S, Real, FView, MView, HaloView, HostView<int**>, Model>;
+  using Fill = HaloFill<S, 16, Real, FView, MView, HaloView, HostView<int**>, Model>;
   const auto random_records = [&] {
     MView m("m", records, kRecord<D>);
     for (int r = 0; r < records; ++r) {

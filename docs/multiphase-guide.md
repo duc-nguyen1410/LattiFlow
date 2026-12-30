@@ -35,7 +35,7 @@ run from the repository root inside the conda environment:
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate LattiFlow
 export PYTHONPATH=$PWD/build/release/python    # the Python module of your build
 cd docs/multiphase
-python check_formulas.py     # every formula of §2-§4 against the code      (§2-§4)
+python check_formulas.py     # the formulas of §2-§4 against the code, except §2.7
 python flat_interface.py     # tanh profile, W and M, Figure 1                (§6.1)
 python laplace_law.py        # Laplace law 2D/3D, spurious currents, Figure 2 (§6.2)
 python oscillation.py        # oscillating drop vs linear theory, Figure 3    (§6.3)
@@ -211,7 +211,7 @@ $$
 is the flow equilibrium for unit density ([LBM guide §3](lbm-guide.md#3-the-equilibrium-and-the-moments)),
 on the same lattice as the flow (D2Q9, D3Q19 or D3Q27). The extra flux
 enters as a source $R_i$. LattiFlow's update, in `phase_cell()` of
-[`phase_field.hpp`](../include/lattiflow/detail/phase_field.hpp), is
+[`phase_field.hpp`](../include/lattiflow/detail/cell/phase_field.hpp), is
 
 $$
 h_i^* = h_i - \omega_\phi\left(h_i - \phi\,\Gamma_i(\mathbf u)\right) + \left(1 - \frac{\omega_\phi}{2}\right)R_i,\qquad
@@ -226,7 +226,7 @@ M = c_s^2\left(\frac{1}{\omega_\phi} - \frac12\right),\qquad c_s^2 = \tfrac13,
 \qquad\text{so}\qquad \omega_\phi = \frac{1}{3M + \tfrac12}, \tag{2.4}
 $$
 
-set in `phase_params()` of [`solver_impl.hpp`](../include/lattiflow/detail/solver_impl.hpp)
+set in `phase_params()` of [`solver_phase.hpp`](../include/lattiflow/detail/uniform/solver_phase.hpp)
 (`pp.omega_phi = 1 / (3 M + 0.5)`). The velocity $\mathbf u$ is the fluid
 velocity of the same cell and time step (§3). Where $|\nabla\phi| < 10^{-12}$
 (far from any interface) the normal is undefined and the code sets $R_i = 0$.
@@ -320,10 +320,98 @@ leading error terms on D2Q9 and D3Q19 (measured error / predicted term =
 $W = 4$ points along the radius to within 0.068 degrees.
 
 The density gradient is $\nabla\rho = (\rho_H - \rho_L)\nabla\phi$ from the
-same stencil. At a wall, the neighbour value is replaced by the cell's own
-$\phi$ (see `PhaseStreamCollide` in [`phase_step.hpp`](../include/lattiflow/detail/phase_step.hpp)):
-a zero normal derivative, which is a 90° contact angle. Other contact angles
-are not implemented.
+same stencil. In place of a neighbour that is a wall, the sums take the value
+behind the wall that belongs to its contact angle.
+
+### 2.6 Walls: the contact angle
+
+At a wall the interface stands at the contact angle $\theta_c$, measured in the heavy fluid. Let
+$\mathbf e$ be the normal of the wall that points into the fluid. In the layer $\nabla\phi$ points
+into the heavy fluid and has the length $4\phi(1-\phi)/W$ by (2.1), so at the wall
+
+$$
+\mathbf e\cdot\nabla\phi = -\frac{4}{W}\cos\theta_c\;\phi(1 - \phi) . \tag{2.6}
+$$
+
+Below 90° $\phi$ falls with the distance from the wall: the heavy fluid lies on the wall. This is the condition of
+Fakhari & Bolster (2017) and Liang et al. (2019).
+
+Divide (2.6) by $\phi(1-\phi)$. The left side is then the slope of $\ln\bigl(\phi/(1-\phi)\bigr)$, and the right side is
+a constant. So this logarithm rises by $4\cos\theta_c/W$ from a fluid cell to the wall cell behind it. With the phase
+$\phi$ in the fluid cell, the value behind the wall is
+
+$$
+\phi_b = \frac{\phi}{\phi + (1 - \phi)\,e^{-4\cos\theta_c/W}} \tag{2.7}
+$$
+
+(`phase_behind_wall()` in [`phase_field.hpp`](../include/lattiflow/detail/cell/phase_field.hpp)). At 90° it is $\phi$
+itself, a zero normal derivative. For a flat interface that meets the wall at $\theta_c$ the step is exact, for any
+position of the interface. With the slope taken half way between the two cells instead, drops with $W = 4$ ended at
+25.7° for 30° and at 152.8° for 150°.
+
+**The diagonals.** A diagonal link into a flat wall ends in a wall cell that has another fluid cell in front of
+it. The rule starts from the phase of that cell (`phase_in_wall()`). Then all fluid cells beside the wall see
+the same value in a wall cell. With their own phase instead, drops at rest miss the angle by up to 10°.
+
+**Measured** with drops at rest in 2D, as large as half a disc of 24 cells in radius, with $W = 4$. The angle is that
+of a circle through $\phi = 1/2$, without the three cells beside the wall:
+
+| Contact angle given | 30° | 45° | 60° | 90° | 120° | 150° |
+|---|---|---|---|---|---|---|
+| Density ratio 1 | 28.6° | 44.1° | 59.5° | 90.0° | 120.2° | 150.0° |
+| Density ratio 1000 | 28.6° | | 59.4° | | 120.5° | 150.8° |
+
+A thin drop comes to rest slowly. For 30° and 45° two runs, one from each side, ended at the same angle. Outside this
+range drops do not keep their angle: one of 15° had spread to 10° at the end of its run, and one of 165° left the
+wall.
+
+In 3D, with drops as large as half a ball of 14 cells in radius, 30° gives 28.5° and 60° gives 59.5°. A drop of 150°
+stands on a small circle there. It has 155°, and 152° when the ball has 20 cells in radius. The tests are in
+[`test_contact_angle.py`](../python/tests/test_contact_angle.py), and the example
+[a drop on a wall](examples/drop_on_a_wall.md) shows three drops.
+
+### 2.7 The same equation by finite volumes
+
+`add_phase_field(..., scheme="weno5")` moves $\phi$ without the populations $h_i$. Each cell exchanges
+$\phi$ with its neighbours directly. With the counter term of (2.2) as a vector,
+$\mathbf s = 4\phi(1-\phi)\,\mathbf n/W$, one step is
+
+$$
+\phi^{t+1}(\mathbf x) = \phi(\mathbf x) - \sum_{\text{faces}} (\mathbf u\cdot\mathbf e_f)\,\phi_f
+ + \sum_i 6 w_i M J_i(\mathbf x) , \tag{2.8}
+$$
+
+$$
+J_i(\mathbf x) = \phi(\mathbf x + \mathbf c_i) - \phi(\mathbf x)
+ - \tfrac12\,\mathbf c_i\cdot\bigl(\mathbf s(\mathbf x) + \mathbf s(\mathbf x + \mathbf c_i)\bigr) ,
+$$
+
+with all values on the right from step $t$ and $\mathbf e_f$ the outward normal of a face
+(`phase_volume_step()` in [`phase_volumes.hpp`](../include/lattiflow/detail/cell/phase_volumes.hpp)).
+
+- **Transport**, the first sum. The velocity at a face is the mean of its two cells. The phase at the face is the
+  fifth-order WENO value of the [sharp scalars](algorithms/weno_scalar.md), minus $\tfrac12\mathbf u\cdot\mathbf s$.
+  In an interface at rest with itself $\mathbf s = \nabla\phi$, so this is the value half a step later. The step
+  is then of second order in time with one evaluation.
+- **Mobility**, the second sum. It is $M\nabla\cdot(\nabla\phi - \mathbf s)$ on the links of the lattice, with
+  the weights of (2.5). With fluxes along the axes alone a small bubble at rest becomes a little square.
+- **Walls.** No flux goes through a wall. Where the WENO value needs a cell behind a wall, it takes the last cell
+  in front of it. The contact angle comes in through $\mathbf s$ and the forces.
+
+What one cell gives, its neighbour gets, so $\sum\phi$ stays to round-off. In single precision it changed by
+$2\times10^{-6}$ in 20 000 steps of a drop at rest, against $2\times10^{-4}$ with the populations. Which scheme to
+take: [two-phase flow](user-guide/two-phase.md#finite-volumes-for-the-interface).
+
+**The largest mobility.** One step multiplies a pattern that changes its sign from cell to cell by
+
+$$
+1 - 6M \sum_i w_i\,\bigl(1 - \cos \mathbf k\cdot\mathbf c_i\bigr) , \tag{2.9}
+$$
+
+and it grows when this is below $-1$. The first pattern to grow changes along two axes, like the fields of a chessboard,
+$\mathbf k = (\pi, \pi)$. Its sum is $8/9$, so $M < 3/8 = 0.375$ in cells and time steps, in 2D and with D3Q19. With
+D3Q27 the pattern that changes along all three axes comes first, with $26/27$: $M < 9/26 = 0.346$. A larger mobility
+is an error.
 
 ---
 
@@ -617,8 +705,8 @@ steps, instead of 0.86 to 1.29 with the start pressure of `Simulation.set_phase`
 ## 4. One time step as the code does it
 
 A time step of the regular `Solver` with a phase field is `run_phase_steps()`
-in `solver_impl.hpp`, which launches two kernels of
-[`phase_step.hpp`](../include/lattiflow/detail/phase_step.hpp) and swaps
+in `solver_advance.hpp`, which launches two kernels of
+[`phase_step.hpp`](../include/lattiflow/detail/uniform/phase_step.hpp) and swaps
 buffers ([algorithms/phase_step.md](algorithms/phase_step.md)). The buffers
 `f_` / `f_next_` hold $g_i$; `ph_h_` / `ph_h_next_` hold $h_i$, both as
 post-collision values.
@@ -640,45 +728,51 @@ post-collision values.
    3. store $g^*$, $h^*$ and the outputs $p$, $\mathbf u$.
 3. Swap the buffers.
 
+Two things change this list. If there are walls, a kernel for the cells beside them, `wall_phase()`, computes the
+values behind the walls (2.7) between 1 and 2. With `scheme="weno5"` the kernel
+`PhaseMove` does the step (2.8) in place of `PhaseSum`. `PhaseStreamCollide` then has no $h_i$ and
+stores $\mathbf s$ of each cell for the next step.
+
 `set_phase(phi, p)` (`fill_phase()`) starts the fluid at rest:
 $h_i = w_i\phi$ and $g_i = w_i p^*$ with $p^* = 3p/\rho(\phi)$, in both
 buffers.
 
 **Check against an independent implementation.** [`phase_numpy.py`](multiphase/phase_numpy.py)
 codes this step from the formulas of this guide in about 100 lines of NumPy
-(periodic, stationary walls, BGK). `check_formulas.py` (parts 5–7) runs the
-solver and the NumPy step from the same state, an irregular drop with
+(periodic, stationary walls with a contact angle, BGK). `check_formulas.py` (parts 5–7) runs the
+solver and the NumPy step from the same state, an irregular drop (on the grids with walls
+it touches the lower wall, which has a contact angle of 60°) with
 noise in $\phi$ (so that $\phi$ leaves $[0, 1]$ and the clip is exercised),
 random $p$, random non-equilibrium parts in $g$, gravity and a body force,
 and compares after 1 and 10 steps:
 
 ```
-D2Q9  grid (40, 34)  density ratio 1000  walls: y = 0, y = ny-1
-   5. set_phase(): populations() - w_i p*                       4.3e-19  ok
+D2Q9  grid (40, 34)  density ratio 1000  walls: 60 and 90 degrees
+   5. set_phase(): populations() - w_i p*                       2.2e-19  ok
    6. after  1 steps: populations() - g*                        8.7e-19  ok
    6. after  1 steps: phase() - phi                             2.2e-16  ok
    6. after  1 steps: density() - rho(phi) (rel.)               4.4e-16  ok
    6. after  1 steps: pressure() - p                            8.3e-17  ok
-   6. after  1 steps: velocity() - u                            8.7e-19  ok
-   6. after 10 steps: populations() - g*                        1.3e-15  ok
-   6. after 10 steps: phase() - phi                             6.7e-16  ok
-   6. after 10 steps: density() - rho(phi) (rel.)               1.2e-14  ok
-   6. after 10 steps: pressure() - p                            3.7e-15  ok
-   6. after 10 steps: velocity() - u                            9.1e-16  ok
-   6. phase mass: |sum phi(10) / sum phi(1) - 1|                8.9e-16  ok
-   7. 2 rho u - (mu grad phi + F_mu) (code's phi, rho, u)       1.1e-14  ok
-      |F_mu| / |mu grad phi| = 2.5e-03
+   6. after  1 steps: velocity() - u                            1.3e-18  ok
+   6. after 10 steps: populations() - g*                        5.6e-18  ok
+   6. after 10 steps: phase() - phi                             8.9e-16  ok
+   6. after 10 steps: density() - rho(phi) (rel.)               5.6e-15  ok
+   6. after 10 steps: pressure() - p                            1.9e-16  ok
+   6. after 10 steps: velocity() - u                            6.9e-18  ok
+   6. phase mass: |sum phi(10) / sum phi(1) - 1|                1.0e-15  ok
+   7. 2 rho_m u - (mu grad phi + F_mu) (code's phi, u)          3.2e-16  ok
+      |F_mu| / |mu grad phi| = 1.1e-01
    ...
 all checks passed
 ```
 
 The populations, $\phi$, $\rho$, $p$ and $\mathbf u$ agree to round-off on
-D2Q9 (with walls), D3Q19 and D3Q27, at density ratios 10 to 1000, and
+D2Q9 and D3Q27 with walls and on D2Q9 and D3Q19 without, at density ratios 10 to 1000, and
 $\sum\phi$ is constant to round-off. Since $\phi$ after the second step is
 the sum of the streamed $h^*$ of the first, this also checks the
 Allen–Cahn collision (2.3), its normal and source term. Part 7 starts from
 rest with $p = 0$: then the first step gives
-$\mathbf u = (\mu_\phi\nabla\phi + \mathbf F_\mu)/(2\rho)$, and the
+$\mathbf u = (\mu_\phi\nabla\phi + \mathbf F_\mu)/(2\rho_m)$, and the
 velocity the code returns equals the surface-tension force (3.4) computed by
 NumPy from the code's own $\phi$, to round-off.
 
@@ -1163,7 +1257,7 @@ $\sum\phi$:
 
 | run | steps | $\sum\phi$ change |
 |---|---|---|
-| `check_formulas.py`, 4 grids incl. walls | 10 | ≤ 8.9e-16 |
+| `check_formulas.py`, 4 grids incl. walls | 10 | ≤ 1.0e-15 |
 | flat interface, $4\times128$, ratio 1000 | 1 / 10 / 100 / 1000 / 10 000 | 0 / −8.9e-16 / −9.5e-15 / −9.9e-14 / −9.9e-13 |
 | flat interface, all cases | 20 000 | −2.0e-12 |
 | Laplace, 2D / 3D | 20 000 / 10 000 | −2e-12 / −1e-12 |
@@ -1309,16 +1403,15 @@ dp = 5.0272e-05  sigma/R = 5.0000e-05  error +0.54 %  max|u| = 6.9e-09  mass dri
 (both kinds), outflow and zero-gradient boundaries, free-slip and partial-slip
 walls, velocity profiles, immersed (IBM) and interpolated bounce-back bodies,
 sponge layers, a drag or a rotation, a body force per cell, the Smagorinsky model and
-the HRR collision (`phase_check_support()` in `solver_impl.hpp`). `probe()` and
+the HRR collision (`phase_check_support()` in `solver_phase.hpp`). `probe()` and
 `run_probes()` are not available either, nor are `boundary_force()`, `nusselt()`,
 `dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
-viscosity and one density. No-slip walls work, at rest or moving, with a 90°
-contact angle. A velocity boundary of `Solver` lets in volume but no phase, so
-it is no inlet for two fluids; `Simulation` refuses it. On a refined grid two
-fluids work in 2D, with small cells around the interface
+viscosity and one density. No-slip walls work, at rest or moving, each with its
+contact angle (§2.6). A velocity boundary of `Solver` lets in volume but no phase, so
+it is no inlet for two fluids; `Simulation` refuses it. Two fluids also work on a refined grid,
+with small cells around the interface
 ([guide](user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface));
-there the list is longer by time averages and checkpoints, and in `Simulation` by
-bodies with a staircase wall.
+there the list is longer by time averages and checkpoints.
 
 ---
 
@@ -1421,6 +1514,10 @@ year and DOI agree) unless marked otherwise.
 - Chiu, P.-H. & Lin, Y.-T. (2011). A conservative phase field method for
   solving incompressible two-phase flows. *J. Comput. Phys.* 230, 185–204.
   doi:10.1016/j.jcp.2010.09.021
+- Fakhari, A. & Bolster, D. (2017). Diffuse interface modeling of three-phase
+  contact line dynamics on curved boundaries: A lattice Boltzmann model for
+  large density and viscosity ratios. *J. Comput. Phys.* 334, 620–638.
+  doi:10.1016/j.jcp.2017.01.025
 - Fakhari, A., Mitchell, T., Leonardi, C. & Bolster, D. (2017). Improved
   locality of the phase-field lattice-Boltzmann model for immiscible
   fluids at high density ratios. *Phys. Rev. E* 96, 053301.
@@ -1443,6 +1540,9 @@ year and DOI agree) unless marked otherwise.
 - Lamb, H. (1932). *Hydrodynamics*, 6th ed., Cambridge University Press,
   §275 (oscillations of a drop). (From memory, unverified; §6.3 derives the
   2D result it is used for.)
+- Liang, H., Liu, H., Chai, Z. & Shi, B. (2019). Lattice Boltzmann method for
+  contact-line motion of binary fluids with high density ratio. *Phys. Rev. E*
+  99, 063306. doi:10.1103/PhysRevE.99.063306
 - Liang, H., Xu, J., Chen, J., Wang, H., Chai, Z. & Shi, B. (2018).
   Phase-field-based lattice Boltzmann modeling of large-density-ratio
   two-phase flows. *Phys. Rev. E* 97, 033309.

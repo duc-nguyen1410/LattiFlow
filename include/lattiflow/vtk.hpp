@@ -26,6 +26,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,12 @@
 #include "lattiflow/refined.hpp"
 
 namespace lattiflow {
+
+// How an array of the file follows from a field in lattice units: factor * field + offset.
+struct VtkUnit {
+  std::string field;  // for a name of `extra` that is a label: the Solver::derived name of its field
+  double factor = 1.0, offset = 0.0;
+};
 
 struct VtkOptions {
   bool density = true;
@@ -49,6 +56,8 @@ struct VtkOptions {
   // "q_criterion", "liutex", "avg:velocity", "reynolds_stress", ... (":" is
   // written as "_"). With a RefinedSolver the file of every level holds them.
   std::vector<std::string> extra;
+  // Array name -> its unit. An array that is not listed stays in lattice units.
+  std::map<std::string, VtkUnit> units;
 };
 
 // Write one snapshot to `path` (".vti" is appended if missing). Missing parent

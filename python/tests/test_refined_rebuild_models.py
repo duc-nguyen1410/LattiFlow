@@ -56,7 +56,7 @@ def test_shear_flow(device, lattice, model):
             assert u.shape == (n * N,) * s.dim
             kicks.append(np.abs(u - line(y))[..., n:-n].max() / U)
     print(model, lattice, [f"{k:.0e}" for k in kicks])
-    assert max(kicks) < limit
+    assert np.max(kicks) < limit
 
 
 class Moments:

@@ -88,7 +88,13 @@ log.info(f"{sim}\n  D={args.diameter} U={U} Re={args.re}, {steps_per_unit:g} ste
 
 if args.state:  # Floquet multipliers of an orbit found earlier
     prev = json.loads((Path(args.state) / "results.json").read_text())
-    fmap = ecs.FlowMap(sim.solver)
+    # the orbit must be one of this simulation; tau holds --re. No outlet: a file from before 0.4.0
+    outlet = prev.get("outlet", "pressure")
+    if (prev["U"], outlet) != (U, args.outlet) or abs(prev["tau"] - sim.units.tau) > 1e-9:
+        raise SystemExit(f"{args.state} is an orbit of another simulation: velocity {prev['U']:g}, outlet {outlet}, "
+                         f"tau {prev['tau']:.6g} there; {U:g}, {args.outlet}, {sim.units.tau:.6g} here. Give the "
+                         "--velocity, --outlet, --re, --diameter and --refine of that run")
+    fmap = ecs.FlowMap(sim)
     x, period = np.load(Path(args.state) / "state.npy"), prev["period_steps"]
     log.info(f"orbit from {args.state}: T = {period:.6f} steps")
     st = ecs.stability(fmap, x, period, n=args.arnoldi, tol=1e-6, nconv=4, nmodes=8)
@@ -108,11 +114,9 @@ runner.Runner(sim, stop_time=args.warmup).run()               # prints the progr
 xs, ys = sim.coordinates()                   # cell centres (of the finest level)
 px, py = np.searchsorted(xs, 3.0), len(ys) // 2               # the probe
 every = 4
-signal = []
-for _ in range(round(args.probe_periods * 6.0 * steps_per_unit / every)):
-    sim.run(steps=every)
-    signal.append(sim.velocity()[1, px, py])
-signal = np.array(signal)
+samples = round(args.probe_periods * 6.0 * steps_per_unit / every)
+signal = sim.run_probes(samples * every * sim.units.dt, [(xs[px], ys[py])],
+                        every=every * sim.units.dt)["velocity"][:, 1, 0]
 up = np.nonzero((signal[:-1] < 0) & (signal[1:] >= 0))[0]
 crossings = (up + signal[up] / (signal[up] - signal[up + 1])) * every   # in steps
 if not np.isfinite(signal).all() or len(crossings) < 3:
@@ -124,7 +128,7 @@ log.info(f"time stepping {time.time() - t:.0f} s; probe v amplitude {np.ptp(sign
          f"(spread {np.ptp(np.diff(crossings)):.2f} steps)")
 
 # ---- 2. Newton for the orbit and its period -----------------------------------
-fmap = ecs.FlowMap(sim.solver)
+fmap = ecs.FlowMap(sim)
 x = fmap.state()
 tol = args.tol * np.linalg.norm(x)
 t = time.time()

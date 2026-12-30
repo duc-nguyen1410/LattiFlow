@@ -31,6 +31,9 @@ the body must lie inside one level.
 section), the third is for a body that moves ([below](#moving-bodies-immersed-boundary-method)).
 Click the picture to enlarge it.*
 
+For a flow **inside** a shape, such as a bend, a pipe or a vessel, add `fluid="inside"`: see
+[Domains](domains.md).
+
 `add_geometry()` can be called several times, once per body. A shape can also
 be porous instead of solid, each with its own porosity:
 `sim.add_geometry(shape, porosity=0.4, permeability=50.0)` fills the shape
@@ -40,7 +43,8 @@ with a porous zone and returns the zone id; with `velocity`,
 
 `boundary_force(id, centre)` returns the hydrodynamic force and torque on any
 wall id (bodies, channel walls, a cavity lid) by momentum exchange. For the id
-of a porous shape or zone it returns the drag of the fluid on its solid matrix.
+of a porous shape or zone it returns the force of the fluid on its solid matrix:
+the drag and the pressure.
 
 ```{image} ../pictures/wall_force.png
 :alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both

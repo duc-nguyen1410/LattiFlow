@@ -18,6 +18,9 @@ benchmark quantities as they are measured. The black points are the reference
 values of Hysing et al. (2009). Saved with `--gif` (the commands under
 [Run it](#run-it)).*
 
+These grids have the same cells everywhere. [Two more films](#small-cells-only-around-the-interface)
+show a grid whose small cells follow the surface of the bubble.
+
 ```{note}
 Two-phase flow with a moving interface is an experimental feature: see the
 [feature status](../feature-status.md).
@@ -235,9 +238,21 @@ case 2 (comments in `python/tests/test_examples.py`).
 With `--adaptive` only the interface has the small cells, and the blocks of the
 grid move with the bubble
 ([how to use it](../user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface)).
-The table compares this with the uniform grid that has the same cells everywhere.
+
+![White outlines of blocks on the rising bubble: the smallest ones lie along its surface and move with it, the largest ones far away](../rising_bubble_adaptive.gif)
+
+![The same for the second test case: the smallest blocks also follow the two long thin tails](../rising_bubble_case2_adaptive.gif)
+
+*Case 1 (top) and case 2 (bottom) on a grid with five sizes of cells: 256 cells across the
+bubble at the interface, and cells 16 times as large far away from it (`--max-level 4`). Each
+white square is a block of 16 × 16 cells. The title counts the blocks: 376 at the start, at the
+end 424 in case 1 and 544 in case 2, whose tails need more of them. The blocks at the bottom and
+the top reach beyond the walls, where the picture ends. Saved with `--gif` (the last two commands
+under [Run it](#run-it)).*
+
+The table compares `--adaptive` with the uniform grid that has the same cells everywhere.
 "Cells across $D$" are those at the interface; far away from it the cells are
-four times as large.
+four times as large (`--max-level 2`, the default).
 
 | Case | Cells across $D$ | Cell updates, of the uniform grid | Largest $V_c$ (case 2: first peak) | Smallest $c$ (case 2: at $t = 3$) | $y_c(3)$ | Largest difference of $y_c(t)$ / $V_c(t)$ |
 |---|---|---|---|---|---|---|
@@ -256,6 +271,36 @@ curve $y_c(t)$ of the uniform grid moves by 0.002 to 0.013. The area of the bubb
 0.3 % (uniform: up to 1.0 %), because the light fluid that the
 finest level loses at its edge is given back at the interface
 ([how](../algorithms/refined_phase.md#the-amount-of-light-fluid)).
+
+Even larger cells far away save little here. The runs of the two films (on an NVIDIA A100) took
+16 % and 18 % of the cell updates of the uniform grid, as in the table, and their results differ
+from those in the table by at most one in the last digit. Most of the work is in the smallest
+blocks, and these are the same: at the start of case 1 they take 12.5 % of the updates of the
+uniform grid, and all blocks together 14.8 %.
+
+### The interface by finite volumes
+
+With `--scheme weno5` finite volumes move the interface, and the flow stays lattice Boltzmann
+([the two schemes](../user-guide/two-phase.md#finite-volumes-for-the-interface)).
+
+![Case 2 twice, each with the blocks of its grid and the three curves in time. On the left lattice Boltzmann moves the interface, on the right finite volumes. Both bubbles look the same](../rising_bubble_two_schemes.gif)
+
+*Case 2 with 128 cells across the bubble at the interface and five sizes of cells. Left: the interface moved by
+lattice Boltzmann. Right: by finite volumes. The films of the two runs are put beside each other here.*
+
+| Case | Cells across $D$ and grid | Largest $V_c$ (case 2: first peak) | Smallest $c$ (case 2: at $t = 3$) | $y_c(3)$ | Change of the area | Time in the solver |
+|---|---|---|---|---|---|---|
+| 1 | 64 | 0.2397 / 0.2397 | 0.9022 / 0.9021 | 1.0727 / 1.0727 | +0.36 / +0.23 % | 4.9 / 6.4 s |
+| 1 | 64, `--adaptive` | 0.2401 / 0.2402 | 0.9024 / 0.9022 | 1.0734 / 1.0733 | −0.02 / −0.03 % | 2.8 / 3.6 s |
+| 2 | 64 | 0.2515 / 0.2516 | 0.4846 / 0.4853 | 1.1026 / 1.1029 | +0.35 / +0.08 % | 4.6 / 6.3 s |
+| 2 | 64, `--adaptive` | 0.2521 / 0.2521 | 0.4844 / 0.4846 | 1.1038 / 1.1038 | −0.29 / −0.30 % | 3.0 / 3.8 s |
+| 2 | 128, `--adaptive --max-level 4` | 0.2510 / 0.2511 | 0.4798 / 0.4798 | 1.1149 / 1.1150 | −0.06 / −0.06 % | 11.3 / 15.9 s |
+
+*Each entry: first the default, then `--scheme weno5`. NVIDIA RTX 2000 Ada, double precision.*
+
+The numbers of the benchmark differ by at most 0.0007. On the uniform grid the area of the bubble changes less with finite
+volumes. A run takes 27 to 41 % more time with them. In single precision they are the faster scheme on this GPU
+([speeds](../user-guide/two-phase.md#finite-volumes-for-the-interface)).
 
 ### What the numbers say, and their limits
 
@@ -352,14 +397,35 @@ python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gi
 python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_bubble_case2.gif
 ```
 
+With the small cells only around the interface, and the two films that show the blocks of the grid:
+
+```bash
+python examples/rising_bubble.py --cells 128 --adaptive --device gpu
+python examples/rising_bubble.py --cells 256 --adaptive --max-level 4 \
+    --device gpu --gif rising_bubble_adaptive.gif
+python examples/rising_bubble.py --case 2 --cells 256 --adaptive --max-level 4 \
+    --device gpu --gif rising_bubble_case2_adaptive.gif
+```
+
+With the interface moved by finite volumes; the second run is the right half of the film with both schemes, and
+without `--scheme weno5` it is the left half:
+
+```bash
+python examples/rising_bubble.py --scheme weno5
+python examples/rising_bubble.py --case 2 --cells 128 --adaptive --max-level 4 \
+    --scheme weno5 --device gpu --gif rising_bubble_weno5.gif
+```
+
 | Option | Default | Meaning |
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
 | `--case` | `1` | test case of the benchmark, `1` or `2` |
 | `--cells` | `64` | cells across the diameter of the bubble (an even number); the grid is 2 × `cells` by 4 × `cells` |
 | `--time` | `3` | length of the run in time units of the benchmark |
-| `--adaptive` | off | adaptive refinement: small cells only around the interface, in blocks that follow it; `--cells` are then the cells across the diameter at the interface, a multiple of 32 |
-| `--gif PATH` | off | also save an animation of the phase field next to the curves |
+| `--adaptive` | off | adaptive refinement: small cells only around the interface, in blocks that follow it; `--cells` are then the cells across the diameter at the interface |
+| `--max-level` | `2` | with `--adaptive`: how often the cell size is halved up to the interface. Far away the cells are 4 times as large as at the interface with `2`, 16 times with `4`. `--cells` must be a multiple of 32 with `2`, of 64 with `3` and of 128 with `4` |
+| `--scheme` | `lattice` | what moves the interface: lattice Boltzmann (`lattice`) or finite volumes (`weno5`) |
+| `--gif PATH` | off | also save an animation of the phase field next to the curves, with `--adaptive` also of the blocks of the grid |
 
 The script prints the set-up that `Simulation` chose, the numbers of the
 case, a progress line about every two seconds, the three quantities at each
@@ -414,7 +480,7 @@ the [web page of the benchmark](https://wwwold.mathematik.tu-dortmund.de/~featfl
   {py:meth}`set_phase <lattiflow.units.Simulation.set_phase>`,
   {py:meth}`phase <lattiflow.units.Simulation.phase>`,
   {py:class}`lattiflow.runner.Runner`.
-- Related: the [Rayleigh–Taylor instability](rayleigh_taylor.md), the other
-  two-phase example; the scripts in
+- Related: the [Rayleigh–Taylor instability](rayleigh_taylor.md) and
+  [a drop on a wall](drop_on_a_wall.md), the other two-phase examples; the scripts in
   [docs/multiphase](../multiphase/README.md).
 - Source: [examples/rising_bubble.py](../../examples/rising_bubble.py)

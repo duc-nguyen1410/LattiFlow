@@ -1,4 +1,4 @@
-# Flow boundary conditions — `include/lattiflow/detail/boundary.hpp`
+# Flow boundary conditions — `include/lattiflow/detail/cell/boundary.hpp`
 
 [← index](README.md) · physics: [methods §6](../methods.md#6-boundary-conditions), [§11](../methods.md#11-interpolated-bounce-back-bouzidi)
 
@@ -104,8 +104,14 @@ A velocity inlet with a profile (`b.profile`) uses the bounce-back formula above
 
 `BcExtra` bundles `f_at(k, j)` (a population of another neighbour),
 `wall_u(i, u)` (the profile at the upstream boundary cell, or an empty view),
-`nu3` and `lev`. `NoBcExtra` is the default argument of `apply_boundaries`,
-`pull_cell` and `flow_cell`, so callers that do not pass it compile unchanged.
+`surface(f)` (adds to the populations what the surface of a porous zone changes),
+`nu3` and `lev`. Two template arguments say which rare rules the
+kernel holds: `Stress`, the stress of a free-slip face, and `Porous`, the call of
+`surface(f)`. Each of them makes the step of every cell longer, so in the time
+step the solvers set them only in the kernels with sources
+([time_step.md](time_step.md#streamcollide--the-kernel)). `NoBcExtra` is the
+default argument of `apply_boundaries`, `pull_cell` and `flow_cell`, so callers
+that do not pass it compile unchanged.
 
 ### Link data: `NoLinks`, `LinkFns`, `make_link_fns`
 

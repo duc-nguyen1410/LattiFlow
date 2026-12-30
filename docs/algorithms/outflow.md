@@ -1,4 +1,4 @@
-# Convective outflow and moving walls — `include/lattiflow/detail/boundary.hpp`
+# Convective outflow and moving walls — `include/lattiflow/detail/cell/boundary.hpp`
 
 [← index](README.md) · see also [boundary.md](boundary.md) · physics: [methods §6.1–6.2](../methods.md#61-convective-outflow-boundarytypeoutflow) · tutorial: [outflow guide](../boundaries/outflow-guide.md)
 

@@ -131,6 +131,33 @@ def test_poiseuille(device, precision):
     np.testing.assert_allclose(s.velocity()[:, :, 0], 0.0)
 
 
+def drop(s):
+    x, y = np.indices(s.shape)
+    s.add_phase_field(1.0, 10.0, 0.1, 0.1, 5e-3, 4.0, 0.02)
+    s.set_phase(0.5 - 0.5 * np.tanh(2 * (np.hypot(x - 24, y - 16) - 9) / 4.0))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("use, options", [
+    (drop, {}),
+    (lambda s: s.add_geometry(lattiflow.circle((0.0, 0.0), 6.0), offset=(20.3, 16.2), porosity=0.6, permeability=2.0,
+                              velocity=(0.02, 0.01)), {}),
+    (lambda s: None, {"collision": "hrr"})], ids=["two_fluids", "moving_porous", "hrr"])
+def test_single_is_close_to_double(use, options, device):
+    u = []
+    for precision in PRECISIONS:
+        s = lattiflow.Solver((48, 32), tau=0.6, device=device, precision=precision, **options)
+        use(s)
+        x, y = (2 * np.pi * (c + 0.5) / n for c, n in zip(np.indices(s.shape), s.shape))
+        if "collision" in options:
+            s.set_fields(np.ones(s.shape), 0.03 * np.stack([np.sin(y), np.sin(x)]))
+        s.body_force = (1e-5, 0)
+        s.run(200)
+        u.append(s.velocity())
+    assert abs(u[0]).max() > 1e-3
+    np.testing.assert_allclose(u[1], u[0], rtol=0, atol=5e-6)  # measured 1.8e-6, 4.7e-7 and 3.1e-7
+
+
 def test_update_boundary_changes_inflow():
     s = lattiflow.Solver((40, 10), tau=0.8, device="cpu")
     wall = s.add_boundary("wall")
@@ -209,3 +236,40 @@ def test_set_tau_and_diffusivity_match_new_solver(device):
     b.run(300)
     assert np.max(np.abs(a.velocity() - b.velocity())) < 1e-15
     assert np.max(np.abs(a.scalar() - b.scalar())) < 1e-14
+
+
+def test_finalize_releases_every_solver():
+    import subprocess
+    import sys
+    code = '''
+import lattiflow
+s = lattiflow.Solver((8, 8), device="cpu")
+r = lattiflow.Solver((32, 32), refine=[], device="cpu")
+s.run(1), r.run(1)
+lattiflow.finalize()
+lattiflow.finalize()
+for call in (s.mass, r.mass, lambda: s.run(1), lambda: lattiflow.Solver((8, 8), device="cpu")):
+    try:
+        call()
+    except RuntimeError as error:
+        print("shut down" in str(error))
+'''
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.split() == ["True"] * 4, out
+
+
+def test_started_programs_have_all_cores():
+    """The OpenMP runtime binds the main thread to one core: a program that Python starts must not
+    inherit it."""
+    import os
+    import subprocess
+    import sys
+    # of the program that started this one: this one would have a single core with the fault
+    if not hasattr(os, "sched_getaffinity") or len(os.sched_getaffinity(os.getppid())) < 2:
+        pytest.skip("needs Linux and more than one core")
+    code = ("import os, subprocess, sys; n = len(os.sched_getaffinity(0)); import lattiflow; "
+            "lattiflow.Solver((8, 8), device='cpu').run(1); child = 'import os; print(len(os.sched_getaffinity(0)))'; "
+            "print(n, subprocess.run([sys.executable, '-c', child], capture_output=True, text=True).stdout)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    before, after = out.split()[-2:]
+    assert after == before and int(after) > 1, out

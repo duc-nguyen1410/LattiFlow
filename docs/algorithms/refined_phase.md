@@ -1,15 +1,19 @@
-# Two fluids on a refined grid — `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp`
+# Two fluids on a refined grid — `detail/refined/refined_phase.hpp`, `detail/refined/refined_phase_follow.hpp`
 
 [← index](README.md) · the model: [phase_field.md](phase_field.md) · levels: [refinement.md](refinement.md) · how to use it: [two-fluid guide](../user-guide/two-phase.md#small-cells-only-around-the-interface)
 
 Two fluids need small cells at their interface, and mostly nowhere else. So the
 finest level lies around the interface, and every block of a coarser level holds
-**one** fluid. This is 2D only.
+**one** fluid, in 2D and in 3D.
 
 | | Phase φ | What a cell stores | Kernel |
 |---|---|---|---|
 | finest level | from 0 (light) to 1 (heavy) | populations $g_i$ (pressure, velocity) and $h_i$ (phase) | `PhaseSumBlocks`, `PhaseInterfaceStep`: the two kernels of [phase_step.md](phase_step.md) |
 | coarser levels | 0 or 1, the same in the whole block (`Level::phase.fluid`) | $g_i$ | `PhaseBulkStep`: one density, one viscosity |
+
+With `scheme="weno5"` the interface moves by [finite volumes](../multiphase-guide.md#27-the-same-equation-by-finite-volumes)
+here too. `PhaseMoveBlocks` then takes the place of `PhaseSumBlocks`, and in place of the $h_i$ (9 in 2D, 19 or 27 in
+3D) a cell keeps $\mathbf s$ and $\mathbf u$ of the last step: 4 numbers in 2D, 6 in 3D. A wall has its contact angle as on the uniform grid.
 
 The interface never crosses the edge of a level. What crosses it is the flow of
 one fluid, and for that the coupling of [level_coupling.md](level_coupling.md)
@@ -46,7 +50,7 @@ flows as in the refined solver of one fluid (test
 ## Across the edge of a level
 
 A halo cell gets the moments of $g$ before the collision, as for one fluid:
-$p^*$, $\mathbf j$, and the second and third moments. `phase_change_level()` keeps
+$p^*$, $\mathbf j$, and the second and third moments, 8 numbers in 2D and 17 in 3D. `phase_change_level()` keeps
 $p^*$ and $\mathbf u$ and multiplies the part beyond equilibrium by
 $\tau_t \Delta x_t / (\tau_s \Delta x_s)$ (third moments: with the relaxation time of
 the odd moments). The force has no second moment in this model, so no part of it
@@ -166,12 +170,26 @@ cells.
 ([methods, section 18](../methods.md#18-two-phase-flow-conservative-phase-field)).
 On a refined grid it solves this system on the **uniform grid of the finest level**,
 as without refinement, and gives each cell of a coarser level the mean over
-its area. The pressure is zero on average at the interface, as on the uniform grid.
+the small cells in it. The pressure is zero on average at the interface, as on the uniform grid.
 The bubble without gravity and the layers under gravity start as quietly as on the
 uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). A coarser block starts
 with the density of its one fluid, also where the given φ is not exactly 0 or 1. The start takes as
 long as on the uniform grid: 0.6 s at a density ratio of 10 and 1.5 s at 1000 for 512 × 1024 cells
-at the finest level (4 CPU threads), nearly all of it for this system.
+at the finest level (4 CPU threads), nearly all of it for this system. In 3D, for 256³ cells
+at the finest level, it was 15 s at a density ratio of 10 and 22 s at 1000, with 3.7 GB of main memory: 220 bytes for
+each of these cells. `RefinedSolver.set_phase()` takes the pressure as a function and needs no such grid.
+
+## How 3D was checked
+
+`python/tests/test_refined_two_fluids_3d.py`, in double precision:
+
+| Check | Result |
+|---|---|
+| all blocks on one level, against the regular solver | the same to round-off |
+| a drop that falls and does not change along $z$, two levels, against the same case in 2D | D3Q27 with finite volumes: to round-off. D3Q19: 1.1 · 10⁻⁶ of the speed, an error of this lattice at the edge of a level. With populations for φ rounding grows to 6 · 10⁻⁹, on the regular grid too |
+| a drop and a bubble at rest, radius 12 cells, density ratio 100, against the regular grid | the jump of the pressure within 1 % |
+| each fluid alone between a wall at rest and one that moves, two levels, against the uniform grid | within 2.7 · 10⁻⁴ of the largest speed |
+| a bubble that rises, with blocks that follow it, against the uniform grid | velocity within 1 % of the largest one, φ within 0.002, pressure within 0.5 % |
 
 ## Errors that stop a run
 
@@ -179,7 +197,7 @@ at the finest level (4 CPU threads), nearly all of it for this system.
 |---|---|
 | φ is not 0 or 1 (to 0.01) in a coarser block (blocks behind a wall do not count) | at `set_phase()` |
 | the interface reaches the edge of the finest level (fixed boxes) | looked at every 32 level-0 steps |
-| 3D, `forcing="first_order"`, scalars, bodies, LES, HRR, sponge, drag, rotation, time averages, checkpoints | at the call or at the start of the run; the message names the input |
+| `forcing="first_order"`, scalars, porous zones, bodies without `method="staircase"`, LES, HRR, sponge, drag, rotation, time averages, checkpoints | at the call or at the start of the run; the message names the input |
 
 ## What it costs
 
@@ -194,6 +212,17 @@ cells across the bubble, 1.2 to 1.3 times with 128, and 0.52 to 0.56 times with 
 ([times](../examples/rising_bubble.md#run-time)). So they pay from somewhere between 130 000 and
 520 000 cells of the uniform grid on. More levels change little: with 256 cells in case 1,
 `max_level` = 2, 3 and 4 need 16.3, 15.7 and 15.6 % of the cell updates and 9.3, 9.6 and 9.8 s.
+
+In 3D a block has 16³ cells, so a small bubble saves little. For a bubble in a box of 4 diameters along each axis the
+blocks of the start need 61 % of the cell updates of the uniform grid with 32 cells per diameter, and 17 % with 64.
+
+Speed for the same number of cells, all of them in blocks of level 0, against the regular solver (256² and 64³ cells,
+double precision):
+
+| | `scheme="lattice"`, 2D | 3D | `scheme="weno5"`, 2D | 3D |
+|---|---|---|---|---|
+| NVIDIA RTX 2000 Ada | 1.02 | 0.97 | 1.01 | 1.01 |
+| CPU, 8 threads | 1.03 | 0.67 | 0.73 | 0.50 |
 
 ## Debugging tips
 

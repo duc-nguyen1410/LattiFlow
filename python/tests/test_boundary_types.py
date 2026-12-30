@@ -201,8 +201,8 @@ def test_scalar_flux_and_robin(bc):
     assert np.abs(c - (C1 + q / D * (H + 0.5 - y))).max() / (q * H / D) < 1e-6
 
 
-@pytest.mark.parametrize("kind,match", [("free_slip", "FreeSlip"), ("partial_slip", "PartialSlip"),
-                                        ("zero_gradient", "ZeroGradient")])
+@pytest.mark.parametrize("kind,match", [("free_slip", "free-slip"), ("partial_slip", "partial-slip"),
+                                        ("zero_gradient", "zero_gradient")])
 def test_adjoint_rejects_new_boundaries(kind, match):
     s = lattiflow.Solver((8, 8), device="cpu")
     g = np.zeros((8, 8), np.uint8)
@@ -232,7 +232,7 @@ def test_adjoint_rejects_profile():
 
 @pytest.mark.parametrize("kind,scalar_bc,match", [("wall", "flux", "Flux / Robin"),
                                                   ("wall", "robin", "Flux / Robin"),
-                                                  ("free_slip", "value", "FreeSlip")])
+                                                  ("free_slip", "value", "FreeSlip|free-slip")])
 def test_scalar_adjoint_rejects_new_boundaries(kind, scalar_bc, match):
     s = lattiflow.Solver((8, 8), device="cpu")
     g = np.zeros((8, 8), np.uint8)

@@ -1,4 +1,4 @@
-# Initial fields and outputs — `include/lattiflow/detail/fields.hpp`
+# Initial fields and outputs — `include/lattiflow/detail/uniform/fields.hpp`
 
 [← index](README.md) · physics: [methods §3](../methods.md#3-populations-and-precision)
 
@@ -86,7 +86,7 @@ $\sum_i h_i^* = C + Q/2$ (`ScalarSources::value_post`), into `c`.
 
 ## Zero-copy views (`device_populations()`, `device_density()`, …)
 
-These live in `solver_impl.hpp` (`view_of()`); they hand out a pointer,
+These live in `solver_results.hpp` (`view_of()`); they hand out a pointer,
 shape and element strides of solver memory (`DeviceArray`), which the Python
 module wraps as a DLPack array (`Solver.device_array()`).
 

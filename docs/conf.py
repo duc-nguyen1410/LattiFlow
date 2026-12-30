@@ -49,7 +49,7 @@ source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
 templates_path = ["_templates"]
 # solver.py and refined.py hold the code of lattiflow.Solver and lattiflow.RefinedSolver, which the
 # API pages show under the package (the module template leaves the two modules out too)
-exclude_patterns = ["api/generated/lattiflow.solver*.rst", "api/generated/lattiflow.refined*.rst"]
+exclude_patterns = ["api/generated/lattiflow.solver*.rst", "api/generated/lattiflow.refined*.rst", "api/generated/combinations-*.md"]
 
 # -- Markdown (MyST) -----------------------------------------------------------
 myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence"]
@@ -182,6 +182,53 @@ def write_notebook_pages(app):
         (folder / f"{notebook.stem}.md").write_text("\n\n".join(page) + "\n", encoding="utf-8")
 
 
+def write_combinations(app):
+    """Write the two parts of user-guide/combinations.md from the table in python/lattiflow/combinations.py."""
+    spec = importlib.util.spec_from_file_location("combinations", ROOT / "python" / "lattiflow" / "combinations.py")
+    table = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(table)
+    name = {k: re.sub(r"^(an?|the) ", "", v[0]) for k, v in table.FEATURES.items()}
+    short = {k: v.split(" (")[0] for k, v in name.items()}
+    where = {"": "both", "regular": "regular", "refined": "refined", "2D": "both, only 2D"}
+    count = {}
+    for _, b, *_ in table.NOT_TOGETHER:
+        count[b] = count.get(b, 0) + 1
+    columns = sorted(count, key=lambda k: -count[k])
+
+    def code(text, mark):
+        return re.sub(r'(\w+="[^"]*"|"\w+"|\b(?:set|add|start)_\w+)', mark, text)
+
+    pairs = {}
+    for a, b, grid, reason, way in table.NOT_TOGETHER:
+        pairs[a, b] = pairs[b, a] = (grid, reason, way)
+    html = ['<div class="lf-matrix"><table><thead><tr><th></th>'
+            + "".join(f"<th><span>{short[c]}</span></th>" for c in columns) + "</tr></thead><tbody>"]
+    for a in [k for k in name if any((k, c) in pairs for c in columns)]:
+        cells = ""
+        for c in columns:
+            if a == c:
+                cells += '<td class="self"></td>'
+            elif (a, c) in pairs:
+                grid, reason, way = pairs[a, c]
+                note = (f"{where[grid]}: " if grid else "") + reason + (f". Way out: {way}" if way else "")
+                cells += (f'<td class="{"part" if grid else "no"}" title="{note.replace(chr(34), "&quot;")}">'
+                          f'{"○" if grid else "✕"}</td>')
+            else:
+                cells += "<td></td>"
+        label = code(name[a], r"<code>\1</code>")
+        html.append(f"<tr><th>{label}</th>{cells}</tr>")
+    lists, tick = [], r"`\1`"
+    for c in columns:
+        rows = [(a, *pairs[a, c]) for a in name if (a, c) in pairs]
+        lists += [f":::{{dropdown}} {short[c][0].upper()}{short[c][1:]}: {len(rows)}", "| Not with | Grid | Reason | Way out |", "|---|---|---|---|"]
+        lists += [f"| {code(name[a], tick)} | {where[grid]} | {reason} | {code(way, tick)} |" for a, grid, reason, way in rows]
+        lists += [":::", ""]
+    folder = DOCS / "api" / "generated"
+    folder.mkdir(exist_ok=True)
+    for part, text in (("matrix", "\n".join(html) + "\n</tbody></table></div>\n"), ("lists", "\n".join(lists))):
+        (folder / f"combinations-{part}.md").write_text(text, encoding="utf-8")
+
+
 def docstring_marks(app, what, name, obj, options, lines):
     """The docstrings write |u| for a magnitude and a . b for a scalar product.
 
@@ -196,6 +243,7 @@ def docstring_marks(app, what, name, obj, options, lines):
 
 def setup(app):
     app.connect("builder-inited", write_notebook_pages)
+    app.connect("builder-inited", write_combinations)
     # Before Sphinx collects the download links (priority 500).
     app.connect("doctree-read", link_files_to_github, priority=400)
     app.connect("doctree-read", keep_numbers_together)

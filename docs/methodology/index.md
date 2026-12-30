@@ -36,6 +36,7 @@ Moments <../algorithms/moments>
 Collision <../algorithms/collision>
 One time step <../algorithms/time_step>
 Scalar transport <../algorithms/scalar>
+Functions of the user in every cell <../algorithms/formula>
 Finite-volume scalars <../algorithms/weno_scalar>
 Initial fields and outputs <../algorithms/fields>
 Force and torque on walls <../algorithms/momentum_exchange>

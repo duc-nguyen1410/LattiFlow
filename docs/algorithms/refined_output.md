@@ -1,4 +1,4 @@
-# Refined output — `detail/refined_output.hpp`
+# Refined output — `detail/refined/refined_output.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md)
 
@@ -17,10 +17,10 @@ Boundary cells report their boundary's values. Every output path
 (`density()`, `velocity()`, `scalar()`, `level_values()`, VTK) calls this one
 function, so they agree exactly.
 
-The solver (`refined_impl.hpp`) maps cells to a chosen output level:
+The solver (`refined_results.hpp`) maps cells to a chosen output level:
 `for_each_sample()` averages finer cells and repeats coarser ones.
 
-## Zero-copy arrays and probes (refined_impl.hpp)
+## Zero-copy arrays and probes (refined_results.hpp)
 
 One level at a time: the blocks of a level are not one rectangular array.
 
@@ -38,6 +38,8 @@ where that level owns the cell and the finest cell otherwise (where
 `density(level)` averages).
 
 ## Derived fields and reductions (refined_post.hpp)
+
+The quantities themselves are written once for both solvers, in `output/grid_post.hpp`.
 
 `derived()`, `reduce()` and `nusselt()` work on the uniform grid of one level
 with the kernels of the regular solver ([derivatives.md](derivatives.md),

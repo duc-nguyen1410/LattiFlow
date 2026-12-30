@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import numpy as _np
 
-from . import RefinedSolver, _core, post as _post
+from . import RefinedSolver, _core, combinations as _combinations, post as _post, reactions as _reactions
 from .units import _CS2, Units
 
 __all__ = ["check", "Finding", "Report"]
@@ -52,8 +52,9 @@ class Finding(NamedTuple):
     """One result of :func:`check`."""
 
     level: str      #: "warning" or "note"
-    check: str      #: "tau", "mach", "scalar", "memory", "updates", "grid" or "force"
-    value: float    #: the number that was checked (tau, Mach number, lattice diffusivity,
+    check: str      #: "combination", "tau", "contact_angle", "mach", "scalar", "memory", "updates", "grid",
+                    #: "force", "drag" or "reaction"
+    value: float    #: the number that was checked (tau, angle, Mach number, lattice diffusivity,
                     #: bytes, updates, cells)
     message: str    #: what was found
     fix: str        #: what to change ("" if there is nothing to change)
@@ -107,6 +108,9 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
 
     The checks, with all values in lattice units:
 
+    - ``combination``: a warning for two features that do not work together
+      (:mod:`lattiflow.combinations`). The call that adds the second one
+      raises an error, so this is rare.
     - ``tau``: relaxation time. Below 0.51 (the limit of :meth:`Units.check`):
       a warning with plain BGK, a note with another collision model or with
       Smagorinsky LES. From 0.51 to 0.55 with plain BGK: a note. Above 1: a
@@ -115,6 +119,9 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       with the smallest tau (level 0) and the largest (finest level).
     - ``outlet``: a ``"pressure"`` boundary with tau (level 0) below 0.53: a
       warning, a cell-to-cell oscillation can grow there.
+    - ``contact_angle``: a wall with a contact angle but no two fluids (it has
+      no effect), or with an angle below 30 or above 150 degrees, outside the
+      tested range: a warning.
     - ``mach``: largest speed of the current velocity field divided by
       ``c_s = 1/sqrt(3)``. Boundary cells hold their boundary velocity once
       the geometry is set, so inlets and moving walls count. Above 0.3
@@ -137,6 +144,11 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       over the friction, ``3 nu U k`` with U the largest speed and k the
       wavenumber of the current velocity field; 0 in a parallel flow. Above
       0.001: a note that names ``forcing="first_order"``.
+    - ``drag``: a body force from ``lattiflow.formula`` that slows the flow down
+      by more than 0.33 of its velocity per time step, at rest or at the
+      largest speed expected: a warning, the run can blow up. The limit is 0.2
+      with tau above 1.5; with BGK at most 2 (tau - 1/2); with TRT and MRT at
+      most 0.2 + 40 (tau - 1/2). :meth:`Simulation.run` gives it too.
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
       free memory of a GPU is not available from Python, so there is no
@@ -170,6 +182,10 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
 
     def add(level, name, value, message, fix=""):
         out.append(Finding(level, name, value, message, fix))
+
+    # ---- features that do not work together ----
+    for row in _combinations.conflicts(sim):
+        add("warning", "combination", 0.0, str(_combinations.error(*row[:4])), row[4])
 
     # ---- relaxation time ----
     tau = sim.tau(0) if refined else sim.tau
@@ -205,6 +221,17 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             "use \"pressure_extrapolated\" or \"outflow\"; the adjoint and set_brinkman() need "
             "\"pressure\": raise tau (more cells or a higher lattice velocity)")
 
+    # ---- contact angle of two fluids ----
+    for id, angle in sim._contact_angles.items():
+        if angle != 90 and not sim.has_phase_field:
+            add("warning", "contact_angle", angle,
+                f"boundary {id} has a contact angle of {angle:g} degrees, which has no effect without two fluids",
+                "call add_phase_field, or leave contact_angle out")
+        elif not 30 <= angle <= 150:
+            add("warning", "contact_angle", angle,
+                f"boundary {id}: the contact angle of {angle:g} degrees is outside the tested range, 30 to 150 degrees",
+                "measure the angle of a drop at rest first")
+
     # ---- Mach number ----
     if built:
         u = sim.velocity()
@@ -220,11 +247,22 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 "lower the lattice velocity (0.05 is a good value): a smaller time step")
 
     # ---- scalars ----
-    cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/stencils.hpp)
+    cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/cell/stencils.hpp)
     finest = max(sim.num_levels - 1, 0) if refined else 0
     for i in range(sim.num_scalars):
         if i in getattr(sim, "_weno_scalars", ()):  # finite volumes: no relaxation time
             continue
+        if built:
+            c = _np.asarray(sim.scalar(i))
+            c = c[_np.isfinite(c)]
+            ref = getattr(sim, "_references", {}).get(i, 0.0)
+            off, spread = (abs(float(c.mean()) - ref), float(_np.ptp(c))) if c.size else (0.0, 0.0)
+            if spread > 0 and off > 20 * spread:
+                add("warning", "scalar", off,
+                    f"scalar {i}: its values are {off:.4g} away from its reference value {ref:.4g}, but differ by "
+                    f"only {spread:.3g} from each other: small changes of the density act on this constant part "
+                    "and can hide the differences",
+                    "give the constant part to add_scalar(reference=...)")
         d = sim.scalar_diffusivity(i)
         ts, ts_max = 0.5 + d / cs2, 0.5 + 2 ** finest * d / cs2
         on_finest = f" on the finest level ({finest})" if finest else ""
@@ -251,6 +289,15 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 f"{5 if warn else 1} % too slowly",
                 "lower the lattice diffusivity, kappa dt / dx^2: lower the lattice velocity "
                 "(a smaller time step) or use fewer cells")
+
+    # ---- drag of a force formula, reactions ----
+    if built:
+        k, limit = _reactions.drag_rate(sim), _reactions.drag_limit(sim)
+        if k > limit:
+            add("warning", "drag", k, *_reactions.strong_drag(k, limit, sim.collision))
+        k = sim._c.reaction_speed()
+        if k > 1:
+            add("warning", "reaction", k, *_reactions.fast_reaction(k))
 
     # ---- memory ----
     if built:

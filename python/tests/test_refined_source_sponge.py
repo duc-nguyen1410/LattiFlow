@@ -170,7 +170,7 @@ def test_two_levels_source_parabola_across_the_interface():
             exact = np.broadcast_to(q0 / (2 * D) * (y - 1) * (31 - y), (32 << level, 32 << level))
             mine = s.level_map(level) == level
             mine[:, : 1 << level] = mine[:, -(1 << level):] = False        # wall cells
-            e = max(e, np.abs(s.scalar(0, level) - exact)[mine].max())
+            e = np.maximum(e, np.abs(s.scalar(0, level) - exact)[mine].max())
         errors.append(e)
     print("parabola errors (one level, two levels array, two levels function):", errors)
     assert errors[0] < 5e-4                             # one level: 3.7e-4 of C_max (half-way walls)
@@ -283,6 +283,5 @@ def test_sponge_with_ibm_body_raises():
     s = lattiflow.RefinedSolver((64, 32), device="cpu")
     s.add_geometry(lattiflow.circle((16.0, 16.0), 4.0), velocity=(0.01, 0.0))
     s.build()
-    s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))
     with pytest.raises(RuntimeError, match="sponge"):
-        s.run(1)
+        s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))

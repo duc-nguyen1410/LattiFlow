@@ -3,7 +3,7 @@
     python docs/collision/mrt_matrix.py      # plain Python, no lattiflow needed
 
 Copies the row polynomials m_k(c), norms n2(k), relaxation classes and rates
-of MrtBasis<D2Q9> / MrtBasis<D3Q19> (include/lattiflow/detail/collision.hpp)
+of MrtBasis<D2Q9> / MrtBasis<D3Q19> (include/lattiflow/detail/cell/collision.hpp)
 and the velocity order of stencils.hpp, checks M M^T = diag(n2), and computes
 the moment equilibria of the second-order f^eq (with j = rho u) exactly,
 with fractions.

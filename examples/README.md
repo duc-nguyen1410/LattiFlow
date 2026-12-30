@@ -3,7 +3,8 @@
 One script per feature of LattiFlow. Run them from the repository root, after
 the [installation](../docs/getting-started/installation.md); the pictures
 need `matplotlib`, the `ecs_*` examples and `adjoint_shape.py` need `scipy`,
-`long_run.py` needs `h5py`, and the GIFs need `pillow`.
+`long_run.py` needs `h5py`, `convection3d.py` and `render3d.py` need `vtk`, and the GIFs
+need `pillow`.
 
 ```bash
 python examples/cavity.py
@@ -34,7 +35,7 @@ The pictures and a short text for each example are on the
 ## The collection
 
 Run times are for the default settings on 8 CPU threads of a workstation
-that was running other jobs at the same time; "GPU" marks scripts that are
+that was running other jobs at the same time (the add-ons: on a server CPU; "More fields": 16 threads); "GPU" marks scripts that are
 made for a GPU. "Check" is the number the script prints next to a reference.
 
 | Feature | Example | Interface | Run time | Check |
@@ -70,6 +71,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Two-phase flow** | | | | |
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
 | Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--adaptive`: small cells only around the interface, on blocks that move with it |
+| Contact angle of two fluids at a wall | [drop_on_a_wall.py](drop_on_a_wall.py) | `Simulation`, SI units | 27 s | drops at rest on plates of 60, 90 and 120 degrees: 58.8, 88.8 and 119.6 degrees measured (printed) |
 | **Refined grids** | | | | |
 | Refinement, 2 to 4 levels, in fixed boxes or (`--adaptive`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 10 s on 8 cores of a server | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `Simulation`, dimensionless | 55 s | as above |
@@ -78,7 +80,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | TRT collision | [channel_physical.py](channel_physical.py), [adjoint_bend.py](adjoint_bend.py) | | | |
 | BGK, MRT, LES and HRR at a high Reynolds number | [taylor_green_turbulence.py](taylor_green_turbulence.py) | `Simulation`, dimensionless | 25 s | BGK stops at t = 6.3; energy left with MRT, LES and HRR 0.221, 0.196 and 0.301 (stable, not exact) |
 | **Post-processing and statistics** | | | | |
-| Time series, energy budget, spectra, PDFs, averages, vortex criteria | [statistics.py](statistics.py) | `Simulation`, dimensionless; diagnostics of `sim.solver` | 5 s | energy budget dE/dt = -ε; energy and enstrophy against a spectral code |
+| Time series, energy budget, spectra, PDFs, averages, vortex criteria | [statistics.py](statistics.py) | `Simulation`, dimensionless | 5 s | energy budget dE/dt = -ε; energy and enstrophy against a spectral code |
 | Strouhal number, vorticity plots | [cylinder.py](cylinder.py) | `Simulation` | 4 min | |
 | Nusselt number | [rayleigh_benard.py](rayleigh_benard.py) | `Simulation` | 30 s | |
 | **Output** | | | | |
@@ -97,11 +99,33 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Simulation`, feature on `sim.solver` | 3 min on 8 cores of a server | adjoint gradient against a finite difference; drag before and after |
 | Unsteady adjoint, scalar adjoint | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
 | **Exact coherent structures** | | | | |
-| Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Simulation`, feature on `sim.solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
-| The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Simulation`, feature on `sim.solver` | 20 s, 40 s | critical Rayleigh number |
-| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Simulation`, feature on `sim.solver` (`ecs_cylinder.py --refine`: a refined grid) | GPU | |
-| Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Simulation`, feature on `sim.solver` | GPU | period against a reference code |
+| Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Simulation` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
+| The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Simulation` | 20 s, 40 s | critical Rayleigh number |
+| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Simulation` (`ecs_cylinder.py --refine`: a refined grid) | GPU | |
+| Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Simulation` | GPU | period against a reference code |
 | Continuation in a parameter | none yet (script [docs/ecs/cylinder_branches.py](../docs/ecs/cylinder_branches.py)) | | | |
+| **Add-ons: ready formulas for one field** | | | | |
+| Blood: viscosity by Carreau and Casson, a heartbeat, a narrowed vessel, a drug that breaks down | [blood_vessel.py](blood_vessel.py) | `Simulation`, SI | 56 s | steady profiles within 0.21 % of the exact ones |
+| Blood in a branching vessel in 3D: flow inside a closed surface, openings in any direction, a heartbeat, flow rates, stress on the curved wall | [branching_vessel.py](branching_vessel.py) | `Simulation`, SI | 80 s | the four ends take 98.4 % of the inflow (the curved walls lose the rest); stress on the wall: middle value 1.61 Pa |
+| Yield stress and power-law fluids | [yield_stress_channel.py](yield_stress_channel.py) | `Simulation`, dimensionless | 10 s | profiles of four laws within 0.29 % of the exact ones |
+| Properties of water, air and glycerine | [water_layer.py](water_layer.py) | `Simulation`, SI | 5 s | Nusselt number 3.09 in the volume, 3.02 at the walls |
+| Reaction a + b, stirred and at rest | [stirred_reaction.py](stirred_reaction.py) | `Simulation`, dimensionless | 13 s | a + product constant to 8e-13; 3.28 times as much product when stirred |
+| Plankton, nutrient and light | [plankton_bloom.py](plankton_bloom.py) | `Simulation`, dimensionless | 9 s | total constant to 8e-13 |
+| Gray-Scott spots | [gray_scott.py](gray_scott.py) | `Simulation`, dimensionless | 22 s | largest difference to finite differences 0.032 with `--check` |
+| Sea surface with wind, waves and cooling (3D) | [ocean_surface.py](ocean_surface.py) | `Simulation`, SI | 14 s | mean current and cooling equal the exact totals to 4 digits |
+| Cold fresh water, heaviest at 4 °C: its real density drives the flow, convection beside a calm layer | [cold_water.py](cold_water.py) | `Simulation`, SI | 20 s | Nusselt number 6.83 in the volume, 6.87 and 6.92 at the walls, published 7.05; temperature in the middle 0.651 of the difference, published 0.649 |
+| Mantle convection, viscosity that depends on the temperature | [mantle_convection.py](mantle_convection.py) | `Simulation`, dimensionless | 7 s | Nusselt number 4.897, benchmark 4.884 (constant viscosity) |
+| Smoke behind a building in a wind profile | [smoke_plume.py](smoke_plume.py) | `Simulation`, SI | 4 s | 99.9 % of the released smoke is in the box before it reaches the outlet |
+| Air between hot plates | [heated_channel.py](heated_channel.py) | `Simulation`, SI | 5 s | Nusselt number 7.576, exact 7.541 |
+| Pressure and a reaction in a packed bed | [packed_bed.py](packed_bed.py) | `Simulation`, SI | 10 s | slope of the pressure 369.0 Pa/m, exact 369.8 |
+| Mixing in a micro channel, walls without friction and real walls | [micro_mixer.py](micro_mixer.py) | `Simulation`, SI units | 33 s | largest error 0.0069 without friction at the walls |
+| **More fields** | | | | |
+| Air and CO2 in a room with two people | [room_air.py](room_air.py) | `Simulation`, SI | 11 s | CO2 in the outlet 333.9 ppm, 336.3 from the balance |
+| Waste water in a river with an island | [river_outfall.py](river_outfall.py) | `Simulation`, SI | 11 s | released = removed + carried out within 0.13 % |
+| Spiral wave in heart tissue | [heart_waves.py](heart_waves.py) | `Simulation`, dimensionless | 12 s | speed of a front 4.238, exact 4.200 |
+| Wind turbines in a row, a force from a formula | [wind_farm.py](wind_farm.py) | `Simulation`, SI | 28 s | speed at the first disc 0.765, momentum theory 0.750 |
+| A pulse of a drug in a capillary | [capillary_pulse.py](capillary_pulse.py) | `Simulation`, SI | 2 s | Taylor dispersion 2.869, exact 2.905 |
+| Convection inside a planet, gravity towards the centre | [planet_core.py](planet_core.py) | `Simulation`, dimensionless | 5 s | Nusselt number 1.008 at rest; 4.02 in both halves of the layer |
 
 Two C++ programs are built with the library: [run.cpp](run.cpp)
 (`lattiflow_run`, a speed test) and [cavity.cpp](cavity.cpp)
@@ -127,6 +151,9 @@ python examples/salt_fingers.py --cells 128                     # 512 x 128 cell
 python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cells
 python examples/rising_bubble.py --case 2 --cells 128 --device gpu    # density ratio 1000, 256 x 512 cells
 python examples/rising_bubble.py --cells 128 --adaptive --device gpu    # small cells only around the interface
+python examples/drop_on_a_wall.py --gif drop_on_a_wall.gif         # the drops on the way to rest
+python examples/branching_vessel.py --cells 16 --device gpu     # 16 cells across the first vessel
+python examples/cold_water.py --cells 128 --device gpu          # finer grid for the thin warm layer
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
 python examples/kelvin_helmholtz.py --cells 18 --device gpu     # 36 cells per unit length in the layer
@@ -146,7 +173,8 @@ an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
 `kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
-`statistics.py`, `long_run.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`,
+`branching_vessel.py`, `cold_water.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

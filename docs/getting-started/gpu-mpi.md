@@ -13,8 +13,9 @@ sim = lf.Solver((256, 256, 128), tau=0.6,
 print(sim.backend, lf.gpu_available())
 ```
 
-For small grids on the CPU, use few threads
-(`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).
+On the CPU the package starts one thread per processor core. If a small grid runs
+slowly while other programs are busy, try fewer
+(`lattiflow.initialize(num_threads=6)` or `LATTIFLOW_NUM_THREADS=6`).
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).

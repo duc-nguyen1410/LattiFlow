@@ -92,8 +92,7 @@ plt.savefig("plumes.png", bbox_inches="tight")
 
 <img alt="Temperature: two warm plumes rise from the floor" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/plumes.png" width="560">
 
-It takes one to two minutes on 8 CPU threads. If it takes much longer or seems to hang, other programs keep some
-cores busy. Put `lf.initialize(num_threads=6)` below the import.
+It takes one to two minutes on 8 CPU threads.
 [examples/rayleigh_benard.py](https://github.com/duc-nguyen1410/LattiFlow/blob/main/examples/rayleigh_benard.py) is the full
 script: it also measures the heat transfer and saves an animation. The
 [quick start](https://duc-nguyen1410.github.io/LattiFlow/getting-started/quickstart.html) explains a script step by step, in

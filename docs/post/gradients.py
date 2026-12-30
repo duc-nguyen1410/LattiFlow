@@ -5,7 +5,7 @@ rate from the populations (docs/post-guide.md section 2, Figure 1).
     python docs/post/gradients.py --plot   # redraw the figure from the CSV
 
 (a) Code = formulas. An independent NumPy version of the stencils of
-    include/lattiflow/detail/derivatives.hpp (d1, d2: central, one-sided,
+    include/lattiflow/detail/output/derivatives.hpp (d1, d2: central, one-sided,
     first-order fallbacks, periodic wrap, zero in solid cells) against
     Solver.grad / laplacian / div / curl on random fields with random walls,
     in 2D and 3D. Expected: equal to round-off.

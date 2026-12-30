@@ -1,7 +1,7 @@
 """Rising bubble: the two-dimensional benchmark of Hysing et al. (2009), test cases 1 and 2.
 
     python examples/rising_bubble.py [--device gpu|cpu] [--case 1|2] [--cells 64] [--time 3]
-                                     [--adaptive] [--gif PATH]
+                                     [--adaptive] [--max-level 2] [--scheme weno5] [--gif PATH]
 
 A round bubble of light fluid, diameter D = 0.5, starts at rest at (0.5, 0.5)
 in a box of width 1 and height 2 filled with a heavy fluid. Gravity pulls
@@ -38,7 +38,7 @@ units of length and velocity, and U is 0.02 cells per step.
 With --adaptive the grid is refined: blocks with --cells cells across D lie around
 the interface and move with it (adaptive refinement,
 Simulation.set_adaptive_refinement), and the cells away from it are up to 4
-times larger. The result is that of the uniform grid with --cells cells across
+times larger (--max-level 2; 16 times with --max-level 4). The result is that of the uniform grid with --cells cells across
 D, with fewer cell updates.
 
 Measured 140 times per time unit, on the line phi = 1/2 as the surface of
@@ -65,6 +65,11 @@ cases (D = 128 cells, 256 x 512 cells) are
 
     python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gif
     python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_bubble_case2.gif
+
+With --adaptive the animation also shows the blocks of the grid, which follow the bubble. Here the
+cells at the interface are 16 times smaller than those far away from it (add --case 2 for case 2):
+
+    python examples/rising_bubble.py --cells 256 --adaptive --max-level 4 --device gpu --gif rising_bubble_adaptive.gif
 """
 import argparse
 import pathlib
@@ -81,6 +86,11 @@ p.add_argument("--time", type=float, default=3.0, help="length of the run in tim
 p.add_argument("--adaptive", action="store_true",
                help="adaptive refinement: fine cells only around the interface, in blocks that "
                     "follow it (--cells: a multiple of 32)")
+p.add_argument("--max-level", type=int, default=2,
+               help="with --adaptive: how often the cells are halved up to the interface "
+                    "(--cells: a multiple of 8 * 2^max_level)")
+p.add_argument("--scheme", choices=("lattice", "weno5"), default="lattice",
+               help="the interface moves by lattice Boltzmann populations or by finite volumes")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the phase field")
 args = p.parse_args()
 
@@ -93,7 +103,7 @@ mu_h = rho_h * U * D / Re           # dynamic viscosity of the heavy fluid, 10
 mu_l = mu_h / mu_ratio
 sigma = rho_h * U**2 * D / Eo       # surface tension, 24.5 in case 1, 1.96 in case 2
 dx = D / args.cells                 # cell size (with --adaptive: at the interface)
-level = 2 if args.adaptive else 0   # the finest level; each one halves the cell size
+level = args.max_level if args.adaptive else 0  # the finest level; each one halves the cell size
 
 # ref_length, ref_velocity: the reference length and velocity; lattice_velocity: U in cells per step
 sim = lf.Simulation(x=(0.0, 1.0), y=(0.0, 2.0), ref_length=D, cells=args.cells // 2**level,
@@ -103,7 +113,7 @@ sim = lf.Simulation(x=(0.0, 1.0), y=(0.0, 2.0), ref_length=D, cells=args.cells /
                     refine=[] if args.adaptive else None, device=args.device, precision="double")
 # The two fluids, the light one first (interface 4 cells wide, mobility 0.02 cells^2 per step).
 sim.add_phase_field(density=(rho_l, rho_h), viscosity=(mu_l / rho_l, mu_h / rho_h),
-                    surface_tension=sigma)
+                    surface_tension=sigma, scheme=args.scheme)
 sim.set_gravity((0.0, -g))                              # the force rho(phi) g
 if args.adaptive:
     sim.set_adaptive_refinement(max_level=level)        # the finest level lies around the interface
@@ -173,7 +183,7 @@ def sample(run):
 run = runner.Runner(sim, stop_step=int(round(args.time * 140)) * every)  # prints progress lines
 run.add_callback(sample, runner.EverySteps(every))
 run.run()
-steps = sim.solver.time_step
+steps = sim.steps
 updates = np.mean(share) * np.prod(sim.shape) * 8**level * steps
 print(f"{steps} steps: {updates / run.solver_seconds / 1e6:.0f} MLUPS in the solver, "
       f"{run.wall_seconds:.1f} s total")
@@ -221,10 +231,10 @@ else:
                   (v_c, "$V_c$", ([0.7306, 2.0275], [0.2513, 0.24165], [0.0011, 0.00235],
                                   [0.0026, 0.0431])), (c, "circularity", None)]
 
-    def draw(size):
-        """The box on the left, the three curves with the reference ranges on the right."""
+    def draw(size, right=1.5):
+        """The box on the left, the three curves with the reference ranges on the right (its width)."""
         fig = plt.figure(figsize=size, layout="constrained")
-        grid = fig.add_gridspec(3, 2, width_ratios=(1, 1.5))
+        grid = fig.add_gridspec(3, 2, width_ratios=(1, right))
         left, lines = fig.add_subplot(grid[:, 0]), []
         left.set(xlim=(0, 1), ylim=(0, 2), aspect="equal", xlabel="x", ylabel="y")
         for n, (curve, name, known) in enumerate(panels):
@@ -239,12 +249,13 @@ else:
         fig.axes[1].legend(frameon=False, fontsize=8)
         return fig, left, lines
 
-    def outline(ax, blocks):
+    def outline(ax, blocks, ec=None, lw=0.5, aa=True):
         """The blocks of 16 x 16 cells (darker: finer level); none on a uniform grid."""
         for old in list(ax.patches):
             old.remove()
         for lv, corner, size in blocks:
-            ax.add_patch(Rectangle(corner, size, size, fill=False, lw=0.5, ec=("0.8", "0.6", "0.4")[lv]))
+            ax.add_patch(Rectangle(corner, size, size, fill=False, lw=lw, aa=aa,
+                                   ec=ec or f"{0.8 - 0.4 * lv / level:.2f}"))
 
     fig, left, _ = draw((10, 5.6))
     outline(left, sim.blocks)
@@ -258,14 +269,15 @@ else:
 
     if args.gif:                                            # the same colours in every frame
         from matplotlib import animation
-        fig, left, lines = draw((6.4, 4.8))                 # 640 x 480 pixels
+        fig, left, lines = draw((6.4, 7.0), 0.8) if args.adaptive else draw((6.4, 4.8))     # x 100 pixels
         im = left.imshow(movie[0][0], origin="lower", extent=(0, 1, 0, 2),
                          cmap=plt.get_cmap("RdBu_r", 16), vmin=0, vmax=1)
 
         def frame(k):
             im.set_data(movie[k][0])
-            outline(left, movie[k][1])
-            left.set_title(f"t = {t[7 * k]:.2f}", fontsize=10)
+            blocks = movie[k][1]
+            outline(left, blocks, "w", 0.72, aa=False)          # white lines of one pixel
+            left.set_title(f"t = {t[7 * k]:.2f}" + args.adaptive * f", {len(blocks)} blocks", fontsize=10)
             for line, (curve, _, _) in zip(lines, panels):
                 line.set_data(t[:7 * k + 1], curve[:7 * k + 1])
 

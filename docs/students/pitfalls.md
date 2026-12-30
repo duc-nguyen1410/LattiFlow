@@ -16,6 +16,7 @@ print(lf.check(sim))           # what the preflight check finds
 | Drag or frequency changes when the domain gets longer | [7](#7-outlet-too-close) |
 | Speckles that flip from cell to cell or step to step | [8](#8-odd-even-patterns) |
 | Result changes with every refinement | [9](#9-too-few-cells-across-a-body) |
+| A small grid on the CPU takes many times longer than usual, or seems to hang | [11](#11-more-threads-than-free-cores) |
 
 ```{image} ../pictures/pitfall_signs.png
 :alt: Six small drawings of what goes wrong, each with its remedy: a chessboard that grows until the run fails, a force that swings at the start, a mean pressure that drifts, a velocity half a step too small, a shedding frequency that depends on the outlet, a drag that changes with the grid
@@ -147,7 +148,7 @@ every gain or loss of mass shows up as a pressure, because $p = c_s^2\rho$.
 **Remedy.**
 
 - Compare pressure differences, or subtract the mean.
-- Check the mass: `sim.solver.mass()` before and after. Walls on cell faces and
+- Check the mass: `sim.mass()` before and after. Walls on cell faces and
   staircase bodies conserve it to round-off. A body with
   `method="interpolated"` does not exactly
   ([adjoint guide, limits](../adjoint-guide.md)).
@@ -301,6 +302,41 @@ after one comparison with double. In a channel run of 25 000 steps
 the mass changed by up to 0.02 % in single precision and by $2\times10^{-12}$ in
 double
 ([methods, section 3](../methods.md#3-populations-and-precision)).
+
+## 11. More threads than free cores
+
+**Symptom.** A small grid on the CPU takes many times longer than usual, or seems
+to hang, while other programs are busy: a video call, a browser, a second run.
+
+**Cause.** The threads share the cells and wait for each other in every time
+step. If one of them does not get a core at once, all others wait for it. With
+two threads per core, as versions up to 0.4.0 start them on most processors, this
+happens easily ([known issue 51](../known-issues.md)). The default after 0.4.0 is
+one thread per core.
+
+Time per step of the first example on the [home page](../index.md), 320 × 80
+cells, in WSL2 on an Intel i9-14900 (16 cores there, with two hardware threads
+each):
+
+| Threads | Quiet computer | Six other programs busy |
+|---|---|---|
+| 32, two per core | 0.13 to 0.17 ms | 7.6 to 22 ms |
+| 16, one per core | 0.18 ms | 0.3 ms |
+| 6 | 0.3 ms | 0.65 ms |
+
+**Remedy.** If a run is slow with the default, try fewer threads, so that some
+cores stay free for the other programs. Give the number before the first
+simulation:
+
+```python
+import lattiflow as lf
+
+lf.initialize(num_threads=6)
+```
+
+or set the environment variable `LATTIFLOW_NUM_THREADS=6`. Too few threads cost
+time as well: see the last row, and for a large grid the page
+[Performance](../resources/performance.md).
 
 ## If none of this helps
 

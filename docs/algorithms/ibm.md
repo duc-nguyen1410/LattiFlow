@@ -1,4 +1,4 @@
-# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`, `ibm_markers.hpp`, `spring.hpp`
+# Immersed boundary method — `include/lattiflow/detail/bodies/ibm.hpp`, `ibm_markers.hpp`, `spring.hpp`
 
 [← index](README.md) · physics: [methods §13](../methods.md#13-immersed-boundary-method-moving-bodies)
 
@@ -73,7 +73,7 @@ Device side, `ibm.hpp` (every time step), one kernel per step of the flowchart:
 | `IbmMove` | kernel, per marker | 4. rigid motion: $\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R(\mathbf{X}_m - \mathbf{c})$ |
 | `IbmBodyForce` | reduction over markers | $-\sum_m \mathbf{F}_m w_m$ of one body (spring-mounted bodies) |
 
-In `solver_impl.hpp` ([solver.md](solver.md)): `add_ibm_body()`,
+In `solver_bodies.hpp` ([solver.md](solver.md)): `add_ibm_body()`,
 `set_spring()`, `ibm_forcing()`, `ibm_move()`, `spring_step()` and `ibm_force()`.
 
 ## Force on the body: `ibm_force(b, centre)`

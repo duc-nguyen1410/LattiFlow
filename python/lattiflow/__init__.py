@@ -34,17 +34,25 @@ import os as _os
 
 # Must be set before the OpenMP runtime loads (it is loaded with _core).
 _os.environ.setdefault("OMP_PROC_BIND", "spread")
-_os.environ.setdefault("OMP_PLACES", "threads")
+_os.environ.setdefault("OMP_PLACES", "cores")
+_cores = _os.sched_getaffinity(0) if hasattr(_os, "sched_getaffinity") else None
 
 import numpy as _np  # noqa: E402, F401  (before _core: it brings the C++ runtime that scipy needs)
 
 from . import _core  # noqa: E402, F401
 
+# The OpenMP runtime has just bound this thread to one core, and every program that Python starts
+# would inherit that. Its own threads stay bound.
+if _cores is not None:
+    _os.sched_setaffinity(0, _cores)
+
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "FiniteVolume", "MUSCL", "WENO", "UpwindBiased", "Centered",
-           "check", "ExperimentalWarning", "__version__"]
-__version__ = "0.4.0"
+           "check", "combinations", "formula", "reactions",
+           "atmosphere", "bio", "chemistry", "ecology", "energy", "geo", "materials", "microfluidics",
+           "ocean", "patterns", "porous", "rheology", "ExperimentalWarning", "__version__"]
+__version__ = "0.5.0"
 
 # The code is in schemes.py, solver.py and refined.py; every name is used as lattiflow.<name>.
 from .schemes import FiniteVolume, MUSCL, WENO, UpwindBiased, Centered  # noqa: E402
@@ -66,3 +74,9 @@ del _name
 
 from .units import Simulation, Units  # noqa: E402  (needs Solver)
 from .preflight import check  # noqa: E402  (needs the solvers)
+from . import combinations  # noqa: E402
+# add-ons for one field each: plain Python on the public calls
+from . import (atmosphere, bio, chemistry, ecology, energy, geo, materials, microfluidics,  # noqa: E402
+               ocean, patterns, porous, rheology)
+from . import reactions  # noqa: E402
+from .reactions import formula  # noqa: E402

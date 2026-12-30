@@ -56,13 +56,13 @@ def test_same_vector_in_every_plane_is_set_rotation(collision):
     # and additions differently: equal bit for bit or in the last bits
     # (measured: at most 2.8e-16 on CPU builds, 0 on a GPU build).
     differences, velocity = same_vector(collision)
-    assert max(differences) < 2e-15 and velocity > 0.01
+    assert np.max(differences) < 2e-15 and velocity > 0.01
 
 
 @pytest.mark.parametrize("collision", ["bgk", "trt", "hrr", "mrt"])
 def test_same_vector_in_every_plane_with_the_corrected_equilibrium(collision):
     differences, velocity = same_vector(collision, equilibrium="corrected")
-    assert max(differences) < 2e-15 and velocity > 0.01
+    assert np.max(differences) < 2e-15 and velocity > 0.01
 
 
 def test_rotation_per_plane_errors():
@@ -186,7 +186,7 @@ def test_wind_stress_alone(dim):
     top, below = stress_alone(dim, grids)
     # The linear profile is exact in every cell, also in those next to the surface (a body
     # force there would leave them off by 6 nu^2 - 1/4 cells of the gradient, 0.19 at NU_L).
-    assert max(top + below) < 3e-11
+    assert np.max(top + below) < 3e-11
 
 
 def test_wind_stress_errors_and_other_forces_add():
@@ -281,7 +281,7 @@ def test_wind_stress_in_single_precision():
     if not lf._core.single_precision_available():
         pytest.skip("built without single precision")
     top, below = stress_alone(3, (16,), precision="single")
-    assert max(top + below) < 1e-3                       # measured 3.3e-4
+    assert np.max(top + below) < 1e-3                       # measured 3.3e-4
 
 
 # ---- e, f. Ekman layer under a wind stress, without and with the drift ---------------------
@@ -587,16 +587,12 @@ def test_stokes_drift_errors():
     # reached through the solver: porous zones, a phase field, the adjoint
     porous = box(8, 1.0, 0.1, 0.025)
     porous.set_stokes_drift(us)
-    ids = porous.solver.geometry
-    ids[:, :, 3] = porous.solver.add_porous(porosity=0.5, permeability=1.0)
-    porous.solver.geometry = ids
     with pytest.raises(RuntimeError, match="Stokes drift.*porous zones"):
-        porous.run(steps=1)
+        porous.solver.add_porous(porosity=0.5, permeability=1.0)
     phase = box(8, 1.0, 0.1, 0.025)
     phase.set_stokes_drift(us)
-    phase.solver.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
     with pytest.raises(RuntimeError, match="Stokes drift.*phase field"):
-        phase.run(steps=1)
+        phase.solver.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
     adjoint = box(8, 1.0, 0.1, 0.025)
     adjoint.set_stokes_drift(us)
     with pytest.raises(RuntimeError, match="Stokes drift"):
@@ -638,7 +634,7 @@ def sponge_rotation(planes, sponge_first=True, device="cpu", steps=(1, 40, 4000)
         errors.append(np.abs(u[0] + 1j * u[1] - w_inf - g**n * start).max() / abs(start))
         vertical.append(np.abs(u[2] - gz**n * u0[2]).max() / u0[2])
     final = np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf)
-    return max(errors), max(vertical), final, s.populations()
+    return np.max(errors), np.max(vertical), final, s.populations()
 
 
 def test_sponge_with_rotation_is_crank_nicolson():
@@ -688,7 +684,7 @@ def drift_in_a_sponge(sheared, device="cpu", n=8, steps=(1, 40, 4000)):
         count += more
         e = sim.velocity() - drift
         errors.append(np.abs(e[0] + 1j * e[1] - w_inf - g**count * start).max() / abs(start))
-    return max(errors), np.abs(e[0] + 1j * e[1] - w_inf).max() / abs(w_inf), np.abs(e[2]).max() / U
+    return np.max(errors), np.abs(e[0] + 1j * e[1] - w_inf).max() / abs(w_inf), np.abs(e[2]).max() / U
 
 
 def test_sponge_relaxes_the_eulerian_mean_with_a_drift():
@@ -805,7 +801,7 @@ def test_sponge_rotation_and_drift_orders_removal_and_errors():
         s.set_drag(0.01)
     flat = lf.Solver((8, 8), device="cpu")
     flat.set_rotation(0.01)
-    with pytest.raises(NotImplementedError, match="in 2D, set_rotation"):
+    with pytest.raises(NotImplementedError, match="set_rotation.* in 2D"):
         flat.set_sponge(np.full(flat.shape, 0.1))
     sim = box(8, 1.0, 0.1, 0.025)
     sim.set_sponge(np.full(sim.shape, 0.1))

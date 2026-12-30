@@ -79,17 +79,20 @@ T = sim.units.steps(np.sqrt(L / g))                     # time unit sqrt(L / g) 
 frames, movie = [], []
 
 
-def tip(c):
-    """Height of the first phi = 0.5 crossing from the bottom in column c, in L."""
-    f = sim.phase()[c]
+def tip(f, y):
+    """Height of the first crossing of f = 0.5 along y, in L; the first cell if f is above 0.5 there."""
     k = np.argmax(f >= 0.5)
-    return (y[k - 1] + dx * (0.5 - f[k - 1]) / (f[k] - f[k - 1])) / L
+    if k == 0:                                          # the fluid has reached the wall
+        return y[0] / L
+    return (y[k - 1] + (y[k] - y[k - 1]) * (0.5 - f[k - 1]) / (f[k] - f[k - 1])) / L
 
 
 def report(run):
-    # bubble (light fluid rising) at x = 0, spike (heavy fluid falling) at x = L/2
-    print(f"t* = {sim.solver.time_step // T}: bubble {tip(0):+.3f} L, "
-          f"spike {tip(args.width // 2):+.3f} L")
+    # bubble (light fluid rising) at x = 0, the highest light fluid; spike (heavy fluid falling)
+    # at x = L/2, the lowest heavy fluid
+    phi = sim.phase()
+    print(f"t* = {sim.steps // T}: bubble {tip(1 - phi[0, ::-1], y[::-1]):+.3f} L, "
+          f"spike {tip(phi[args.width // 2], y):+.3f} L")
     frames.append(sim.phase().T)
 
 
@@ -99,8 +102,8 @@ if args.gif:
     movie.append(sim.phase().T)                             # the start
     run.add_callback(lambda run: movie.append(sim.phase().T), runner.EverySteps(T // 12))
 run.run()
-steps = sim.solver.time_step
-print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
+steps = sim.steps
+print(f"{steps} steps: {sim.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
       f"MLUPS in the solver, {run.wall_seconds:.1f} s total")
 
 try:

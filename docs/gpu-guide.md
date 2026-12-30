@@ -142,8 +142,10 @@ classes (six in a build without a GPU) `KokkosSolver<Lattice, Exec, Real>` (`sol
   `--kokkos-device-id=1` (C++ `lattiflow::initialize(argc, argv)`), before
   the first solver. How many CPU threads:
   `lattiflow.initialize(num_threads=8)`, `LATTIFLOW_NUM_THREADS=8`,
-  `OMP_NUM_THREADS=8` or `--kokkos-num-threads=8`. The Python package sets
-  `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` unless they are set.
+  `OMP_NUM_THREADS=8` (Linux) or `--kokkos-num-threads=8`. Without a number the
+  Python package starts one thread per processor core, a C++ program one per
+  hardware thread. The Python package sets
+  `OMP_PROC_BIND=spread` and `OMP_PLACES=cores` unless they are set.
 - `sim.backend` (C++ `backend()`) reports `Exec::name()`: `"Cuda"` or `"OpenMP"`.
 
 **A machine without a GPU needs the CPU-only build.** A build with the CUDA
@@ -273,7 +275,7 @@ The kernel has six compile-time variants, chosen per call by
 | `true` | `false` | `false` | boundary cells, no scalars, no IBM body, zero body force | the force term (`NoForcing`; not for D3Q27) |
 | `true` | `false` | `false` | body force or IBM, with or without boundary cells | |
 | `true` | `true` | `false` | at least one lattice scalar | |
-| `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation) or a scalar source | |
+| `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation), a scalar source, a stress on a free-slip face or a porous zone | |
 
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
 `smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES); HRR has its own
@@ -517,7 +519,7 @@ To follow a signal every step without leaving the loop, use
 
 ### 5.1 Getters that copy to the host
 
-| Python | C++ | What it does (`solver_impl.hpp`) | Bytes to the host |
+| Python | C++ | What it does (`solver_results.hpp`) | Bytes to the host |
 |---|---|---|---|
 | `density()` | `density()` | allocates a device `ScalarView` (zero-filled by Kokkos), runs `compute_moments`, `deep_copy` into a new `std::vector` | 8 per cell |
 | `velocity()` | `velocity()` | the same with a `VectorView` of `dim` components | 8 dim per cell |
@@ -610,7 +612,7 @@ launches in 10 steps) / 10, so the set-up drops out). `results/kernels_per_step.
 | body, IBM static or moving | **11** | `ibm_moments`, 4 × `ibm_interpolate`, 4 × `ibm_spread`, `stream_collide`, `ibm_move` | **24** | **6** |
 | refined, 1 level | 1 | `block_stream_collide` | 0 | 0 |
 | refined, + level-1 box | 9 | 3 × (`halo_fill`, `block_stream_collide`, `store_moments`) | 0 | 0 |
-| phase field | 2 | `phase_sum`, `phase_stream_collide` | 0 | 0 |
+| phase field (`scheme="lattice"`) | 2 | `phase_sum`, `phase_stream_collide` | 0 | 0 |
 
 The fences counted here are the ones the code asks for (named fences inside
 `deep_copy`, allocation and `fence()` calls), not the fences the tool itself
@@ -621,7 +623,10 @@ adds after each kernel.
 A nonzero body force, any boundary cell or a porous zone switch the kernel
 to `General = true` (§2.3): it then reads the cell's own id, the ids of the
 upstream neighbours, the boundary table entry and the force; still one kernel
-per step. Boundary cells return at once and do no work.
+per step. Boundary cells return at once and do no work. A porous zone also needs
+`Sources = true` and two small kernels before the step, for the cells at its surface only: `lattiflow::porous_sides`
+stores density, momentum and drag of each of them, and `lattiflow::porous_jump` computes from these what the
+surface changes ([time step](algorithms/time_step.md)). What this costs is in §7.4.
 
 ### 6.2 Scalars and buoyancy
 
@@ -670,7 +675,7 @@ other ([collision](algorithms/collision.md#two-opposite-directions-at-a-time-col
 
 ### 6.4 Immersed boundary (IBM) bodies
 
-`ibm_forcing()` and `ibm_move()` (`solver_impl.hpp`) run around the flow
+`ibm_forcing()` and `ibm_move()` (`solver_bodies.hpp`) run around the flow
 kernel every step:
 
 1. copy the body states to the device (`deep_copy` from a host mirror);
@@ -704,17 +709,27 @@ then two steps of the next finer level. With one level only the block kernel
 runs (one launch per step, like the regular solver); each extra level adds
 `halo_fill` and `store_moments` and twice the steps of the level above. The
 block layout also reads the neighbours across block faces from other blocks,
-and the halo cells are extra memory.
+and the halo cells are extra memory. On a GPU the rows of a block also have a few unused places, which
+makes the step faster ([blocks](algorithms/refined_blocks.md)).
 
 ### 6.6 Phase field
 
-`run_phase_steps()` (`solver_impl.hpp`, kernels in `phase_step.hpp`) runs two
+`run_phase_steps()` (`solver_advance.hpp`, kernels in `phase_step.hpp`) runs two
 kernels per step: `phase_sum` ($\phi = \sum_i h_i$ after streaming, stored per
 cell) and `phase_stream_collide` (both distributions $g$ and $h$, the
 interface force from $\nabla\phi$ and $\nabla^2\phi$, the collisions). It
 moves twice the populations of a plain flow plus $\phi$, $p$ and $\mathbf u$
 per cell (`phase_bytes()`), and reads $\phi$ of the neighbours for the
 gradients.
+
+With `scheme="weno5"` the kernel `phase_move` takes the place of `phase_sum`, and there are no $h$: 26 values per
+cell instead of 41 in 2D, and 47 instead of 81 in 3D (D3Q19). On an RTX 2000 Ada (1024² and 128³ cells, TRT) a
+step takes 0.77 ms instead of 1.01 ms in 2D and 2.96 ms instead of 3.80 ms in 3D in single precision. In double
+precision, where this GPU is short of arithmetic and not of memory speed, it takes 14.4 ms instead of 8.4 ms, and 41.4 ms
+instead of 29.8 ms.
+
+If there are walls, the small kernel `wall_phase` runs between the two. With it a step took 2 % longer in 2D and
+6 % longer in 3D (2048 × 1024 and 192³ cells between two walls, double precision, A30).
 
 ---
 
@@ -919,6 +934,10 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
   extra time is 0.56 and 0.37.
+- **A porous zone** makes the kernel longer for every cell (§2.3) and adds two kernels for its surface (§6.1).
+  In double precision a step takes 2.0 to 2.6 times as long as in a periodic box without a zone (RTX 2000 Ada, 160³
+  cells; the zone is a quarter of the box, a ball or the whole box). With a quarter of the box, 2.5 % of the cells lie
+  at the surface, and its two kernels take 11 % of the step in double and 38 % in single precision.
 - **IBM costs 1.4 steps extra in 2D** (0.58 ms per step for one disc): 10
   small kernels, 6 deep copies and 24 fences per step (§6.4); with a fence
   the GPU idles while the host launches the next kernel.
@@ -1046,8 +1065,8 @@ counters enabled for non-admin users (NVIDIA Control Panel, "Developer").
 | `precision="single"` | `Solver(...)`, `Config::precision` | half the bytes: 3.5–3.7× faster on this GPU, no gain on the CPU (§7.1) |
 | `lattice` | `Solver(...)` | D3Q19 moves 30 % fewer bytes than D3Q27 |
 | `collision`, `smagorinsky` | `Solver(...)` | free on the GPU in single precision; TRT / MRT cost 3–5× on the CPU (§7.4) |
-| CPU threads | `lattiflow.initialize(num_threads=)`, `LATTIFLOW_NUM_THREADS`, `OMP_NUM_THREADS`, `--kokkos-num-threads` | OpenMP threads |
-| thread binding | `OMP_PROC_BIND`, `OMP_PLACES` | the Python package sets `spread` / `threads` unless set |
+| CPU threads | `lattiflow.initialize(num_threads=)`, `LATTIFLOW_NUM_THREADS`, `OMP_NUM_THREADS`, `--kokkos-num-threads` | OpenMP threads; default of the Python package: one per processor core |
+| thread binding | `OMP_PROC_BIND`, `OMP_PLACES` | the Python package sets `spread` / `cores` unless set |
 | GPU number | `lattiflow.initialize(device_id=)`, `--kokkos-device-id` | which GPU |
 | `KOKKOS_ARCH` | `scripts/setup_wsl_env.sh` | the GPU architecture Kokkos compiles for; read from the GPU if not set (ADA89 here) |
 | `LATTIFLOW_NATIVE_CPU` | CMake option, ON | `-march=native` for host code (GCC) |
@@ -1129,9 +1148,10 @@ int main(int argc, char** argv) {
    odd number of steps it shows the old one. Take a new view after each run.
 7. **CPU threads.** The CPU kernel is compute bound (§7.1), and the general
    path (any wall or force), scalars, TRT and MRT cost 2–5 times the plain
-   step there (§7.4). Keep `OMP_PROC_BIND=spread`; the default without
-   `num_threads` is all hardware threads. Thread scaling was not measured here
-   (the lock gives each job 2 cores).
+   step there (§7.4). Keep `OMP_PROC_BIND=spread`. If a small grid runs slowly,
+   try fewer threads: they wait for each other in every step, so one busy core
+   delays all ([pitfall 11](students/pitfalls.md#11-more-threads-than-free-cores)).
+   Thread scaling was not measured here (the lock gives each job 2 cores).
 8. **VTK every step.** Writing is host bound (§7.3); write every few hundred
    steps.
 

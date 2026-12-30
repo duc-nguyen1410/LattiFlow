@@ -38,6 +38,37 @@ In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
 VTK output includes the scalars automatically (`scalar`, or `scalar0`,
 `scalar1`, … when there are several).
 
+## Finite volumes for a sharp scalar
+
+By default a scalar has populations of its own, like the flow. Keep this default as long as the grid resolves the
+scalar: it costs less and works with more features. Finite volumes, fluxes between neighbouring cells, are for a scalar
+that the flow carries much faster than it diffuses, such as salt or dye:
+
+```python
+sim.add_scalar(1e-4, scheme="weno5", bounds=(0, 1))
+```
+
+Take them when the cell Péclet number, speed × cell size / diffusivity, is above about 20. `"weno5"` is the more
+accurate scheme, and `"fv"` never leaves the bounds of the start and the walls
+([measurements](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). What works with each kind of scalar:
+
+| Feature | `scheme="lattice"`, the default | `scheme="fv"`, `"weno5"` |
+|---|---|---|
+| Given values and fluxes at walls, sources, reactions, sponge layers, buoyancy, eddy diffusivity | yes | yes |
+| Shapes at rest, averages, refined and adaptive grids | yes | yes |
+| A source written with [`lf.formula`](own-terms.md#force-and-source-with-or-without-lf-formula) | yes | no; the same function without `lf.formula` works |
+| Diffusivity in lattice units | no fixed limit | at most 1/8 in 2D and 1/12 in 3D, halved with each level of refinement |
+| [Checkpoint](checkpoint.md) | yes | on a refined grid only |
+| [`lattiflow.ecs`](../ecs-guide.md) | yes | on a uniform grid only |
+| Bodies that move, `method="ibm"` | yes | no |
+| [Porous](porous-media.md) zones and shapes | yes | no |
+| Viscosity per cell, `set_viscosity` | yes | no |
+| Optimization with the [adjoint](../adjoint-guide.md) | yes | no |
+
+A call that does not work with such a scalar stops with an error that says so. All pairs of features:
+[what works together](combinations.md). The [interface of two fluids](two-phase.md#finite-volumes-for-the-interface)
+can move by finite volumes too.
+
 ## Source terms and sponge layers
 
 ```python
@@ -58,6 +89,34 @@ constants or per-cell profiles. Both work on the uniform `Solver` (also with
 MPI) and on refined grids; both are set by the script again after `load_checkpoint`. Equations, the
 perturbation form for stratified flow, the limit on the rate and validation:
 [source and sponge guide](../source-sponge-guide.md).
+
+## Reactions
+
+A source that depends on the scalars themselves is a reaction. With `Simulation`:
+
+```python
+sim.add_scalar(1e-3, name="c")
+sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))      # growth up to 1
+```
+
+How to write and check it: [write your own terms](own-terms.md). Common laws are
+[ready to use](ready-formulas.md). Lattice and finite-volume scalars can react, but all scalars
+of one reaction are of one kind.
+
+## Give a large constant part as the reference
+
+A temperature of 300 K with differences of 1 K has a large constant part. Give it to
+`add_scalar`:
+
+```python
+sim.add_scalar(kappa, name="T", reference=300.0)
+```
+
+The flow then carries only the difference to it. The values that you set and read stay the
+full ones, in kelvin. Without the reference, small changes of the density act on the whole
+300 K, and the result is wrong ([known issue 49](../known-issues.md)).
+[`lattiflow.check`](preflight.md) warns when it is missing. With buoyancy, `reference` is also
+the value at which the fluid feels no force.
 
 ## Eddy diffusivity (large-eddy simulation)
 
@@ -88,6 +147,10 @@ Ra = g β ΔC H³ / (ν D). Keep the free-fall velocity √(g β ΔC H) at or be
 about 0.1. In C++: `set_gravity(gx, gy, gz)` and
 `set_buoyancy(s, expansion, reference)`.
 
+A density that is no straight line, such as that of water near 4 °C, enters as a formula in the force:
+`ocean.buoyancy` for seawater and fresh water ([ready formulas](ready-formulas.md#the-sea-surface-ocean)), or
+[a function of your own](own-terms.md).
+
 ![Rayleigh–Bénard convection and salt fingers](../convection.png)
 
 *`examples/rayleigh_benard.py` and `examples/salt_fingers.py`: top, a layer heated from below at Ra = 10⁵; bottom,
@@ -108,8 +171,8 @@ Notes:
 - The scalar is advected with the mass flux ρu, so a uniform scalar stays
   exactly uniform even though the LBM flow is weakly compressible (advecting
   with u let C drift with the density, by about 1 % along a test channel).
-- Like the flow, the scalar populations are stored as they are (not shifted by
-  a reference value), so single precision loses accuracy when the scalar
+- Like the flow, the scalar populations are stored as they are (not shifted,
+  also with a `reference`), so single precision loses accuracy when the scalar
   varies little around a large mean; use double precision there.
 - The outflow condition is first order: where the flow profile at the outlet
   is not uniform it leaves a thin layer (~10 cells, ≲ 1.5 %) next to the outlet.

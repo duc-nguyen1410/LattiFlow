@@ -8,16 +8,19 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -222,9 +225,14 @@ lattiflow::BoundaryType parse_boundary(const std::string& kind) {
                               "'pressure_extrapolated')");
 }
 
+// Array name, field, factor, offset (lattiflow::VtkUnit).
+using VtkUnits = std::vector<std::tuple<std::string, std::string, double, double>>;
+
 lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,
-                                       std::array<double, 3> spacing, std::array<double, 3> origin) {
+                                       std::array<double, 3> spacing, std::array<double, 3> origin,
+                                       const VtkUnits& units) {
   lattiflow::VtkOptions o;
+  for (const auto& [name, field, factor, offset] : units) o.units[name] = {field, factor, offset};
   o.density = o.velocity = o.pressure = o.cell_id = o.scalar = false;
   for (const auto& f : fields) {
     if (f == "density") o.density = true;
@@ -270,7 +278,7 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
                                   const std::vector<double>& scalar, double slip_length = 0.0,
                                   double amplitude = 1.0,
                                   const std::vector<double>& transfer = {},
-                                  std::array<double, 3> stress = {}) {
+                                  std::array<double, 3> stress = {}, double contact_angle = 90.0) {
   if (scalar_bc.size() > std::size_t(lattiflow::kMaxScalars))
     throw std::invalid_argument("at most " + std::to_string(lattiflow::kMaxScalars) +
                                 " scalar boundary entries");
@@ -288,6 +296,7 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
   b.slip_length = slip_length;
   b.amplitude = amplitude;
   b.stress = stress;
+  b.contact_angle = contact_angle;
   return b;
 }
 
@@ -312,8 +321,9 @@ lattiflow::GeometryOptions make_geometry_options(double scale, std::array<double
                                                  std::array<double, 3> velocity,
                                                  std::array<double, 3> angular_velocity,
                                                  std::array<double, 4> spring,
-                                                 std::array<bool, 3> dof) {
+                                                 std::array<bool, 3> dof, bool fluid_inside = false) {
   lattiflow::GeometryOptions o;
+  o.fluid_inside = fluid_inside;
   o.spring.mass = spring[0];  // spring = (mass, stiffness, damping ratio, unused)
   o.spring.stiffness = spring[1];
   o.spring.damping = spring[2];
@@ -446,6 +456,21 @@ void finalize() {
 }  // namespace
 
 NB_MODULE(_core, m) {
+  // The operations of lattiflow::Formula by name (python/lattiflow/reactions.py).
+  m.def("formula_operations", [] {
+    using F = lattiflow::Formula;
+    return std::map<std::string, int>{
+            {"Constant", F::Constant}, {"X", F::X}, {"Y", F::Y}, {"Z", F::Z},
+            {"Time", F::Time}, {"ShearRate", F::ShearRate}, {"VelocityX", F::VelocityX},
+            {"VelocityY", F::VelocityY}, {"VelocityZ", F::VelocityZ}, {"Scalar", F::Scalar},
+            {"Add", F::Add}, {"Subtract", F::Subtract}, {"Multiply", F::Multiply},
+            {"Divide", F::Divide}, {"Power", F::Power}, {"Minimum", F::Minimum},
+            {"Maximum", F::Maximum}, {"Less", F::Less}, {"LessEqual", F::LessEqual},
+            {"Where", F::Where}, {"Exp", F::Exp}, {"Log", F::Log}, {"Sqrt", F::Sqrt}, {"Sin", F::Sin},
+            {"Cos", F::Cos}, {"Tanh", F::Tanh}, {"Abs", F::Abs}, {"Decay", F::Decay},
+            {"Logistic", F::Logistic}, {"MichaelisMenten", F::MichaelisMenten},
+            {"SecondOrder", F::SecondOrder}};
+  });
   m.doc() = "LattiFlow C++ core (use the 'lattiflow' package instead of this module)";
 
   m.def("initialize", &initialize, "args"_a = std::vector<std::string>{},
@@ -456,6 +481,9 @@ NB_MODULE(_core, m) {
   m.def("load_stl", [](const std::string& path) { return mesh_arrays(lattiflow::load_stl(path)); });
   m.def("save_stl", [](const FlatIn<double>& v, const FlatIn<int>& t, const std::string& path) {
     lattiflow::save_stl(make_mesh(v, t), path);
+  });
+  m.def("close_ends", [](const FlatIn<double>& v, const FlatIn<int>& t) {
+    return mesh_arrays(lattiflow::close_ends(make_mesh(v, t)));
   });
   m.def("sphere_mesh", [](std::array<double, 3> c, double r, int subdivisions) {
     return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
@@ -518,10 +546,11 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
                                                          scalar, slip_length, amplitude, transfer,
-                                                         stress)));
+                                                         stress, contact_angle)));
            })
       .def("set_boundary_profile",
            [](PySolver& p, int id, const FlatIn<double>& u) {
@@ -532,22 +561,27 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
-                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
            })
       .def("add_geometry_polygon",
            [](PySolver& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
-                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
+           })
+      .def("mark_opening",
+           [](PySolver& p, int id, std::array<double, 3> centre, std::array<double, 3> normal, double radius) {
+             if (id < 1 || id > 255) throw std::invalid_argument("mark_opening: id must be 1..255");
+             p.s().mark_opening(lattiflow::CellId(id), {centre, normal, radius});
            })
       .def("set_body_motion",
            [](PySolver& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
@@ -586,6 +620,11 @@ NB_MODULE(_core, m) {
                throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
+      .def("boundary_flow",
+           [](const PySolver& p, int id) {
+             if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return p.s().boundary_flow(lattiflow::CellId(id));
+           })
       .def("add_porous",
            [](PySolver& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
@@ -615,11 +654,13 @@ NB_MODULE(_core, m) {
            [](PySolver& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer, stress));
+                                                 slip_length, amplitude, transfer, stress,
+                                                 contact_angle));
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
@@ -642,6 +683,31 @@ NB_MODULE(_core, m) {
               const FlatIn<double>& field) {
              p.s().set_scalar_source(s, {rate, velocity, to_vector(field)});
            })
+      .def("set_reaction",
+           [](PySolver& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_reaction(s, {op, value});
+           })
+      .def("reaction_speed", [](const PySolver& p) { return p.s().reaction_speed(); })
+      // one (op, value) per component, or none
+      .def("set_body_force_formula",
+           [](PySolver& p, const std::vector<std::vector<int>>& op, const std::vector<std::vector<double>>& value) {
+             std::vector<lattiflow::Formula> force;
+             for (std::size_t k = 0; k < op.size(); ++k) force.push_back({op[k], value.at(k)});
+             p.s().set_body_force_formula(force);
+           })
+      .def("set_buoyancy_field",
+           [](PySolver& p, int s, const FlatIn<double>& b, double reference) {
+             p.s().set_buoyancy_field(s, to_vector(b), reference);
+           })
+      .def("set_scalar_source_formula",
+           [](PySolver& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_scalar_source_formula(s, {op, value});
+           })
+      .def("set_viscosity",
+           [](PySolver& p, const std::vector<int>& op, const std::vector<double>& value, double lowest,
+              double highest) { p.s().set_viscosity({op, value}, lowest, highest); })
+      .def("viscosity_field", [](const PySolver& p) { return to_numpy(p.s().viscosity_field()); })
+      .def("viscosity_limited", [](const PySolver& p) { return p.s().viscosity_limited(); })
       // scalar_fields: the target profiles of the scalars listed in `with_field`,
       // one after the other
       .def("set_sponge",
@@ -678,8 +744,8 @@ NB_MODULE(_core, m) {
       // two-phase flow
       .def("add_phase_field",
            [](PySolver& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
-              double width, double mobility) {
-             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+              double width, double mobility, const std::string& scheme) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility, scheme_named(scheme)});
            })
       .def_prop_ro("has_phase_field", [](const PySolver& p) { return p.s().has_phase_field(); })
       .def("set_phase",  // pressure: empty array for p = 0
@@ -971,11 +1037,11 @@ NB_MODULE(_core, m) {
           "write_vtk",
           [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
-             double time) {
-            return lattiflow::write_vtk(p.s(), path, make_vtk_options(fields, single, spacing, origin),
-                                        time);
+             double time, const VtkUnits& units) {
+            return lattiflow::write_vtk(p.s(), path,
+                                        make_vtk_options(fields, single, spacing, origin, units), time);
           },
-          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
+          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a, "units"_a = VtkUnits());
 
   nb::class_<PyRefined>(m, "RefinedSolver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
@@ -1092,10 +1158,11 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
                                                          scalar, slip_length, amplitude, transfer,
-                                                         stress)));
+                                                         stress, contact_angle)));
            })
       .def("set_boundary_profile",
            [](PyRefined& p, int id, nb::callable cb) {
@@ -1124,22 +1191,27 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
-                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
            })
       .def("add_geometry_polygon",
            [](PyRefined& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 4> spring, std::array<bool, 3> dof) {
+              std::array<double, 4> spring, std::array<bool, 3> dof, bool fluid_inside) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
-                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
+           })
+      .def("mark_opening",
+           [](PyRefined& p, int id, std::array<double, 3> centre, std::array<double, 3> normal, double radius) {
+             if (id < 1 || id > 255) throw std::invalid_argument("mark_opening: id must be 1..255");
+             p.s().mark_opening(lattiflow::CellId(id), {centre, normal, radius});
            })
       .def("set_body_motion",
            [](PyRefined& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
@@ -1183,6 +1255,11 @@ NB_MODULE(_core, m) {
                throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
+      .def("boundary_flow",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+             return p.s().boundary_flow(lattiflow::CellId(id));
+           })
       .def("add_porous",
            [](PyRefined& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
@@ -1216,11 +1293,13 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer, std::array<double, 3> stress) {
+              const std::vector<double>& transfer, std::array<double, 3> stress,
+              double contact_angle) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer, stress));
+                                                 slip_length, amplitude, transfer, stress,
+                                                 contact_angle));
            })
       .def(
           "build",
@@ -1307,8 +1386,8 @@ NB_MODULE(_core, m) {
       // two fluids; phi and pressure: functions of (x, y, z) arrays, pressure or None for p = 0
       .def("add_phase_field",
            [](PyRefined& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
-              double width, double mobility) {
-             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+              double width, double mobility, const std::string& scheme) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility, scheme_named(scheme)});
            })
       .def_prop_ro("has_phase_field", [](const PyRefined& p) { return p.s().has_phase_field(); })
       .def("set_phase", [](PyRefined& p, nb::object phi, nb::object pressure) {
@@ -1369,6 +1448,35 @@ NB_MODULE(_core, m) {
                p.s().set_body_force_field(to_vector(nb::cast<FlatIn<double>>(field)));
            },
            "field"_a.none())
+      // one (op, value) per component, or none
+      .def("set_body_force_formula",
+           [](PyRefined& p, const std::vector<std::vector<int>>& op, const std::vector<std::vector<double>>& value) {
+             std::vector<lattiflow::Formula> force;
+             for (std::size_t k = 0; k < op.size(); ++k) force.push_back({op[k], value.at(k)});
+             p.s().set_body_force_formula(force);
+           })
+      .def("set_buoyancy_field",  // a function or None
+           [](PyRefined& p, int s, nb::object field, double reference) {
+             p.s().set_buoyancy_field(s, field.is_none() ? lattiflow::VectorFn()
+                                                         : refined_velocity(nb::cast<nb::callable>(field), p.s().dim(),
+                                                                            "the buoyancy function"),
+                                      reference);
+           },
+           "s"_a, "field"_a.none(), "reference"_a)
+      .def("set_scalar_source_formula",
+           [](PyRefined& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_scalar_source_formula(s, {op, value});
+           })
+      .def("set_reaction",
+           [](PyRefined& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_reaction(s, {op, value});
+           })
+      .def("reaction_speed", [](const PyRefined& p) { return p.s().reaction_speed(); })
+      .def("set_viscosity",
+           [](PyRefined& p, const std::vector<int>& op, const std::vector<double>& value, double lowest,
+              double highest) { p.s().set_viscosity({op, value}, lowest, highest); })
+      .def("viscosity_field", [](const PyRefined& p, int level) { return to_numpy(p.s().viscosity_field(level)); })
+      .def("viscosity_limited", [](const PyRefined& p) { return p.s().viscosity_limited(); })
       .def(
           "run", [](PyRefined& p, int steps) { p.s().run(steps); }, "steps"_a,
           nb::call_guard<nb::gil_scoped_release>())
@@ -1458,22 +1566,22 @@ NB_MODULE(_core, m) {
           "write_vtk",
           [](const PyRefined& p, const std::string& path, const std::vector<std::string>& fields,
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
-             double time) {
-            const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin);
+             double time, const VtkUnits& units) {
+            const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin, units);
             return lattiflow::write_vtk(p.s(), path, o, time);
           },
-          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
+          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a, "units"_a = VtkUnits());
 
   nb::class_<lattiflow::VtkSeries>(m, "VtkSeries")
       .def(
           "__init__",
           [](lattiflow::VtkSeries* self, const std::string& prefix,
              const std::vector<std::string>& fields, bool single, std::array<double, 3> spacing,
-             std::array<double, 3> origin, double dt) {
-            new (self) lattiflow::VtkSeries(prefix, make_vtk_options(fields, single, spacing, origin),
+             std::array<double, 3> origin, double dt, const VtkUnits& units) {
+            new (self) lattiflow::VtkSeries(prefix, make_vtk_options(fields, single, spacing, origin, units),
                                             dt);
           },
-          "prefix"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "dt"_a)
+          "prefix"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "dt"_a, "units"_a = VtkUnits())
       .def("write", [](lattiflow::VtkSeries& s, const PySolver& p) { return s.write(p.s()); })
       .def("write", [](lattiflow::VtkSeries& s, const PyRefined& p) { return s.write(p.s()); })
       .def_prop_ro("pvd_path", &lattiflow::VtkSeries::pvd_path)

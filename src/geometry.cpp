@@ -6,10 +6,13 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <locale>
 #include <map>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace lattiflow {
 
@@ -56,6 +59,7 @@ Mesh load_stl(const std::string& path) {
     }
   } else {
     std::istringstream in(data);
+    in.imbue(std::locale::classic());
     std::string word;
     std::array<int, 3> tri;
     int k = 0;
@@ -156,6 +160,64 @@ Polygon circle_polygon(std::array<double, 2> c, double r, int points) {
   return p;
 }
 
+Mesh close_ends(const Mesh& mesh) {
+  // Edges that belong to an odd number of triangles, with equal vertices taken as one (an STL file
+  // that was not read by load_stl() may repeat them).
+  std::map<V3, int> ids;
+  std::map<std::pair<int, int>, bool> open;
+  for (const auto& t : mesh.triangles) {
+    int id[3];
+    for (int k = 0; k < 3; ++k) id[k] = ids.try_emplace(mesh.vertices[t[k]], t[k]).first->second;
+    for (int k = 0; k < 3; ++k)
+      if (id[k] != id[(k + 1) % 3]) open[std::minmax(id[k], id[(k + 1) % 3])] ^= true;
+  }
+  std::map<int, std::vector<int>> next;
+  for (const auto& [edge, is_open] : open)
+    if (is_open) {
+      next[edge.first].push_back(edge.second);
+      next[edge.second].push_back(edge.first);
+    }
+  Mesh out = mesh;
+  // Every vertex has an even number of these edges, so that a walk along them comes back to its start.
+  while (!next.empty()) {
+    const int start = next.begin()->first;
+    std::vector<int> ring;
+    int at = start;
+    do {
+      ring.push_back(at);
+      const int to = next[at].back();
+      next[at].pop_back();
+      auto& back = next[to];
+      back.erase(std::find(back.begin(), back.end(), at));
+      for (int v : {at, to})
+        if (next[v].empty()) next.erase(v);
+      at = to;
+    } while (at != start);
+    V3 m{0, 0, 0}, normal{0, 0, 0};
+    for (int v : ring)
+      for (int a = 0; a < 3; ++a) m[a] += mesh.vertices[v][a] / double(ring.size());
+    const auto corner = [&](std::size_t k) { return sub(mesh.vertices[ring[k % ring.size()]], m); };
+    for (std::size_t k = 0; k < ring.size(); ++k) {
+      const V3 c = cross(corner(k), corner(k + 1));
+      for (int a = 0; a < 3; ++a) normal[a] += c[a];
+    }
+    const double size = std::sqrt(dot(normal, normal));  // twice the area
+    double off = 0;
+    for (std::size_t k = 0; k < ring.size(); ++k) off = std::max(off, std::abs(dot(corner(k), normal)));
+    if (!(size > 0) || off > 0.02 * size * std::sqrt(size / 2))
+      throw std::invalid_argument(
+          "lattiflow::add_geometry: fluid inside a shape needs a closed surface, and this mesh has a hole with " +
+          std::to_string(ring.size()) + " edges that is not flat, near (" + std::to_string(m[0]) + ", " +
+          std::to_string(m[1]) + ", " + std::to_string(m[2]) + ") in the units of the mesh. Close it, or cut the "
+          "end of the vessel flat: flat ends are closed here");
+    const int centre = int(out.vertices.size());
+    out.vertices.push_back(m);
+    for (std::size_t k = 0; k < ring.size(); ++k)
+      out.triangles.push_back({ring[k], ring[(k + 1) % ring.size()], centre});
+  }
+  return out;
+}
+
 namespace detail {
 
 namespace {
@@ -168,6 +230,8 @@ std::int64_t cell_index(const std::array<int, 3>& n, int x, int y, int z) {
 // ray along +x through (y, z) = centre of the row; crossings[row] holds the x
 // positions. The tiny offsets keep the ray off mesh edges and vertices.
 constexpr double kJitterY = 1.234567e-7, kJitterZ = 7.654321e-8;
+// A crossing this close to a cell centre is at the centre (a flat face, up to round-off).
+constexpr double kOnCentre = 1e-9;
 
 // lo: the lower corner of the grid (see rasterize()): crossings are positions
 // on the whole lattice, cell indices count from lo.
@@ -179,8 +243,8 @@ void fill_rows(std::vector<std::vector<double>>& crossings, const std::array<int
       auto& xs = crossings[std::size_t(y) * n[2] + z];
       std::sort(xs.begin(), xs.end());
       for (std::size_t k = 0; k + 1 < xs.size(); k += 2) {
-        const int x0 = std::max(lo[0], int(std::ceil(xs[k] - 0.5)));
-        const int x1 = std::min(lo[0] + n[0] - 1, int(std::ceil(xs[k + 1] - 0.5)) - 1);
+        const int x0 = std::max(lo[0], int(std::ceil(xs[k] - 0.5 - kOnCentre)));
+        const int x1 = std::min(lo[0] + n[0] - 1, int(std::ceil(xs[k + 1] - 0.5 - kOnCentre)) - 1);
         for (int x = x0; x <= x1; ++x) {
           const std::int64_t c = cell_index(n, x - lo[0], y, z);
           if (!inside[c]) {
@@ -192,34 +256,81 @@ void fill_rows(std::vector<std::vector<double>>& crossings, const std::array<int
     }
 }
 
+// Fluid inside the shape: the cells outside it are the solid ones.
+void swap_sides(std::vector<std::uint8_t>& inside, std::vector<std::int64_t>& list) {
+  list.clear();
+  for (std::size_t c = 0; c < inside.size(); ++c)
+    if ((inside[c] ^= 1) != 0) list.push_back(std::int64_t(c));
+}
+
+// A link ends at the surface if it meets it within kOnLink of its ends or of an edge: a surface
+// through a cell centre or a corner on a link must not be missed by round-off.
+constexpr double kOnLink = 1e-6;
+inline bool on_unit(double s) { return s >= -kOnLink && s <= 1.0 + kOnLink; }
+
 // Links: for every inside cell s and direction k, the fluid cell f = s - c_k
 // gets the fraction q of its link f -> f + c_k at which `hit` finds the surface.
+// hit(a, dir, from, to): the first crossing a + s dir with s in [from, to], NaN if there is none.
+// A link that leaves the lattice belongs to the fluid cell on the other side, as the populations
+// do. It goes through the side at its middle: up to there it sees the shape at that cell, behind it
+// the shape at the inside cell. Without a crossing in these halves, the part of the shape that goes
+// on beyond the side counts (a shape that is given once per side it crosses).
 template <class Hit>
 void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::int64_t>& list,
-                const std::array<int, 3>& n, const std::array<int, 3>& lo, const Directions& d,
-                Hit&& hit, std::vector<Raster::Link>& links) {
+                const std::array<int, 3>& n, const std::array<int, 3>& lo,
+                const std::array<int, 3>& whole, bool fluid_inside, const Directions& d, Hit&& hit,
+                std::vector<Raster::Link>& links) {
   for (std::int64_t s : list) {
     const int sx = int(s / (std::int64_t(n[1]) * n[2])), sy = int((s / n[2]) % n[1]),
               sz = int(s % n[2]);
     for (int k = 1; k < d.q; ++k) {
-      const int fx = sx - d.c[k][0], fy = sy - d.c[k][1], fz = sz - d.c[k][2];
-      if (fx < 0 || fy < 0 || fz < 0 || fx >= n[0] || fy >= n[1] || fz >= n[2]) continue;
-      const std::int64_t f = cell_index(n, fx, fy, fz);
-      if (inside[f]) continue;
-      const V3 a = {lo[0] + fx + 0.5, lo[1] + fy + 0.5, lo[2] + fz + 0.5};
+      const std::array<int, 3> at = {lo[0] + sx - d.c[k][0], lo[1] + sy - d.c[k][1],
+                                     lo[2] + sz - d.c[k][2]};
+      std::array<int, 3> f = at, w;  // the fluid cell on the lattice and in the window
+      bool in_window = true;
+      for (int a = 0; a < 3; ++a) {
+        f[a] = (at[a] + whole[a]) % whole[a];
+        w[a] = f[a] - lo[a];
+        in_window = in_window && w[a] >= 0 && w[a] < n[a];
+      }
+      const bool around = f != at;
+      if (!in_window && !around) continue;
+      if (in_window ? inside[cell_index(n, w[0], w[1], w[2])] != 0 : fluid_inside) continue;
       const V3 dir = {double(d.c[k][0]), double(d.c[k][1]), double(d.c[k][2])};
-      double q = hit(a, dir);
-      if (!(q >= 0.0 && q <= 1.0)) q = 0.5;  // grazing / missed: plain bounce-back
-      links.push_back({f, k, float(std::max(q, 1e-3))});
+      double q = std::nan("");
+      const V3 a = {at[0] + 0.5, at[1] + 0.5, at[2] + 0.5};
+      if (around) q = hit({f[0] + 0.5, f[1] + 0.5, f[2] + 0.5}, dir, -kOnLink, 0.5 - kOnLink);
+      if (around && std::isnan(q)) q = hit(a, dir, 0.5 + kOnLink, 1.0 + kOnLink);
+      if (std::isnan(q)) q = hit(a, dir, -kOnLink, 1.0 + kOnLink);
+      if (std::isnan(q)) q = 0.5;  // grazing / missed: plain bounce-back
+      links.push_back({cell_index(whole, f[0], f[1], f[2]), k, float(std::clamp(q, 1e-3, 1.0))});
     }
   }
 }
 
 }  // namespace
 
-Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3> n,
-                 const Directions& d, std::array<int, 3> lo) {
-  if (mesh_in.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+Opening checked_opening(Opening o, int dim) {
+  if (dim == 2) o.centre[2] = o.normal[2] = 0;
+  const double size = std::sqrt(dot(o.normal, o.normal));
+  if (!(size > 0 && std::isfinite(size)) || !(o.radius > 0 && std::isfinite(o.radius)))
+    throw std::invalid_argument("lattiflow::mark_opening: an opening needs a normal that is not zero and a radius > 0");
+  for (double& a : o.normal) a /= size;
+  return o;
+}
+
+void opening_without_fluid() {
+  throw std::invalid_argument("lattiflow::mark_opening: no fluid in front of an opening. Its centre must lie in the end of "
+                              "the vessel and its normal must point into the vessel");
+}
+
+Raster rasterize(const Mesh& mesh_given, const Placement& place, std::array<int, 3> n,
+                 const Directions& d, std::array<int, 3> lo, bool fluid_inside,
+                 std::array<int, 3> whole) {
+  if (whole[0] == 0) whole = n;
+  if (mesh_given.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+  const Mesh closed = fluid_inside ? close_ends(mesh_given) : Mesh{};
+  const Mesh& mesh_in = fluid_inside ? closed : mesh_given;
   std::vector<V3> v(mesh_in.vertices.size());
   for (std::size_t k = 0; k < v.size(); ++k)
     for (int a = 0; a < 3; ++a) v[k][a] = place.scale * mesh_in.vertices[k][a] + place.offset[a];
@@ -252,6 +363,7 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
   Raster r;
   std::vector<std::uint8_t> inside(std::size_t(n[0]) * n[1] * n[2], 0);
   fill_rows(crossings, n, lo, inside, r.inside);
+  if (fluid_inside) swap_sides(inside, r.inside);
 
   // Triangles binned in boxes of 4 cells for the link intersections.
   constexpr int kBin = 4;
@@ -271,9 +383,9 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
         for (int k = bin_of(lo[2], 2); k <= bin_of(hi[2], 2); ++k)
           bins[(std::size_t(i) * nb[1] + j) * nb[2] + k].push_back(t);
   }
-  // Nearest crossing of the segment a + s dir, s in [0, 1] (Moller-Trumbore).
-  const auto hit = [&](const V3& a, const V3& dir) {
-    double best = 2.0;
+  // First crossing of the segment a + s dir, s in [from, to] (Moller-Trumbore).
+  const auto hit = [&](const V3& a, const V3& dir, double from, double to) {
+    double best = std::nan("");
     V3 lo, hi;
     for (int k = 0; k < 3; ++k) {
       lo[k] = std::min(a[k], a[k] + dir[k]);
@@ -289,21 +401,23 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
             if (std::abs(det) < 1e-14) continue;
             const V3 s = sub(a, A);
             const double u = dot(s, p) / det;
-            if (u < 0 || u > 1) continue;
+            if (!on_unit(u)) continue;
             const V3 qv = cross(s, e1);
             const double w = dot(dir, qv) / det;
-            if (w < 0 || u + w > 1) continue;
+            if (w < -kOnLink || u + w > 1.0 + kOnLink) continue;
             const double tt = dot(e2, qv) / det;
-            if (tt >= 0 && tt <= 1) best = std::min(best, tt);
+            if (tt >= from && tt <= to) best = std::fmin(best, tt);
           }
     return best;
   };
-  make_links(inside, r.inside, n, lo, d, hit, r.links);
+  make_links(inside, r.inside, n, lo, whole, fluid_inside, d, hit, r.links);
   return r;
 }
 
 Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3> n,
-                 const Directions& d, std::array<int, 3> lo) {
+                 const Directions& d, std::array<int, 3> lo, bool fluid_inside,
+                 std::array<int, 3> whole) {
+  if (whole[0] == 0) whole = n;
   const std::size_t np = poly.points.size();
   if (np < 3) throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
   std::vector<std::array<double, 2>> p(np);
@@ -326,9 +440,10 @@ Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3>
   Raster r;
   std::vector<std::uint8_t> inside(std::size_t(n[0]) * n[1] * n[2], 0);
   fill_rows(crossings, n, lo, inside, r.inside);
-  // Nearest crossing of the segment a + s dir with the polygon edges.
-  const auto hit = [&](const V3& a, const V3& dir) {
-    double best = 2.0;
+  if (fluid_inside) swap_sides(inside, r.inside);
+  // First crossing of the segment a + s dir, s in [from, to], with the polygon edges.
+  const auto hit = [&](const V3& a, const V3& dir, double from, double to) {
+    double best = std::nan("");
     for (std::size_t k = 0; k < np; ++k) {
       const auto &P = p[k], &Q = p[(k + 1) % np];
       const double ex = Q[0] - P[0], ey = Q[1] - P[1];
@@ -337,11 +452,11 @@ Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3>
       const double wx = P[0] - a[0], wy = P[1] - a[1];
       const double s = (wx * ey - wy * ex) / den;  // along the link
       const double t = (wx * dir[1] - wy * dir[0]) / den;  // along the edge
-      if (s >= 0 && s <= 1 && t >= 0 && t <= 1) best = std::min(best, s);
+      if (s >= from && s <= to && on_unit(t)) best = std::fmin(best, s);
     }
     return best;
   };
-  make_links(inside, r.inside, n, lo, d, hit, r.links);
+  make_links(inside, r.inside, n, lo, whole, fluid_inside, d, hit, r.links);
   return r;
 }
 

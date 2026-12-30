@@ -1,4 +1,4 @@
-# Cell ids and the boundary table — `include/lattiflow/detail/boundary_table.hpp`
+# Cell ids and the boundary table — `include/lattiflow/detail/cell/boundary_table.hpp`
 
 [← index](README.md) · physics: [methods §6](../methods.md#6-boundary-conditions), [§7](../methods.md#7-scalar-transport), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 
@@ -39,6 +39,7 @@ One table entry:
 | `local_rho` | moving wall | use the density of the fluid cell instead of `rho` |
 | `relax` | outflow | pull of the ghost values towards `rho`, per step |
 | `slip` | slip | Navier slip length in level-0 cells; < 0 for free slip |
+| `wet` | wall, two fluids | cosine of the [contact angle](../multiphase-guide.md#26-walls-the-contact-angle); 0 for 90°, the default |
 | `profile`, `amp` | inlet | the inlet reads a per-cell velocity profile, scaled by `amp` |
 | `scalar_type[s]` | scalars | `kScZeroFlux`, `kScValue`, `kScOutflow`, `kScFlux`, `kScRobin` |
 | `scalar_value[s]` | scalars | `kScValue`: $C_w$; `kScFlux`: flux $q$; `kScRobin`: $C_\infty$ |

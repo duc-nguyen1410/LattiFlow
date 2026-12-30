@@ -29,7 +29,7 @@ Open a notebook and choose *Run All*. No GPU is needed: `pip install lattiflow`
 gives the CPU build.
 
 The notebooks use `lattiflow.check`, `lattiflow.viz`, `lattiflow.post` and
-`lattiflow.runner`. They need version 0.3.0 or later; the first code cell of each notebook stops with a message if your version is too old
+`lattiflow.runner`. They need version 0.5.0 or later; the first code cell of each notebook stops with a message if your version is too old
 (`pip install --upgrade lattiflow`).
 
 To run notebooks from the command line and see whether their checks pass:
@@ -45,7 +45,7 @@ them. `--threads 4` sets the number of CPU threads.
 
 The number of CPU threads is set with the environment variable
 `LATTIFLOW_NUM_THREADS` before Jupyter starts, for example
-`LATTIFLOW_NUM_THREADS=8 jupyter lab`. Without it the package uses every core.
+`LATTIFLOW_NUM_THREADS=8 jupyter lab`. Without it the package starts one thread per processor core.
 
 ## Run times
 

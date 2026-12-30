@@ -42,10 +42,11 @@ u = sim.velocity()[0]                                   # superficial (Darcy) ve
 print("u in the loose disc %.2e m/s, in the dense disc %.2e m/s" % (u[60, 40], u[120, 40]))
 ```
 
-It prints 2.36e-05 and 4.90e-06 m/s. Set the boundaries before the zones: a
+It prints 2.21e-05 and 2.42e-06 m/s. Set the boundaries before the zones: a
 later `set_boundary` that would paint a face again raises an error. With
 `refine=`, a zone must lie inside one level. To change a zone between runs use
-`sim.solver.update_porous(loose, porosity=0.8, permeability=K / sim.units.dx**2)`.
+`sim.update_porous(loose, porosity=0.8, permeability=K)`. The permeability of a bed of
+grains follows from their size: [`porous.ergun`](ready-formulas.md#filters-and-packed-beds-porous).
 
 The same set-up with `Solver`, in lattice units:
 
@@ -108,26 +109,40 @@ an immersed body: `body_position`, `body_displacement`, `body_velocity`,
 - The medium fills the part of each cell that the shape covers, so the force is
   smooth while the shape crosses cells. The drag acts on the velocity of the
   fluid relative to the body.
-- `force(id)` is the drag of the fluid on the solid matrix, summed over the
-  shape; it works for a shape or a zone at rest too. For a shape that
-  accelerates it holds the reaction to the inertia of the fluid in the pores, so
-  the `mass` of `spring=` is the mass of the matrix alone.
+- `force(id)` is the force of the fluid on the solid matrix: the drag and the
+  pressure on the solid part, summed over the shape. It works for a shape or a
+  zone at rest too. For a shape that accelerates it holds the reaction to the
+  inertia of the fluid in the pores, so the `mass` of `spring=` is the mass of
+  the matrix alone.
+- `pressure()` gives the pressure of the fluid inside such a shape. Inside a zone
+  at rest it gives porosity × pressure.
 - On a refined grid the shape lies on one level, under the rules of an immersed
   body: the blocks of that level cover its path, or go with it with
   [adaptive refinement](grid-refinement.md#adaptive-refinement). With fixed boxes
   it can also be added during a run, as on a uniform grid.
 - A moving shape must not reach the cells of a porous zone at rest, where two
   drags would act on the fluid: the run stops there.
-- Not yet together with a moving porous shape: checkpoints, sponge layers,
-  finite-volume scalars, two fluids and the adjoint. Each gives an error.
+- Not yet together with a moving porous shape: checkpoints, the adjoint, and the
+  features in [this list](combinations.md). Each gives an error.
 - A porosity below about 0.3 can make the model unstable at ordinary speeds, for
   zones at rest too ([known issue 43](../known-issues.md)).
 
-Measured on a cylinder of 32 cells (Re 20 and 100, Darcy numbers 10⁻¹ to 10⁻⁴,
-porosities 1, 0.7 and 0.4): a shape with velocity 0 has the drag of the same shape
-marked on the cells within 0.3 to 1.6 %, and a shape that moves through fluid at
-rest has the drag of the shape at rest in a stream within 0.2 %. Equations and
-more numbers: [guide §5.9](../scalar-porous-guide.md#59-a-porous-shape-that-moves).
+**Accuracy.** A shape that moves has an edge one cell wide, on every grid. A zone at rest has a sharp one. Where
+fast fluid enters a medium of low porosity, the wide edge gives too small a pressure loss, and a finer grid does not
+help ([known issue 64](../known-issues.md)). Force on a disc that moves, against the same disc as a zone at rest in a
+stream (the Darcy number is the permeability over the square of the diameter):
+
+| Flow | Porosity | Difference |
+|---|---|---|
+| Re 100 at Darcy numbers 10⁻² to 10⁻⁴, Re 20 at 10⁻² | 1 and 0.7 | −0.7 to +1.8 % |
+| Re 100 at 10⁻³ and 10⁻⁴, Re 20 at 10⁻² | 0.4 | −1.0 to +1.4 % |
+| Re 100 at 10⁻² | 0.4 | −6.4 % |
+| Re 13 and 26 at 0.08 | 0.4 | −3 to +12 % |
+| Re 3, 13 and 26 at 0.2 | 0.25 | +7, +16 and +25 % |
+| Re below 0.2, at 0.08 and 0.2 | 0.4 and 0.25 | −2 to −5 % |
+
+For a shape that stays at rest leave `velocity=` out: then it is a zone at rest. Equations and more numbers:
+[guide §5.9](../scalar-porous-guide.md#59-a-porous-shape-that-moves).
 
 ## Zone ids in the geometry array
 
@@ -154,7 +169,12 @@ Accuracy (`tests/test_porous.cpp`): uniform Darcy and Forchheimer flow exact
 to 10⁻⁶ on every lattice, precision and device; Brinkman channel within 0.5 %;
 clear fluid over a porous layer (velocity and stress continuous at the
 interface) within 0.2–0.6 %; a refined porous block matches the regular
-solver on the fine grid to 10⁻³.
+solver on the fine grid to 10⁻³. The pressure is continuous at the surface of a
+zone, so the pressure drop of a bed across a channel follows Ergun's law: 73.80 Pa
+in [this example](../examples/packed_bed.md), exact 73.96 Pa.
+
+Speed: on an RTX 2000 Ada, in 3D and double precision, a step takes 2.0 to 2.6 times as long as in a
+periodic box without a zone ([what each feature costs](../gpu-guide.md#74-what-each-feature-costs-featurespy)).
 
 Note: with BGK collision the half-way bounce-back wall error inside a thin
 Brinkman layer grows with τ (at r = √(ε/K) ≈ 0.9 per cell: 1.5 % at τ = 0.6,

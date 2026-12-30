@@ -39,6 +39,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -221,6 +222,9 @@ struct Boundary {
   // FreeSlip on a flat face of the regular grid: force on the fluid per area of the face
   // (lattice units), along the face, e.g. a wind stress (docs/source-sponge-guide.md section 8).
   std::array<double, 3> stress{0.0, 0.0, 0.0};
+  // Wall with two fluids (add_phase_field): the angle in degrees at which the interface meets
+  // it, measured in the heavy fluid. Below 90 the heavy fluid spreads on the wall.
+  double contact_angle = 90.0;
 };
 
 // How a body added with add_geometry() acts on the flow.
@@ -258,7 +262,20 @@ struct GeometryOptions {
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
   SpringMount spring;  // mass > 0: spring-mounted body (IBM)
+  // The shape is a vessel: the fluid is inside it and every cell outside it is solid. The surface must
+  // be closed. Only at rest, with Interpolated (Auto) or Staircase walls.
+  bool fluid_inside = false;
 };
+
+// Whether a vessel is given together with what only a body in the flow can have.
+inline void check_vessel(const GeometryOptions& o) {
+  if (!o.fluid_inside) return;
+  bool moves = o.method == WallMethod::IBM || o.spring.mass > 0;
+  for (int a = 0; a < 3; ++a) moves = moves || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
+  if (moves)
+    throw std::invalid_argument("lattiflow::add_geometry: a shape with the fluid inside does not move: no velocity, "
+                                "angular_velocity, spring or WallMethod::IBM");
+}
 
 // The part of a unit cell that a porous shape fills, on a grid fixed to the shape:
 // values[i + n[0] (j + n[1] k)] is that part for a cell with its centre at
@@ -296,6 +313,27 @@ struct PorousZone {
   // 0 = pure Darcy-Brinkman (no inertial drag).
   double forchheimer = -1.0;
 };
+
+// A formula per cell (Solver::set_reaction, set_viscosity): operations on a stack, in the order of
+// evaluation. Constant pushes value; X, Y, Z push the index of the cell; Scalar pushes the value of
+// scalar number `value`; Time pushes the number of the step, ShearRate the shear rate per time step and
+// VelocityX, Y, Z the velocity (only where a call says so); the others take their arguments from the stack (Where: condition, then, else).
+// A ready law is one operation followed by its constants (operation Constant):
+//   Decay(s), k               -k C_s
+//   Logistic(s), r, 1 / K     r C_s (1 - C_s / K)
+//   MichaelisMenten(s), v, m  -v C_s / (m + C_s)
+//   SecondOrder(s), k, q      k C_s C_q
+struct Formula {
+  enum Op : int {
+    Constant, X, Y, Z, Time, ShearRate, VelocityX, VelocityY, VelocityZ, Scalar, Add, Subtract, Multiply, Divide, Power, Minimum, Maximum, Less,
+    LessEqual, Where, Exp, Log, Sqrt, Sin, Cos, Tanh, Abs, Decay, Logistic, MichaelisMenten,
+    SecondOrder
+  };
+  std::vector<int> op;
+  std::vector<double> value;  // as many as op; used by Constant, Scalar and the ready laws
+};
+inline constexpr int kMaxFormulaOps = 64;   // of the reactions of all scalars together; of each other formula
+inline constexpr int kMaxFormulaStack = 8;  // values waiting at one time
 
 // Source term Q of a scalar (Solver::set_scalar_source):
 //   dC/dt + div(C u) = D lap C + Q,   Q = rate + velocity . (rho u) + field(x).
@@ -355,6 +393,12 @@ struct PhaseField {
   double sigma = 1e-3;     // surface tension
   double width = 4.0;      // interface width W (cells), typically 3 - 5
   double mobility = 0.02;  // M of the Allen-Cahn equation, > 0
+  // How the phase is moved: Lattice, by populations of its own (Geier et al. 2015), or Weno5, by
+  // finite volumes with the equation of the phase unchanged: fewer values per cell (26 in place of
+  // 41 in 2D, 47 of 81 in 3D), the amount of each fluid kept to round-off; mobility below 0.375
+  // (D3Q27: 0.346). Chosen with the first add_phase_field(). On a refined grid
+  // the limit is that of the finest level: divided by 2^M.
+  ScalarScheme scheme = ScalarScheme::Lattice;
 };
 
 // String helpers, e.g. for command lines and Python ("D2Q9", "gpu", ...).
@@ -448,7 +492,8 @@ struct ReduceOptions {
 //   volume      1 + <u_z T>' H / (kappa delta),  <u_z T>' = <u_z T> - <u_z><T>
 //   dissipation_u  1 + <eps_u> H^4 Pr^2 / (nu^3 Ra),  eps_u = nu |grad u|^2
 //   dissipation_t  <eps_T> H^2 / (kappa delta^2),     eps_T = kappa |grad T|^2
-// <.> = mean over the fluid cells. dissipation_u is NaN without buoyancy.
+// <.> = mean over the fluid cells. dissipation_u: NaN if scalar s has no uniform buoyancy; <eps_u> is
+// without the work of the other buoyant scalars. It holds for a flow that buoyancy alone drives.
 struct Nusselt {
   double wall = 0, wall_low = 0, wall_high = 0, volume = 0, dissipation_u = 0, dissipation_t = 0;
   double delta = 0, height = 0, rayleigh = 0, prandtl = 0;
@@ -626,6 +671,11 @@ class Solver {
   // body acts through a force on the fluid near its surface.
   virtual CellId add_geometry(const Mesh& mesh, const GeometryOptions& options = {}) = 0;
   virtual CellId add_geometry(const Polygon& polygon, const GeometryOptions& options = {}) = 0;
+  // Make the cells of an opening of a vessel (GeometryOptions::fluid_inside, added before) cells of
+  // boundary `id`, a Velocity or Pressure boundary: an inlet or outlet in any direction. What the
+  // vessel holds behind the cut is closed off by a wall and stays at rest.
+  // std::invalid_argument if there is no fluid in front of it.
+  virtual void mark_opening(CellId id, const Opening& opening) = 0;
   // Hydrodynamic force (fx, fy, fz) and torque (tx, ty, tz) about `centre` on
   // the cells of boundary id `id`, by momentum exchange, in lattice units per
   // time step (force on the body, from the fluid). For an IBM body: minus the
@@ -633,9 +683,15 @@ class Solver {
   // inertia of the enclosed fluid (volume * change of velocity in that step).
   // For the id of a porous zone (add_porous()): the drag that the medium took
   // from the fluid in the last time step, the sum over the cells of the zone of
-  // rho eps (nu / K + F_eps |u| / sqrt(K)) u, and its moment about `centre`.
+  // rho eps (nu / K + F_eps |u| / sqrt(K)) u, plus the pressure on its solid part at the end
+  // of the step, and the moment about `centre`. With openings (mark_opening()) the pressure counts
+  // from that of density 1. std::invalid_argument for a slip, outflow or
+  // extrapolated pressure boundary: the exchange there is not a force on a wall.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
+  // Mass that enters the fluid through the cells of the Velocity or Pressure boundary `id` per time
+  // step (below 0: it leaves), in lattice units: the exact exchange over the links of the next step.
+  virtual double boundary_flow(CellId id) const = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
   // moves by `velocity` every time step and turns about its centre. The free
   // axes of a spring-mounted body ignore `velocity`.
@@ -710,6 +766,55 @@ class Solver {
   // (docs/algorithms/scalar.md). The value does not jump when the source
   // changes. Not part of a checkpoint: set it again before load_checkpoint().
   virtual void set_scalar_source(int s, const ScalarSource& source) = 0;
+  // Reaction of scalar s: the source R(C_0, C_1, ..., x, y, z) per time step (Formula above), added to
+  // set_scalar_source(); an empty Formula removes it. Second order in time, evaluated with the values of
+  // the step itself (docs/algorithms/scalar.md), so a run holds no history of it. The value does not
+  // jump when the reaction changes. Not part of a checkpoint: set it again before load_checkpoint().
+  // A finite-volume scalar gets the mean rate of each window (docs/algorithms/weno_scalar.md). A
+  // reaction and the scalars that it reads are all lattice scalars or all finite-volume ones, and a
+  // reaction of a lattice scalar needs a solver without finite-volume scalars. The regular Solver on
+  // one device; not with the adjoint.
+  virtual void set_reaction(int /*s*/, const Formula& /*reaction*/) {
+    throw std::logic_error("lattiflow::set_reaction: needs the regular Solver on one device (not with MPI)");
+  }
+  // How fast the reactions change the scalars now, per time step: the largest sum over j of |dR_s / dC_j|
+  // in a cell, as the mean slope over a hundredth of the largest value of scalar j. A run holds up to 2;
+  // above 1 it is not accurate. 0 without a reaction.
+  virtual double reaction_speed() const { return 0.0; }
+
+  // Body force per unit volume from one formula per component, F(x, y, z, t, u, C_0, C_1, ...) in lattice
+  // units, added to set_body_force_field(); an empty list removes it. Evaluated before every step
+  // (detail/formula/force_formula.hpp), second order in time. Set it before the initial state. The formulas are
+  // not part of a checkpoint: set them again before load_checkpoint(). Regular and refined grids on one
+  // device; not with two fluids or the adjoint.
+  virtual void set_body_force_formula(const std::vector<Formula>& /*force*/) {
+    throw std::logic_error("lattiflow::set_body_force_formula: needs the regular Solver on one device");
+  }
+  // Buoyancy F = b(x) (C_s - reference) with b of shape (dim, nx, ny, nz), next to set_buoyancy(); an
+  // empty b removes it. The rules of set_body_force_formula() hold.
+  virtual void set_buoyancy_field(int /*s*/, const std::vector<double>& /*b*/, double /*reference*/) {
+    throw std::logic_error("lattiflow::set_buoyancy_field: needs the regular Solver on one device");
+  }
+  // Source of scalar s from a formula Q(x, y, z, t) per time step, in place of ScalarSource::field; the
+  // next set_scalar_source() removes it. The value does not jump. Lattice scalars.
+  virtual void set_scalar_source_formula(int /*s*/, const Formula& /*source*/) {
+    throw std::logic_error("lattiflow::set_scalar_source_formula: needs the regular Solver on one device");
+  }
+
+  // Kinematic viscosity of each cell, nu(x, y, z, C_0, C_1, ..., shear_rate) in lattice units, in place
+  // of (tau - 1/2) / 3; an empty Formula goes back to that. shear_rate = sqrt(2 S_ab S_ab), of the step
+  // before. Values below `lowest` or above `highest` are set to these limits. The formula is evaluated
+  // before every step, or once when it reads the position alone. The shear rate is part of a
+  // checkpoint, the formula is not: set it again before load_checkpoint(). Lattice scalars, regular and
+  // refined grids on one device; not with LES, HRR, porous zones, two fluids or the adjoint.
+  virtual void set_viscosity(const Formula& /*nu*/, double /*lowest*/, double /*highest*/) {
+    throw std::logic_error("lattiflow::set_viscosity: needs the regular Solver on one device (not with MPI)");
+  }
+  // The viscosity of each cell (nx, ny, nz) now, and the number of cells whose formula is outside the limits.
+  virtual std::vector<double> viscosity_field() const {
+    throw std::logic_error("lattiflow::viscosity_field: needs the regular Solver on one device");
+  }
+  virtual long long viscosity_limited() const { return 0; }
 
   // ---- sponge (relaxation) layers -------------------------------------------
   // Relax the flow and the scalars towards targets where Sponge::rate > 0, e.g.
@@ -759,7 +864,7 @@ class Solver {
   //   - set_gravity(g) applies the force rho(phi) g, set_body_force() adds a
   //     uniform force per volume (e.g. -rho_mean g in a periodic direction);
   //   - walls (Wall / Velocity boundaries, also moving) are supported, with
-  //     a 90 degree contact angle; Pressure boundaries, porous zones, scalars,
+  //     the angle Boundary::contact_angle; Pressure boundaries, porous zones, scalars,
   //     immersed or interpolated bodies, LES and probes are not;
   //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK;
   //   - boundary_force(), nusselt() and the derived fields that need one viscosity
@@ -971,8 +1076,8 @@ class Solver {
   // in a statistically steady convection cell).
   double buoyancy_flux() const { return reduce("mean", "buoyancy_flux")[0]; }
   // Nusselt / Sherwood number of scalar s across walls normal to `axis`
-  // (default: the last axis). delta / height < 0: taken from the walls.
-  virtual Nusselt nusselt(int s = 0, int axis = -1, double delta = -1.0,
+  // (default: the last axis). delta NaN, height < 0: taken from the walls.
+  virtual Nusselt nusselt(int s = 0, int axis = -1, double delta = std::numeric_limits<double>::quiet_NaN(),
                           double height = -1.0) const = 0;
   // Buoyancy settings (set_gravity, set_buoyancy): gravity vector, and the
   // expansion coefficient and reference value of scalar s.

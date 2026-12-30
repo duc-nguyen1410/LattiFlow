@@ -278,3 +278,13 @@ def test_state_is_complete_with_a_background_gradient(levels):
     change = np.abs(direct - x).max()
     assert change > 1e-4
     assert np.abs(a - direct).max() < 1e-9 * change
+
+
+@pytest.mark.parametrize("refine", [None, [((0.25, 0.25), (0.75, 0.75), 1)]])
+def test_a_simulation_is_used_as_its_solver(refine):
+    """FlowMap(sim) is FlowMap(sim.solver), on a regular and on a refined grid."""
+    sim = lattiflow.Simulation((1.0, 1.0), ref_length=1.0, cells=64, ref_velocity=1.0, viscosity=0.01,
+                               periodic=(True, True), refine=refine, device="cpu")
+    a, b = ecs.FlowMap(sim), ecs.FlowMap(sim.solver)
+    assert type(a) is type(b) and a.solver is sim.solver
+    np.testing.assert_array_equal(a.state(), b.state())

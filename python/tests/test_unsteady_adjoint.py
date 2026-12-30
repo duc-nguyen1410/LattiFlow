@@ -106,7 +106,7 @@ def run_gradients(case):
         t.set_populations(p0 + h * EPS * v)
         return case.J(t)
     errs.append(check(fd4(J0), np.sum(r["initial"] * v), "dJ/df0 . v"))
-    return max(errs)
+    return np.max(errs)
 
 
 @pytest.mark.parametrize("collision", ["bgk", "trt"])

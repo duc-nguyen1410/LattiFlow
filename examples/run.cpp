@@ -35,6 +35,7 @@ void usage() {
 
 int main(int argc, char** argv) {
   lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
   cfg.nx = cfg.ny = 1024;
   cfg.nz = -1;  // "not given"
   int steps = 1000;
@@ -89,7 +90,7 @@ int main(int argc, char** argv) {
     auto sim = lattiflow::make_solver(cfg);
     const auto [nx, ny, nz] = sim->shape();
     std::printf("LattiFlow  lattice %s  on %s (%s), %s precision\n",
-                lattiflow::to_string(cfg.lattice).c_str(),
+                lattiflow::to_string(sim->config().lattice).c_str(),
                 lattiflow::to_string(sim->config().device).c_str(), sim->backend().c_str(),
                 lattiflow::to_string(sim->config().precision).c_str());
     std::printf("grid   %d x %d x %d = %lld cells, %.2f GiB, tau %.3f (nu %.4f)\n", nx, ny, nz,

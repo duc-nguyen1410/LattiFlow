@@ -21,17 +21,21 @@ Short pages: the calls, their options and the accuracy to expect.
 | Page | Covers |
 |---|---|
 | [Equations and their terms](equations.md) | each term of your equations and the call that adds it; boundary and initial conditions |
+| [Domains](domains.md) | which domains work; bends, pipes, vessels and channels in any direction, with two scripts and checks |
+| [Write your own terms](own-terms.md) | a reaction, a viscosity, a force or a source that no call offers, as a short Python function: how to write, check and correct it |
+| [Ready formulas for your field](ready-formulas.md) | blood, mud, water and air, chemistry, plankton, patterns, the sea, the mantle, wind and smoke, heating, packed beds, small channels |
+| [What works together](combinations.md) | the pairs of features that do not work in one run, with the reason and a way out |
 | [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
 | [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, Boussinesq buoyancy, notes on accuracy |
 | [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque, moving bodies (IBM), spring-mounted bodies |
 | [Porous media](porous-media.md) | `add_porous`, pore scale and REV scale, accuracy |
 | [Two-phase flow](two-phase.md) | `add_phase_field`, parameters, accuracy |
 | [Grid refinement](grid-refinement.md) | `RefinedSolver`: how it works, scalars, collision, probes, accuracy |
-| [ParaView output](paraview-output.md) | `write_vtk`, `VtkSeries`, files of refined grids |
+| [ParaView output](paraview-output.md) | `write_vtk`, `vtk_series`, files of refined grids |
 | [Running a simulation](running.md) | the run manager `lattiflow.runner`: schedules, callbacks, progress lines, output on a schedule, automatic checkpoints and pickup |
 | [Preflight checks](preflight.md) | `lattiflow.check`: relaxation time, Mach number, memory, cell updates, thin grids; the thresholds |
 | [Checkpoint and restart](checkpoint.md) | `save_checkpoint`, `load_checkpoint`, what the file holds |
-| [Post-processing](post-processing.md) | derivatives, diagnostics, statistics |
+| [Post-processing](post-processing.md) | which call answers which question about the flow: fields, numbers, profiles, spectra, signals in time |
 
 ## Guides
 
@@ -65,6 +69,10 @@ experimental is on the [feature status](../feature-status.md) page.
 :maxdepth: 1
 
 Equations and their terms <equations>
+Domains <domains>
+Write your own terms <own-terms>
+Ready formulas for your field <ready-formulas>
+What works together <combinations>
 Features at a glance <features>
 Scalars and buoyancy <scalars>
 Bodies <bodies>

@@ -9,7 +9,7 @@
 #include <set>
 #include <vector>
 
-#include "lattiflow/detail/refined_layout.hpp"
+#include "lattiflow/detail/refined/refined_layout.hpp"
 
 namespace {
 

@@ -1,4 +1,4 @@
-# Grid refinement — overview, `include/lattiflow/detail/refined_impl.hpp`
+# Grid refinement — overview, `include/lattiflow/detail/refined/refined_impl.hpp`
 
 [← index](README.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver) · API: `include/lattiflow/refined.hpp`
 
@@ -38,7 +38,7 @@ solver class (setup, level loop, output on a chosen level).
   balance**: neighbours differ by at most one level.
 - Each block is stored with a one-cell halo: `(B+2)^d` cells, in
   `f(cell, i, block)` (`LayoutLeft`; one block's cells contiguous).
-  `BlockShape<Dim, B>` does the index arithmetic; with B a template parameter
+  `BlockShape<Dim, B, Real>` does the index arithmetic; with B a template parameter
   it folds into shifts.
 - Same-level neighbours are read in place through a neighbour table
   `nbr(direction, block)`; only halo cells that face a coarser or finer level
@@ -74,7 +74,7 @@ Populations cannot be copied between levels: their non-equilibrium part scales
 with τΔx. LattiFlow sends **moments** and rebuilds the populations on the other
 side: [level_coupling.md](level_coupling.md).
 
-## Other pieces (refined_impl.hpp)
+## Other pieces
 
 | Name | Role |
 |---|---|
@@ -84,7 +84,7 @@ side: [level_coupling.md](level_coupling.md).
 | `level_values()`, `level_box()` | raw data per level for VTK ([vtk.md](vtk.md)) |
 | `device_*(level)`, `probe(cells, level)`, `run_probes()` | zero-copy views of one level and point probes ([refined_output.md](refined_output.md)) |
 | `total_mass()` | $\sum_L 2^{-dL}\sum_{\text{fluid}}\sum_i f_i$ |
-| `boundary_force()` | IBM body: `RefinedIbm::force()`; wall id: $\sum_L 2^{-(d-1)L}$ × the link sum of level $L$ ([momentum_exchange.md](momentum_exchange.md)); porous shape or zone: the drag of its cells, every level with its volume |
+| `boundary_force()` | IBM body: `RefinedIbm::force()`; wall id: $\sum_L 2^{-(d-1)L}$ × the link sum of level $L$ ([momentum_exchange.md](momentum_exchange.md)); porous shape or zone: the drag of its cells and the pressure on its solid part, every level with its volume |
 
 ## Debugging tips
 

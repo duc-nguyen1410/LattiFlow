@@ -72,7 +72,9 @@ precision and needs a build with single precision (`-DLATTIFLOW_SINGLE_PRECISION
 Each figure script writes a CSV (or .npz) file and a PNG next to itself;
 `--plot` redraws the figure without running.
 
-**Units.** Everything is in lattice units, $\Delta x = \Delta t = 1$, unless
+**Units.** With `lf.Simulation` the same calls take metres and seconds and return SI units
+([Post-processing in brief](user-guide/post-processing.md)). This guide uses `lf.Solver`, where
+everything is in lattice units, $\Delta x = \Delta t = 1$, unless
 you pass a grid spacing `dx`. Derivatives then scale with $1/\Delta x$ and
 integrals with $\Delta x^d$.
 
@@ -86,8 +88,8 @@ are three layers:
 
 | Layer | Where | What |
 |---|---|---|
-| derived fields | `Solver::derived` / `device_derived` (`solver_impl.hpp`), kernels in `detail/derivatives.hpp` | fields on the grid: gradients, vorticity, criteria, dissipation, … |
-| reductions | `Solver::reduce` (`solver_impl.hpp`), kernels in `detail/reductions.hpp` | numbers: integrals, means, maxima, plane averages, Nusselt |
+| derived fields | `Solver::derived` / `device_derived` (`derived_post()` in `detail/output/grid_post.hpp`), kernels in `detail/output/derivatives.hpp` | fields on the grid: gradients, vorticity, criteria, dissipation, … |
+| reductions | `Solver::reduce` (`reduce_field()` in `detail/output/grid_post.hpp`), kernels in `detail/output/reductions.hpp` | numbers: integrals, means, maxima, plane averages, Nusselt |
 | statistics | `python/lattiflow/post.py` | spectra, PDFs, moments, time signals (NumPy or CuPy) |
 
 Every derived field has a name ("vorticity", "q_criterion",
@@ -155,7 +157,7 @@ $(f_1 - f_0)/h$ and $(f_0 - 2f_1 + f_2)/h^2$, and to 0 if a cell has no
 fluid neighbour at all along that axis.
 
 The rules, in `d1` and `d2` of
-[`detail/derivatives.hpp`](../include/lattiflow/detail/derivatives.hpp):
+[`detail/output/derivatives.hpp`](../include/lattiflow/detail/output/derivatives.hpp):
 
 1. both neighbours fluid: central;
 2. otherwise the **+ side is tried first**, then the − side (the one-sided
@@ -276,6 +278,12 @@ $$\left.\frac{\partial u}{\partial n}\right|_{wall} = \frac{-2 u_0 + 3 u_1 - u_2
 It is exact for a quadratic profile, first order $(u_1 - u_0)/\Delta x$
 with only two fluid cells, and summed over the faces at a corner. Pressure
 outlets are not walls.
+
+On a curved wall this sees the steps of the cells. For a shape of `add_geometry`
+use `Simulation.surface_shear_stress(id)`: the stress on each triangle of the
+surface (2D: each side), from the velocity at points above it. The part of a vessel
+behind an opening holds fluid at rest and has the stress 0: leave it out of a mean by
+the `position` of the triangles.
 
 **Stream function** (2D, `stream_function`). With $u = \partial\psi/\partial y$,
 $v = -\partial\psi/\partial x$, the code integrates with the trapezoidal
@@ -440,9 +448,9 @@ Black lines: the zero contour (Q, λ2, Δ, R) or 0.52 (Ω).*
 
 ### 4.1 The operations
 
-`Solver::reduce(op, field, options)` (`reduce` in `solver_impl.hpp`,
+`Solver::reduce(op, field, options)` (`reduce_field()` in `detail/output/grid_post.hpp`,
 kernels `region_sum`, `region_extremum`, `plane_sums` in
-`detail/reductions.hpp`) turns a field into numbers. With $v$ a component,
+`detail/output/reductions.hpp`) turns a field into numbers. With $v$ a component,
 $|f|$ the magnitude over all components and $V$ the fluid cells of the
 region:
 
@@ -468,7 +476,9 @@ Rules that hold for all of them:
 3. **Double accumulation**, also for a single-precision solver.
 4. `surface_integral` sums over a plane of **cell centres**, not over the
    half-way wall faces. `flux_through(axis, index)` is the surface integral
-   of $u_{axis}$ (Python).
+   of $u_{axis}$ (Python). For the flow through an inlet, an outlet or an
+   opening in any direction use `flow_rate(id)`: the exact exchange with the
+   cells beside it.
 
 **Check** ([`reductions.py`](post/reductions.py), part a): every operation
 against NumPy over the fluid cells, with walls, a porous zone, a box, a
@@ -599,7 +609,7 @@ averages of a statistically steady state, in the continuum.
 
 ### 5.3 In the code
 
-`nusselt(i, axis, delta, height)` (`solver_impl.hpp`) works along the last
+`nusselt(i, axis, delta, height)` (`nusselt_of()` in `detail/output/grid_post.hpp`) works along the last
 axis by default and returns all four forms plus `wall_low`, `wall_high`,
 `delta`, `height`, `rayleigh`, `prandtl`:
 
@@ -686,8 +696,8 @@ cancellation is gone: $d$ is of the size of the fluctuation. For two
 fields, $\Sigma_{2,ab} = \sum d_a d_b$ gives the covariance
 $\overline{a'b'} = \Sigma_{2,ab}/n - \Sigma_{1,a}\Sigma_{1,b}/n^2$. Of the
 $c(c+1)/2$ products of $c$ components, product $(i, j \ge i)$ is stored at
-`pair_index(i, j, c)` $= ic - i(i-1)/2 + (j - i)$ (`detail/reductions.hpp`,
-`accumulate_samples`; `covariance` in `solver_impl.hpp`).
+`pair_index(i, j, c)` $= ic - i(i-1)/2 + (j - i)$ (`detail/output/reductions.hpp`,
+`accumulate_samples`; `covariance` in `solver_results.hpp`).
 
 **Check** ([`averaging.py`](post/averaging.py), Fig. 5). (a) In NumPy,
 2000 samples of $1 + A(\ldots)$: the one-pass rms has relative error 1e-14
@@ -863,7 +873,8 @@ for vorticity, Q, strain rate, `avg:velocity`, `rms:velocity`,
 strain rate in 3D. Use the parser to load LattiFlow output without VTK.
 
 For a time series use `lattiflow.VtkSeries` (a `.pvd` file that lists the
-snapshots). On a refined grid the `extra` fields are written for every level.
+snapshots). `Simulation.write_vtk` and `Simulation.vtk_series` write the same files in
+m, s and SI units. On a refined grid the `extra` fields are written for every level.
 
 ### 8.1 Checkpoint and restart
 

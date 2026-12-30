@@ -44,6 +44,24 @@ def test_gmres_hookstep_solves_linear_system(xp):
     assert np.linalg.norm(A @ dx - b) < 1e-6 * np.linalg.norm(b)
 
 
+def test_hookstep_and_linear_residual_against_a_direct_solve():
+    rng = np.random.default_rng(1)
+    A, b = np.eye(12) + 0.3 * rng.standard_normal((12, 12)), rng.standard_normal(12)
+    Q, H, k, beta, _, _ = ecs.gmres_hookstep(lambda v: A @ v, b, 12, radius=1e3)
+    F = A @ Q[:6].T                                    # the first 6 directions
+    left = np.linalg.norm(F @ np.linalg.lstsq(F, b, rcond=None)[0] - b) / np.linalg.norm(b)
+    assert ecs.linear_residual(H, beta, 6) == pytest.approx(left, rel=1e-9)
+    free = np.linalg.lstsq(F, b, rcond=None)[0]
+    radius = 0.5 * np.linalg.norm(free)
+    w, res_sq = ecs.hookstep(H, beta, 6, radius)
+    assert np.linalg.norm(w) == pytest.approx(radius, rel=1e-6)
+    assert res_sq == pytest.approx(np.linalg.norm(F @ w - b) ** 2, rel=1e-6)
+    pull = F.T @ (b - F @ w)                           # the smallest residual at this length: along w
+    assert pull @ w / np.linalg.norm(pull) / np.linalg.norm(w) == pytest.approx(1, abs=1e-6)
+    enough = 1.001 * (left * beta) ** 2
+    assert [ecs.gmres_hookstep(lambda v: A @ v, b, 12, 1e3, kmin=n, min_error=enough)[2] for n in (1, 8)] == [6, 8]
+
+
 @pytest.mark.parametrize("xp", ["numpy", "cupy"])
 def test_krylov_reuse_needs_fewer_vectors(xp):
     """Flexible GMRES with the directions of the earlier solves: the same answer
@@ -146,6 +164,53 @@ def test_arnoldi_finds_leading_eigenvalues():
     st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=3)
     assert np.allclose(st.multiplier[:3].real, [1.05, 0.9, 0.8], atol=1e-6)
     assert abs(st.growth_rate[0].real - np.log(1.05)) < 1e-6
+
+
+def test_arnoldi_starts_from_a_guess():
+    # close to the two leading modes, the Krylov space needs fewer steps for them
+    rng = np.random.default_rng(6)
+    mult = np.concatenate([[1.05, 1.02], np.linspace(0.1, 1.0, 78)])
+    V, _ = np.linalg.qr(rng.standard_normal((80, 80)))
+    calls = []
+
+    class Counted(LinearMap):
+        def __call__(self, x, steps):
+            calls.append(steps)
+            return super().__call__(x, steps)
+
+    fmap = Counted(V @ np.diag(mult) @ V.T)
+    used = {}
+    for name, guess in (("random", None), ("guess", [V[:, 0] + 1j * V[:, 1]])):
+        calls.clear()
+        st = ecs.stability(fmap, np.zeros(80), steps=1, n=80, tol=1e-6, nconv=2, nmodes=2, guess=guess)
+        assert np.allclose(st.multiplier[:2].real, [1.05, 1.02], atol=1e-6)
+        used[name] = len(calls)
+    assert used["guess"] < 0.7 * used["random"], used
+
+
+def test_arnoldi_takes_the_size_of_the_perturbation():
+    class Square(LinearMap):                      # F(x) = 0.5 x + x^2: the difference at 0 gives 0.5 + eps
+        def __call__(self, x, steps):
+            return 0.5 * x + x ** 2
+
+    for eps in (1e-2, 1e-3):
+        st = ecs.stability(Square(np.eye(1)), np.zeros(1), steps=1, n=1, nconv=1, nmodes=1, eps=eps)
+        assert st.multiplier[0].real == pytest.approx(0.5 + eps, abs=1e-12)
+
+
+def test_gmres_hookstep_keeps_the_basis_in_the_constrained_space():
+    # A maps vectors of mean 0 to vectors of mean 0, but for an error that grows in the basis
+    rng = np.random.default_rng(7)
+    free = lambda v: v - v.mean()
+    A = np.eye(12) + 0.3 * np.apply_along_axis(free, 0, rng.standard_normal((12, 12)))
+    b = free(rng.standard_normal(12))
+    matvec = lambda v: A @ v + 1e-6
+    mean = {}
+    for name, project in (("free", None), ("kept", free)):
+        Q, H, k, beta, w, res_sq = ecs.gmres_hookstep(matvec, b, 11, radius=1e3, project=project)
+        mean[name] = np.abs(Q[:k].mean(axis=1)).max()   # Q[k], after the whole space, is round-off
+    assert mean["kept"] < 1e-14 < 1e-7 < mean["free"], mean
+    assert np.linalg.norm(A @ (Q[:k].T @ w) - b) < 1e-9 * np.linalg.norm(b)
 
 
 def test_arnoldi_drops_odd_even_modes():
@@ -335,6 +400,16 @@ def test_newton_finds_periodic_orbit_and_floquet_multipliers():
     st = ecs.stability(fmap, r.x, r.period, n=2, nconv=1, nmodes=1, project_neutral=True)
     assert len(st.multiplier) == 1
     assert abs(st.multiplier[0] / np.exp(-2 * mu * period) - 1) < 1e-3
+
+
+def test_neutral_basis_in_a_constrained_space():
+    s = StuartLandau(0.01, 2 * np.pi / 200.0, 0.1)   # at x = (0.1, 0) of the cycle, dx/dt points along (0, 1)
+    fmap = ecs.FlowMap(s, gpu_arrays=False, closed=False)
+    x = fmap.state()
+    (b,) = ecs.neutral_basis(fmap, x, 200.5)
+    assert np.allclose(np.abs(b), [0, 1], atol=1e-3)
+    assert ecs.neutral_basis(fmap, x, 200.5, project=lambda v: v - b * (b @ v)) == []
+    assert np.array_equal(np.abs(ecs.neutral_basis(fmap, x, 200.5, project=lambda v: v * [0, 1])), [[0, 1]])
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -776,6 +851,15 @@ def test_continuation_ends_before_a_fold():
     assert 0 < branch[-1].mu < 0.05 and branch[-1].x[0] > 3 and len(branch) < 80
 
 
+def test_continuation_adjusts_its_step_at_most_ndsadjust_times():
+    # G(x) = x - mu: every guess is exact, so each adjustment enlarges the step by 15 %
+    fmap = ToyMap(lambda x: x - fmap.mu)
+    for n in (1, 3):
+        branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([1.0]), 1.0, 0.01, 1, n_points=3,
+                                  ds_max=1.0, ndsadjust=n, tol=1e-12, krylov_dim=1, krylov_dim_min=1)
+        assert branch[2].mu - branch[1].mu == pytest.approx(0.01 * 1.15 ** (n - 1), rel=1e-9)
+
+
 def test_arclength_continuation_with_a_krylov_reuse_object():
     # the first two points are solved without the parameter among the unknowns, the others with it
     fmap = FoldMap()
@@ -783,6 +867,19 @@ def test_arclength_continuation_with_a_krylov_reuse_object():
                               n_points=6, arclength=True, krylov_reuse=ecs.KrylovReuse(10), guess_error_min=0.0,
                               tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3)
     assert len(branch) == 6
+
+
+def test_newton_when_the_directions_run_out():
+    # x2 stays 0: two directions span all, and round-off decides whether a third one seems to be left
+    class Noisy(FoldMap):
+        def __call__(self, x, steps):
+            return super().__call__(x, steps) * (1 + rng.integers(-1, 2, 3) * 2.2e-16)
+
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        for reuse in (0, 10):
+            r = ecs.newton(Noisy(), np.array([4.1, 4.2, 0.0]), 5, tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3, krylov_reuse=reuse)
+            assert r.success and r.x[:2] == pytest.approx([4.0, 4.0], abs=1e-9)
 
 
 def test_arclength_continuation_along_the_state_0():
