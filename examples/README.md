@@ -56,6 +56,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Scalars and buoyancy** | | | | |
 | One scalar with buoyancy: Rayleigh-Bénard convection | [rayleigh_benard.py](rayleigh_benard.py) | `Simulation`, dimensionless | 30 s | Nusselt number; 2.6462 at Ra = 10⁴ as in the units guide |
 | Two scalars: salt fingers | [salt_fingers.py](salt_fingers.py) | `Simulation`, dimensionless | 40 s | Nusselt and Sherwood numbers, flux ratio below 1 (measured values) |
+| Particles that follow the flow: dye in convection rolls | [dye_in_convection.py](dye_in_convection.py) | `Simulation`, dimensionless | 1 min | steady flow: each particle stays on its streamline, mean error 2·10⁻⁴ of the largest stream function |
 | Convection in 3D, volume rendering | [convection3d.py](convection3d.py), [render3d.py](render3d.py) | `Simulation`, dimensionless | GPU | |
 | Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
 | **Source terms and sponge layers** | | | | |

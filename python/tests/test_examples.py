@@ -244,6 +244,14 @@ def test_ecs_rbc_validation(tmp_path):
     assert roll["success"] and abs(roll["nu_newton"] - roll["nu_dns"]) < 1e-3     # measured 1.482494, 1.482364
 
 
+def test_dye_in_convection(tmp_path):
+    out = run(tmp_path, "dye_in_convection.py", "--cells", "16", "--time", "10", "--particles", "500")
+    mean, largest = numbers(rf"off their streamline: mean {NUM}, largest {NUM}", out)
+    assert mean < 5e-3 and largest < 0.03                  # measured 1.9e-3 and 9.5e-3
+    assert "into the other roll: 0 of 1000" in out
+    picture(tmp_path / "dye_in_convection.png")
+
+
 def test_viv_cylinder(tmp_path):
     # at 40 time units the motion still grows, and the two grids start it at slightly different times
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "100", timeout=900)
