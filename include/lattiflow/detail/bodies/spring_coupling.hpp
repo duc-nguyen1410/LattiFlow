@@ -39,14 +39,17 @@ struct IbmAtRest {
 
 // Momentum that the fluid inside a body gains in the step: the sum over the points
 // inside (one per cell, fixed in the frame of the body) of the field f and, with
-// `change`, of the components 4..6 of IbmMoments, both interpolated with delta.
+// `change`, of the components 4..6 of IbmMoments, both interpolated with delta. The
+// points move with the body: the momentum j* that a cell had after the step before is
+// taken at the points of that step. With all of it at the points of today, a stream
+// through the smooth edge would count as a force on the body.
 template <int Dim, class MomView, class CView, class MView>
 struct IbmInnerSum {
   using value_type = double[];
   MomView mom;
   CView fx, fy, fz;
   MView r0;     // from the centre, when the body was added
-  BodyState s;  // c: centre, R: rotation since then
+  BodyState s;  // c: centre, R: rotation since then; V, W: the last step of the body
   bool change;
   int nx, ny, nz;
   unsigned value_count = 3;
@@ -55,6 +58,15 @@ struct IbmInnerSum {
     double X[3];
     for (int a = 0; a < 3; ++a)
       X[a] = s.c[a] + s.R[a][0] * r0(p, 0) + s.R[a][1] * r0(p, 1) + s.R[a][2] * r0(p, 2);
+    add(X, false, sum);
+    if (!change) return;
+    const double d[3] = {X[0] - s.c[0], X[1] - s.c[1], X[2] - s.c[2]};
+    X[0] -= s.V[0] + s.W[1] * d[2] - s.W[2] * d[1];
+    X[1] -= s.V[1] + s.W[2] * d[0] - s.W[0] * d[2];
+    X[2] -= s.V[2] + s.W[0] * d[1] - s.W[1] * d[0];
+    add(X, true, sum);
+  }
+  KOKKOS_FUNCTION void add(const double* X, const bool before, value_type sum) const {
     const DeltaStencil<Dim> st(X);
     for (int dk = 0; dk < st.nz; ++dk)
       for (int dj = 0; dj < 4; ++dj)
@@ -64,11 +76,15 @@ struct IbmInnerSum {
           const int x = wrap_far(st.i0[0] + di, nx), y = wrap_far(st.i0[1] + dj, ny);
           const int z = Dim == 3 ? wrap_far(st.i0[2] + dk, nz) : 0;
           if (mom(x, y, z, 0) == 0) continue;  // boundary cell
+          if (change)  // j* = rho u0 - change, but for a constant (half of the other forces)
+            for (int a = 0; a < Dim; ++a) {
+              const double gain = mom(x, y, z, 4 + a), j = double(mom(x, y, z, 0)) * mom(x, y, z, 1 + a);
+              sum[a] += d * (before ? gain - j : j);
+            }
+          if (before) continue;
           sum[0] += d * fx(x, y, z);
           sum[1] += d * fy(x, y, z);
           if constexpr (Dim == 3) sum[2] += d * fz(x, y, z);
-          if (change)
-            for (int a = 0; a < Dim; ++a) sum[a] += d * mom(x, y, z, 4 + a);
         }
   }
   KOKKOS_FUNCTION void init(value_type sum) const {
@@ -133,6 +149,7 @@ void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit
     BodyState frame = s.now;
     for (int a = 0; a < 3; ++a) frame.W[a] = s.dyn->turn[a];
     step_rotation(frame);
+    for (int a = 0; a < 3; ++a) frame.W[a] = s.now.W[a];
     const Kokkos::RangePolicy<Exec> points(0, int(s.inside.extent(0)));
     double R[3] = {0, 0, 0}, SR[3] = {0, 0, 0}, F[3], Fh[3], r[3];
     Kokkos::parallel_reduce("lattiflow::spring_force", markers, Force{force, w, body, s.body}, s.F);

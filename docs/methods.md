@@ -1098,7 +1098,7 @@ fluid inside, which is summed,
 $$
 F_h = F_{ibm} + S + J, \qquad F_{ibm} = -\sum_m F_m w_m,\quad
 S = \sum_{\mathbf x} \chi\, f, \quad
-J = \sum_{\mathbf x} \chi \left(j + F_{other} - j^*\right).
+J = \sum_{\mathbf x} \left[\chi\,(j + F_{other}) - \chi^{n-1}\, j^*\right].
 $$
 
 $S$ is what the marker forces $f$ give to the fluid inside in this step, $J$ what
@@ -1106,8 +1106,13 @@ streaming and the other forces give it: $j$ is the momentum of a cell after
 streaming, $j^*$ that after the collision of the step before.
 $\chi(\mathbf x) = \sum_p \delta(\mathbf x - \mathbf X_p)$ is 1 inside and falls to 0
 over the surface; the points $\mathbf X_p$ are the centres of the cells inside the
-body when it was added, and move with it. Without $S + J$ the body would carry the
-fluid inside as extra mass.
+body when it was added, and move with it: $\chi^{n-1}$ is $\chi$ one step before, so $S + J$ is
+exactly the change of $\sum \chi\, j$. With $\chi$ in both places the stream through the smooth
+edge would count as a force. Without $S + J$ the body would carry the fluid inside as extra mass.
+
+A check that needs no reference: a body released with $v_0$ in a periodic box of fluid at rest,
+without a spring, keeps $m v$ plus the momentum of the fluid outside equal to $m v_0$ (better than 1 % for
+$m^* = 2$ and 10, `test_ibm.py`).
 
 **The force at the new velocity.** The markers react within the step to the
 velocity of the body, and linearly, so with $v$ and $v'$ the velocity before and
