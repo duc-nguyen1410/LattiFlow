@@ -203,6 +203,7 @@ NOT_TOGETHER = [
     ("ice", "ecs", "", "the share of water is not part of its state", ""),
     # refined grids
     ("averages", "adaptive", "refined", "the blocks of the average would change", "use fixed boxes (refine=[...])"),
+    ("ice", "finer", "refined", "the ice has the cells of the flow, and the blocks must follow both", "use a regular grid, or leave finer= out"),
     ("ice", "viscosity", "refined", _NU, "use a regular grid"),
     ("ice", "sponge", "refined", _ICE_FORCE, "use a regular grid"),
     ("ice", "drag", "refined", _ICE_FORCE, "use a regular grid"),

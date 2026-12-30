@@ -534,8 +534,9 @@ std::string RefinedKokkosSolver<S, Exec, Real, B>::finer_unsupported() const {
   if (finer_.r == 1) return "";
   if (ice_.on) return "does not work with ice on a refined grid; on a regular grid it does";
   for (int id = 1; id < next_id_; ++id) {
-    const int type = table_host_(id).type;
-    if (!ibm_.has(CellId(id)) && type != kBcBounceBack && type != kBcSlip)
+    const auto& e = table_host_(id);
+    const bool inlet = e.type == kBcBounceBack && !e.local_rho && (e.profile || e.ux != Real(0) || e.uy != Real(0) || e.uz != Real(0));
+    if (!ibm_.has(CellId(id)) && (inlet || (e.type != kBcBounceBack && e.type != kBcSlip)))
       return "works with walls, free-slip and periodic sides, not with an inlet or an outlet";
   }
   return "";
