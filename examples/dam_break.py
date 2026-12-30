@@ -34,6 +34,10 @@ Results: with the defaults the front is 4.9 % behind the measurements on average
 to Z = 5 (20 s on 8 CPU threads). A finer run, 3.5 % and 5.9 % (32 s on a workstation GPU):
 
     python examples/dam_break.py --reynolds 4000 --cells 128 --adaptive --device gpu --gif dam_break.gif
+
+In 3D the side walls hold the water back: with --width 1 --device gpu the front in the middle of the
+channel is 6.8 % behind on average and 10.9 % at most (0.8 million cells). The width is a choice,
+not the width of the channel of the measurements.
 """
 import argparse
 import pathlib
