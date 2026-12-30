@@ -299,16 +299,18 @@ void spring_in_fluid(Device d) {
   const double CA = (std::pow(T / Tn, 2) - 1) * mstar;  // (f_n / f)^2 = 1 + C_A / m*
   const double CA_pot = (R2 * R2 + R1 * R1) / (R2 * R2 - R1 * R1);
   const double beta = 4 * R1 * R1 / ((tau - 0.5) / 3 * T);  // Stokes number D^2 / (nu T)
-  const double CA_ref = CA_pot + 4 / std::sqrt(M_PI * beta);   // + Stokes-Wang viscous part
+  // From the period of the exact linear flow for this start between two cylinders (stream function
+  // A / r + B r + C I1 + D K1, inverse Laplace transform), for the numbers of this case only.
+  const double CA_ref = 1.669;
   std::printf("Spring-mounted cylinder in a closed circular box, m* = %g, D = %g, beta = %.1f: "
-              "T / T_n = %.4f, C_A = %.3f (potential flow %.3f, with the viscous part %.3f), "
+              "T / T_n = %.4f, C_A = %.3f (potential flow %.3f, exact linear flow %.3f), "
               "%zu records\n", mstar, 2 * R1, beta, T / Tn, CA, CA_pot, CA_ref, h.size());
   check(h.size() == steps, "one history record per step (%g)", double(h.size()));
   check(std::abs(sim->body_displacement(cyl)[0]) < 1e-12, "x is not free: |x| = %.2e",
         std::abs(sim->body_displacement(cyl)[0]));
-  // Without the inertia of the enclosed fluid C_A would be about 1 larger. Measured 0.132.
-  check(std::abs(CA - CA_ref) < 0.16, "|C_A - C_A,ref| = %.3f (C_A,ref: potential flow plus "
-        "4 / sqrt(pi beta))", std::abs(CA - CA_ref));
+  // Without the inertia of the enclosed fluid C_A would be about 1 larger. Measured 0.085.
+  check(std::abs(CA - CA_ref) < 0.10, "|C_A - C_A,ref| = %.3f (C_A,ref: exact linear flow)",
+        std::abs(CA - CA_ref));
 }
 
 // 7. First swing against the exact solution of the linear flow equations between two
