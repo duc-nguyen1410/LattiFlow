@@ -89,14 +89,15 @@ At Re = 100 the published values are not all the same. Deka and Sen list 5.07, 5
 | Re | 16 cells | 32 cells | 48 cells | 64 cells | Published |
 |---|---|---|---|---|---|
 | 20 | 2.520 | 2.476 | 2.454 | 2.462 | 2.463 |
-| 40 | 3.397 | 3.314 | 3.272 | 3.286 | 3.278 |
+| 40 | 3.394 | 3.312 | 3.271 | 3.285 | 3.278 |
 | 100 | stops | 5.256 | 5.151 | 5.183 | 5.02, 5.09 |
 
-These are the Nusselt numbers that the script prints with `--re` and `--cells`; at Re = 20 and 40 with `--time 90`. The
-longer run of the picture gives 5.155. With 16 cells at Re = 100 the flow blows up and the run stops: the cells far from the
-cylinder are then too large.
+These are the Nusselt numbers that the script prints with `--re` and `--cells`. At Re = 100 it is the mean over whole periods
+of the lift; the longer run of the picture gives 5.155. At Re = 20 and 40 no vortices form, and it is the value at the end of
+a run with `--time 90`. With 16 cells at Re = 100 the flow blows up and the run stops: the cells far from the cylinder are
+then too large.
 
-- **Re = 20 and 40**: within 0.4 % of the published values with 48 and 64 cells, and 0.5 and 1.1 % above them with 32.
+- **Re = 20 and 40**: within 0.4 % of the published values with 48 and 64 cells, and 0.5 and 1.0 % above them with 32.
 - **Re = 100**: the script stays above both values, by 3 to 5 % with 32 cells and by 1 to 3 % with
   48 and 64. The reason is not proven. It may be the stepped edge that the temperature meets (picture above): the error
   falls slowly, and not evenly, with the cell size.
