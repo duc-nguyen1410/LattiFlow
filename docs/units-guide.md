@@ -192,7 +192,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `time_rms(name)`, `time_covariance(a, b)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
 | `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
 | `steps`, `num_cells`, `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape` | numbers of the run | |
-| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
+| `set_adaptive_refinement(vorticity, max_level, every, scalars)` | no unit, no unit, s, the scalar's unit | adaptive refinement, with `refine=`: the finer levels follow the flow and the scalars that you name, or with two fluids their interface (then without `vorticity` and `scalars`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
 All of these work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
@@ -839,7 +839,8 @@ sim.set_adaptive_refinement(vorticity=0.1, max_level=2)    # finer where the vel
 |---|---|---|
 | `vorticity` | none | the largest change of the velocity across one cell, as a part of `ref_velocity`; a smaller value refines more |
 | `max_level` | none | the finest level that may be used |
-| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level |
+| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level (with two fluids or ice: of the finest level) |
+| `scalars` | the scalar's unit | finer cells also where a scalar changes by more than this from one cell to the next, e.g. `{"S": 0.1}` ([salt](user-guide/grid-refinement.md#small-cells-where-a-scalar-changes-quickly)) |
 
 When it saves time, and what it does not work with yet, is in
 [adaptive refinement](user-guide/grid-refinement.md#adaptive-refinement).

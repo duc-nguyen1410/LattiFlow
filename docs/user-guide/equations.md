@@ -191,7 +191,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | Flow, scalars and every term on this page, bodies at rest | yes | yes |
 | [Moving, spring-mounted and free bodies](bodies.md) | yes | yes |
 | [Dye and grains](particles.md) | yes | yes |
-| [Ice that melts and freezes](ice.md) | yes | yes, in fresh water |
+| [Ice that melts and freezes](ice.md) | yes | yes, with [small cells at the ice](ice.md#small-cells-only-at-the-ice) |
 | [Porous media](porous-media.md) | yes | yes |
 | [Two-phase flow](two-phase.md) | yes | yes, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |

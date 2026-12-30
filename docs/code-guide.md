@@ -121,6 +121,8 @@ CUDA compiler.
    | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
+   | `refined_fine_scalar.hpp` | a scalar on finer cells than the flow (`finer=`) on every level | [fine_scalar.md](algorithms/fine_scalar.md#refined-grids) |
+   | `refined_ice.hpp`, `refined_ice_salt.hpp`, `refined_ice_follow.hpp` | ice on the finest level: heat, salt, blocks that follow its surface | [ice.md](algorithms/ice.md#refined-grids) |
    | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
    | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
@@ -234,7 +236,8 @@ feature is used.
 |---|---|---|---|
 | core, all lattices/devices | `tests/test_taylor_green.cpp` | `python/tests/test_python.py` | `examples/run.cpp` |
 | boundaries | `tests/test_boundaries.cpp` | | `examples/cavity.cpp`, `examples/cylinder.py` |
-| scalars | `tests/test_scalar.cpp` | `test_scalar.py` | |
+| scalars | `tests/test_scalar.cpp` | `test_scalar.py`; on finer cells than the flow: `test_finer_scalar.py`, `test_refined_finer.py` | |
+| ice that melts and freezes | | `test_ice.py` | |
 | buoyancy | `tests/test_convection.cpp` | `test_buoyancy.py` | `examples/rayleigh_benard.py`, `examples/salt_fingers.py` |
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
 | source terms, sponge layers | `tests/test_source_sponge.cpp` | `test_source_sponge.py` | `examples/lee_waves.py` |

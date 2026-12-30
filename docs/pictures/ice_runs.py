@@ -1,6 +1,6 @@
 """Runs the scripts printed on docs/user-guide/ice.md and draws their results.
 
-    python docs/pictures/ice_runs.py [ball | lake]      # needs lattiflow and matplotlib; a minute each on a GPU
+    python docs/pictures/ice_runs.py [ball | blocks | lake]      # needs lattiflow and matplotlib; a minute or two each on a GPU
 """
 import math
 import pathlib
@@ -11,6 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patches import Rectangle
 
 HERE = pathlib.Path(__file__).parent
 PAGE = (HERE.parent / "user-guide" / "ice.md").read_text(encoding="utf-8")
@@ -60,6 +61,24 @@ def ball():
     save(fig, "ball")
 
 
+def blocks():
+    grid = re.search(r"sim = lf\.Simulation\(.*?\)\n(?=sim\.set)", BALL, flags=re.S).group(0)
+    fig, ax = plt.subplots(1, 3, figsize=(9.2, 3.2), layout="constrained")
+    n = run(salty(BALL).replace(grid, ADAPTIVE), **{"for _ in range(4)": "for _ in range(0)"})
+    sim = n["sim"]
+    for a, t in zip(ax, (0.1, 5, 10)):
+        sim.run(time=t - sim.time)
+        water = sim.liquid_fraction()
+        print(f"adaptive, salt water: at time {t} {100 * (1 - water).sum() / n['start']:.1f} % of the ice is left, {sim.num_cells} cells")
+        m = a.pcolormesh(*sim.coordinates(), np.where(water > 0.5, sim["S"], np.nan).T, cmap="viridis", vmin=0, vmax=1, rasterized=True)
+        a.contour(*sim.coordinates(), water.T, [0.5], colors=INK, linewidths=1.2)
+        for level, corner, size in sim.blocks:
+            a.add_patch(Rectangle(corner, size, size, fill=False, lw=0.8, ec="0.65"))
+        a.set(aspect="equal", xlim=(0, 1), ylim=(0, 1), xticks=[], yticks=[], title=f"time {t:g}")
+    fig.colorbar(m, ax=ax, label="salinity", ticks=(0, 0.5, 1))
+    save(fig, "blocks")
+
+
 def lake():
     k, c, latent, kappa = 4.0, 0.45, 80.0, 1.32e-7
 
@@ -92,6 +111,6 @@ def lake():
     save(fig, "lake")
 
 
-for draw in (ball, lake):
-    if draw.__name__ in (sys.argv[1:] or ("ball", "lake")):
+for draw in (ball, blocks, lake):
+    if draw.__name__ in (sys.argv[1:] or ("ball", "blocks", "lake")):
         draw()

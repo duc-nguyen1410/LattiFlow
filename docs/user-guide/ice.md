@@ -144,7 +144,7 @@ too low with `finer=2`, compared with 256 cells for everything. The amount of me
 
 ## Small cells only at the ice
 
-In fresh water the finest cells can follow the surface of the ice. In the script of the ball change the grid:
+The finest cells can follow the surface of the ice, in fresh and in salt water. In the script of the ball change the grid:
 
 ```python
 sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0,
@@ -154,6 +154,18 @@ sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0,
 
 `cells=32` are now the large cells, and those at the ice are four times smaller. It prints the same numbers, with 9,216
 cells at the end in place of the 16,384 of a grid that is fine everywhere. A grid this small does not run faster that way.
+With the lines for [salt water](#ice-in-salt-water) 35 % of the ice is left at time 10, as on the regular grid:
+
+```{image} ../pictures/ice_blocks.png
+:alt: Three pictures of the salinity around the ball of ice at the times 0.1, 5 and 10 with the outlines of the blocks. The small blocks lie around the ice, and there are fewer of them when the ice is smaller
+:width: 100%
+```
+
+*The ball in salt water. Each square is a block of 16 × 16 cells, and the ice is white. The small blocks stay around the ice
+while it melts.*
+
+The fresh water that rises from the ice gets larger cells. To keep small cells at its thin edges too, name the salt:
+`sim.set_adaptive_refinement(scalars={"S": 0.1})` ([how it works](grid-refinement.md#small-cells-where-a-scalar-changes-quickly)).
 
 With boxes in `refine`, cover the whole region where ice may melt or grow: the run stops when the surface reaches larger
 cells. More on the grids: [grid refinement](grid-refinement.md).
@@ -166,7 +178,7 @@ cells. More on the grids: [grid refinement](grid-refinement.md).
 | The same with the conductivity and heat capacity of real ice | 0.2 cells (melting) and 0.4 cells (freezing), the same part of a cell on every grid |
 | The same in salt water | up to 0.06 cells |
 | Heat of water and ice together | kept to round-off on a regular grid |
-| All salt | kept to round-off |
+| All salt | kept to round-off on a regular grid. On a refined grid it changes with the mass of the water where cells of two sizes meet, by 0.0001 % to 0.01 % in the tests |
 
 Details and the method: [ice that melts and freezes](../algorithms/ice.md). There is no comparison with an experiment
 yet.
@@ -177,7 +189,8 @@ yet.
   warns, and only averages over them are useful.
 - **The ice does not move**, and it has the density of the water. New ice is pure: real sea ice keeps some brine.
 - **For the flow a cell is ice or water**, so the wall that it sees is known to about half a cell.
-- **Salt** works on regular grids only, and a run with salt cannot be saved and restarted.
+- **A run with salt** cannot be saved and restarted on a regular grid. On a refined grid it can.
+- **Not on a refined grid**: `finer=` for the salt, a sponge layer, a drag, a rotation, and a force that differs from cell to cell.
 - **Not in one run** with other scalars, two fluids, bodies with interpolated walls (take `method="staircase"`), bodies
   that move, porous zones, particles, a source of the temperature, the adjoint and `lattiflow.ecs`. All pairs:
   [what works together](combinations.md).

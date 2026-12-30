@@ -180,9 +180,9 @@ its name, meaning, unit and default.
 | `add_geometry(..., velocity=, angular_velocity=, spring=, density=)`, `set_body_motion`, `body_position`, `body_history` | work. With fixed boxes the level around the body must cover its whole path, otherwise the run stops and names the place; with adaptive refinement the blocks are made around the body and go with it. One row of `body_history` per time step of the coarsest level |
 | `add_geometry(..., scalar=, scalar_bc=)`, `scalar_flux(id, scalar)` | work: [a shape that is warm or gives heat](scalars.md#a-shape-that-is-warm-or-gives-heat) |
 | `add_particles` | works: [dye and grains](particles.md) move in the steps of the level they are on, also with adaptive refinement |
-| `add_ice`, `liquid_fraction(level=)` | work in fresh water. The surface of the [ice](ice.md#small-cells-only-at-the-ice) must stay on the finest level; with adaptive refinement the blocks follow it |
+| `add_ice`, `liquid_fraction(level=)` | work, in fresh and in salt water. The surface of the [ice](ice.md#small-cells-only-at-the-ice) must stay on the finest level; with adaptive refinement the blocks follow it |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)` | works; the zone must lie inside one level. With `velocity=`, `angular_velocity=` or `spring=` the porous shape moves like a body, under the rules of the row above ([porous media](porous-media.md#a-porous-shape-that-moves)) |
-| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)); not with `finer=` |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)). With [`finer=`](scalars.md#finer-cells-for-the-salt-alone) the scalar is that many times finer on every level; not together with ice |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level. A sponge layer together with `set_rotation`: in 3D |
 | `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
@@ -190,7 +190,7 @@ its name, meaning, unit and default.
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body, every porous shape and the faces of the domain |
 | `set_stokes_drift(profile)`, `stokes_drift(level=)` | work, in 3D: every level takes the differences of the drift on its own cell size; `stokes_drift()` comes on the uniform grid of the finest level, or of `level=`, like `velocity()` ([how](../source-sponge-guide.md#87-on-a-refined-grid)) |
-| `set_adaptive_refinement(vorticity, max_level, every)` | only on a refined grid: [adaptive refinement](#adaptive-refinement) |
+| `set_adaptive_refinement(vorticity, max_level, every, scalars)` | only on a refined grid: [adaptive refinement](#adaptive-refinement) |
 | `add_phase_field`, `set_phase`, `phase()` | work: [two fluids](#two-fluids-small-cells-around-the-interface). Width and mobility count in cells and time steps of the **finest** level; `phi=` and `pressure=` as arrays have the shape of the finest level |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
@@ -344,7 +344,7 @@ inlets and outlets, bodies at rest and bodies that move, a body force
 (`set_body_force_field`), scalars of every scheme (`add_scalar`: gravity,
 sources, bounds, eddy diffusivity, every boundary rule of a scalar), sponge
 layers, drag and rotation (`set_sponge`, `set_drag`, `set_rotation`), porous
-shapes, the wind stress and the Stokes drift, every collision model and LES.
+shapes, [ice](ice.md), the wind stress and the Stokes drift, every collision model and LES.
 Checkpoints, probes, the run manager, VTK, HDF5 and NumPy output work. A change
 of the blocks keeps the mass, the momentum and the total of each scalar to
 round-off, and a fluid at rest under a force that the pressure balances stays at
@@ -398,6 +398,83 @@ Adaptive refinement gives the drag and the lift of the fixed box to 0.01 % with
 travels 10 diameters through fluid at rest needs 8 % of the cell updates of the
 uniform grid (a fixed box over its path: 31 %), with the mean drag within
 0.05 %.
+
+### Small cells where a scalar changes quickly
+
+Salt and dye often have thin layers in water that hardly moves. The rule above looks at the velocity only, so it leaves
+these layers on large cells. Name the scalar, and say how much it may change from one cell to the next:
+
+```python
+sim.set_adaptive_refinement(max_level=2, scalars={"S": 0.1})
+```
+
+Here the cells get smaller where S changes by more than 0.1 per cell. In this script warm, salty water lies above cold,
+fresh water, and the salt sinks in fingers:
+
+```python
+import lattiflow as lf
+import numpy as np
+
+Ra, Pr, Le = 1e6, 7.0, 100.0     # Rayleigh, Prandtl and Lewis number
+nu = (Pr / Ra)**0.5              # viscosity
+kappa = (Ra * Pr)**-0.5          # diffusivity of heat, 100 times that of salt
+
+sim = lf.Simulation((1.0, 2.0), ref_length=1.0, cells=64, ref_velocity=0.5,
+                    viscosity=nu, density=1.0, periodic=(True, False),
+                    refine=[])                           # no fixed boxes
+sim.set_boundary("y-", "wall")
+sim.set_boundary("y+", "wall")
+sim.add_scalar(kappa, name="T", buoyancy=(0.0, 1.0))     # warm water rises
+sim.add_scalar(kappa / Le, name="S", buoyancy=(0.0, -0.8),
+               scheme="weno5")                           # salty water sinks
+sim.set_adaptive_refinement(max_level=2, scalars={"S": 0.1})
+
+def layers(x, y):                # 1 in the upper half, 0 in the lower one
+    return 0.5 + 0.5 * np.tanh(50 * (y - 1.0 - 0.01 * np.cos(8 * np.pi * x)))
+
+sim.set_scalar(layers, "T")
+sim.set_scalar(layers, "S")
+
+for time in (0.5, 6.0, 12.0):
+    sim.run(time=time - sim.time)
+    S, y = sim["S"], sim.coordinates()[1]
+    sunk = S[:, y < 1.0].sum() / S.sum()                 # in the lower half
+    print(f"time {time:4.1f}: {100 * sunk:4.1f} % of the salt has sunk, "
+          f"{sim.num_cells} cells")
+```
+
+```text
+time  0.5:  0.7 % of the salt has sunk, 30720 cells
+time  6.0:  5.2 % of the salt has sunk, 43008 cells
+time 12.0: 19.9 % of the salt has sunk, 73728 cells
+```
+
+```{image} ../pictures/refinement_salt.png
+:alt: Four pictures of the salinity in a tall box with the outlines of the blocks. At the times 0.5, 6 and 12 the small blocks lie around the edge of the salt and go with the fingers that sink. In the fourth picture, without scalars, all blocks are large and the edges of the fingers are blurred
+:width: 100%
+```
+
+*The salinity, salty water in yellow. Each square is a block of 16 × 16 cells. The small blocks go with the salt. Right:
+the same run without `scalars=` at time 12. The water moves slowly, so all cells stay large and the salt gets blurred.*
+
+| Grid | Salt in the lower half at time 12 | Cells at time 12 |
+|---|---|---|
+| 64 cells per unit length everywhere | 18.1 % | 8 320 |
+| adaptive, without `scalars=` | 18.1 % | 9 216 |
+| adaptive, `scalars={"S": 0.1}` | 19.9 % | 73 728 |
+| 256 cells per unit length everywhere | 19.8 % | 131 584 |
+
+- **The limit** has the unit of the scalar. A smaller one gives more small cells. Several scalars can have one each,
+  `{"S": 0.1, "T": 0.2}`.
+- **The rule of the velocity** still holds beside it. `vorticity=1e9` turns that one off.
+- **Give it after `add_scalar`**, because it needs the name of the scalar. It works with every scheme of a scalar, in 2D and
+  in 3D. Two fluids do not take it: there the finest level follows the interface.
+- **Together with [`finer=`](scalars.md#finer-cells-for-the-salt-alone)** the salt alone gets still smaller cells. With `max_level=1`
+  and `finer=2` this case gives 19.8 % with 24 576 cells for the flow and the heat.
+- **Fewer cells are not always a shorter run.** On a GPU a cell of a refined grid costs more than one of a regular grid
+  ([measurements](#with-simulation-in-your-own-units)).
+- **The total of the salt** stays the same when the blocks change. In between it follows the mass of the water, which changes a
+  little where cells of two sizes meet: here by less than one part in a million.
 
 How the blocks change is described in
 [docs/algorithms/refined_follow.md](../algorithms/refined_follow.md).
@@ -594,7 +671,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
 | `add_phase_field`, `set_phase`, `phase` | same ([two fluids](#two-fluids-small-cells-around-the-interface)): the width in cells of the finest level, the other values in units of level 0; `set_phase` takes `phi` and `pressure` as functions of the position in level-0 cells, `f(x, y)` or `f(x, y, z)` |
 | adjoint and tangent calls, MPI | not yet |
-| – | `set_adaptive_refinement(vorticity, velocity, max_level, every)`, only on a refined grid: [adaptive refinement](#adaptive-refinement), with the reference velocity in lattice units and `every` in steps; `add_geometry(..., max_level=)` gives the blocks around one shape a level of their own. With two fluids `set_adaptive_refinement(max_level=..., every=...)`. `refine="adaptive"` is an input of `Simulation` only, which knows the reference velocity |
+| – | `set_adaptive_refinement(vorticity, velocity, max_level, every, scalars)`, only on a refined grid: [adaptive refinement](#adaptive-refinement), with the reference velocity in lattice units, `every` in steps and the numbers of the scalars, `scalars={0: 0.1}`; `add_geometry(..., max_level=)` gives the blocks around one shape a level of their own. With two fluids `set_adaptive_refinement(max_level=..., every=...)`. `refine="adaptive"` is an input of `Simulation` only, which knows the reference velocity |
 
 A method of `Solver` that is missing here raises `NotImplementedError` with the text
 "Solver.<name> is not available on a refined grid yet".
@@ -897,8 +974,10 @@ grid of the finest level, or of `level=...`):
 - bodies at rest with an interpolated or a staircase wall, and
   immersed-boundary bodies with prescribed motion, on springs or free
   (`add_geometry`, `body_history`);
-- [dye and grains](particles.md) (`add_particles`) and, in fresh water,
-  [ice](ice.md) (`add_ice`);
+- [dye and grains](particles.md) (`add_particles`) and [ice](ice.md)
+  (`add_ice`);
+- a scalar on [finer cells than the flow](scalars.md#finer-cells-for-the-salt-alone)
+  (`finer=`), without ice;
 - `boundary_force` on these bodies, on porous shapes and zones and on the
   boundaries of the geometry;
 - reactions, viscosities, forces and sources from [your own formulas](own-terms.md),
@@ -919,8 +998,7 @@ Not yet on refined grids:
 - MPI and the adjoint solvers;
 - the reference state of `lattiflow.ecs` (`set_reference_state`) and
   `equilibrium="corrected"`;
-- [ice](ice.md) in salt water, and a scalar on
-  [finer cells than the flow](scalars.md#finer-cells-for-the-salt-alone) (`finer=`).
+- [ice](ice.md) together with a scalar on finer cells than the flow (`finer=`).
 
 The two tables above show input by input what works, for `Simulation` and for
 `Solver`.

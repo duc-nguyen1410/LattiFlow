@@ -192,9 +192,12 @@ everything 36.2 %:
 - **Use it** when the grid resolves the flow and the heat, and only the salt is too thin for it. A flow that the grid does
   not resolve stays wrong.
 - **The flow, the heat and reactions** see the mean over the small cells. `sim["S"]` and output files give this mean too.
-- **It needs** `scheme="weno5"` without `bounds` and `turbulent_prandtl`, and a regular grid whose sides are walls,
-  free-slip or periodic. `finer` is 2 or 4, the same for all scalars that have it.
-- **Not with** inlets, outlets, `lattiflow.ecs` and checkpoints.
+- **It needs** `scheme="weno5"` without `bounds` and `turbulent_prandtl`, and sides that are walls, free-slip or periodic.
+  `finer` is 2 or 4, the same for all scalars that have it.
+- **On a [refined grid](grid-refinement.md)** the salt is that many times finer than the flow on every level, with fixed
+  boxes and with [adaptive refinement](grid-refinement.md#small-cells-where-a-scalar-changes-quickly). Ice does not work with
+  it there.
+- **Not with** inlets, outlets and `lattiflow.ecs`. A [checkpoint](checkpoint.md) works on a refined grid only.
 - **Memory in 3D**: a run with heat and salt needs 1.7 times as much with `finer=2`, and 7 times as much with `finer=4`.
   `print(lf.check(sim))` tells the amount for your run.
 

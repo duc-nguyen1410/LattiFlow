@@ -44,7 +44,9 @@ $$
 $$
 
 This is for salt, whose thin layers can lie where the velocity hardly changes. With `scalars` alone the vorticity does not count; with
-both, one of the two is enough. Neighbours in a wall do not count.
+both, one of the two is enough. `Simulation` always gives both, with 0.1 for the vorticity if you name no other limit. Neighbours in a
+wall do not count. How to use it, with a picture:
+[small cells where a scalar changes quickly](../user-guide/grid-refinement.md#small-cells-where-a-scalar-changes-quickly).
 
 Three additions make a useful rule of it:
 
