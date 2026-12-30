@@ -289,7 +289,7 @@ inline void check_spring(const GeometryOptions& o, int dim) {
   if (o.density < 0 || (o.density > 0 && sp.used()))
     throw std::invalid_argument("lattiflow::add_geometry: a free body has a density > 0 and no spring");
   if (sp.stiffness < 0 || sp.damping < 0 || sp.torsion < 0)
-    throw std::invalid_argument("lattiflow::add_geometry: spring stiffness, torsion and damping must be >= 0");
+    throw std::invalid_argument("lattiflow::add_geometry: spring torsion, stiffness and damping must be >= 0");
   if (sp.inertia > 0 && dim == 3)
     throw std::invalid_argument("lattiflow::add_geometry: a body on a spring that the flow turns (inertia) is "
                                 "for 2D");
