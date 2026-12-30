@@ -1084,7 +1084,7 @@ m\,\ddot x + c\,\dot x + k\,x = F_h, \qquad c = 2\zeta\sqrt{km},
 $$
 
 with $x$ the displacement from where the body was added. The other axes and
-the rotation keep their prescribed motion. In lattice units (fluid density
+the rotation keep their prescribed motion, unless the flow turns the body (below). In lattice units (fluid density
 1, $\Delta t = 1$; 2D: per unit length) the mass ratio is
 $m^* = m/(\rho_f V_b)$ and the natural frequency in vacuum
 $f_n = \sqrt{k/m}/2\pi$, so a reduced velocity $U^* = U/(f_n D)$ gives
@@ -1174,6 +1174,30 @@ long by $(\omega\Delta t)^2/12$ (for $\omega\Delta t \ll 1$). With
 $f_n \sim U/(5D)$ and $D \ge 20$ cells, $\omega\Delta t < 10^{-2}$, so the
 integrator error is below $10^{-5}$ and the fluid dominates.
 
+**A body that the flow turns** (2D, `inertia`, `torsion`). The angle $\theta$ is one more free axis,
+
+$$
+I\,\ddot\theta + c_t\,\dot\theta + k_t\,\theta = T_h, \qquad c_t = 2\zeta\sqrt{k_t I},
+$$
+
+with the torque about the centre $\mathbf c$ of the body from the same sums, the moments of
+$F_{ibm}$, $S$ and $J$. The terms $\chi^n (j + F)$ and $\chi^{n-1} j^*$ of $J$ take their moments about
+one point, the centre of step $n$, so $S + J$ is the change of the angular momentum of the
+fluid inside about a fixed point. With $q = (v, \omega)$ the number $r$ becomes a matrix,
+$F_h(q') = F_h(q) - A\,(q' - q)$: the forces and the torque for a velocity of 1 and for an angular
+velocity of 1 (one more pass of the forcing). The equations of all free axes are solved
+together for $q'$. For a shape with a centre of symmetry the entries that join shift and turn are small.
+
+Checks (`test_body_turns.py`). A cylinder ($R = 8$, $\tau = 0.52$) released with a spin
+in fluid at rest keeps $I\omega$ plus the angular momentum of the fluid outside to 0.6 % after 2000 steps and 0.1 % after
+4000, for $I$ of 0.1, 0.5, 1 and 10 times that of the fluid it displaces; early on the sum is up to 5 % too large, because
+it takes the fluid inside as rigid, which lags while the body slows down. An ellipse with half axes $a$ and $a/2$, held at its
+centre in shear flow $u = Gy$, turns by half a turn in $\pi (r + 1/r)/G$, $r = 2$, without inertia (Jeffery 1922, whose equation for a
+spheroid holds for an elliptic cylinder too). At a Reynolds number $Ga^2/\nu$ of 0.1, in a box 16 $a$ wide and high,
+the half turn takes 5.4 % longer than that with $a = 8$ cells and 2.8 % longer with $a = 16$ ($\tau = 1$): the body acts a little larger than
+its markers, as every body of this method, and the error halves with the cells. A box of 24 $a$ (5.8 %) and a Reynolds number of 0.02 (4.5 %)
+change little at $a = 8$. $\omega$ stays within 0.03 $G$ and 0.017 $G$ of Jeffery's equation.
+
 **Sound inside the body.** The fluid inside can slosh: sound runs to and fro in it, with
 a period of about $2\pi R / (1.84\,c_s)$ for a cylinder of radius $R$ (71 steps at
 $R = 12$). Through the smooth edge of $\chi$ the body feels a little of it, and a light body
@@ -1191,10 +1215,10 @@ forcing, before stream–collide):
 
 1. sum $F_{ibm}$, $S$ and $J$ for the velocity $v^n$ (`IbmBodyForce`, `IbmInnerSum`);
 2. a second pass of the forcing for the velocity 1 in a fluid at rest, which gives $R$
-   and $S_R$;
+   and $S_R$ (one more for a body that turns);
 3. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
    does not know the grid);
-4. add $(v^{n+1} - v^n)$ times the forces of the second pass to the markers and the
+4. add $(v^{n+1} - v^n)$ (and $\omega^{n+1} - \omega^n$) times the forces of the second pass to the markers and the
    force field;
 5. after stream–collide, move the markers rigidly by $x^{n+1} - x^n$.
 

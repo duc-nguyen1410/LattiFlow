@@ -250,6 +250,8 @@ The coefficients are plain numbers:
 | `stiffness` | k | N/m | N/m² |
 | `damping_coefficient` | c | kg/s | kg/(m s) |
 | `dof` | free axes: `"y"` (default), `"x"`, `"xy"`, ... | | |
+| `inertia` | moment of inertia about the centre: the flow turns the body | not yet | kg m |
+| `torsion` | spring against turning, torque per radian; default 0 | not yet | N |
 
 The keys of `Solver` without a unit work too: `mass_ratio` (m over the mass of
 the displaced fluid) in place of `mass`, `reduced_velocity` U/(f_n D) with `U`
@@ -257,7 +259,8 @@ in m/s and `D` in m in place of `stiffness`, and the damping ratio
 `damping` = c/(2 √(k m)) in place of `damping_coefficient`.
 
 `body_history(id)` returns the motion, one row per time step: `"time"` (s),
-`"displacement"` (m), `"velocity"` (m/s) and `"force"` (N, in 2D N/m).
+`"displacement"` (m), `"velocity"` (m/s), `"force"` (N, in 2D N/m), `"angle"` (rad),
+`"angular_velocity"` (rad/s) and `"torque"` about the centre (N m, in 2D N).
 
 ```python
 import numpy as np
