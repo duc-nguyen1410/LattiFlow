@@ -7,6 +7,9 @@
 //
 //   |curl u| h > vorticity * velocity
 //
+// and where a scalar of AdaptiveRefinement::scalars does so: the largest difference to a neighbour along an
+// axis, per cell of level m - 1, is above the limit of this scalar.
+//
 // Where level m is there already it stays until the left side falls below half of that limit:
 // else blocks would come and go from one time to the next. FindVortices gives for each block and
 // level the box around the cells that want it, longer by the way that the flow takes them until
@@ -37,7 +40,7 @@ constexpr double kKeepLevel = 0.5;  // the part of the limit down to which a lev
 // The boxes of one level's blocks. box(side, m - 1, block), in cells of this level from the
 // corner of the block: x, y (and z) of the lower end, then minus those of the upper end (all are
 // minima, kNoBox: level m is not wanted).
-template <class S, class Real, int B, class FView, class FlagView, class NbrView, class Boxes>
+template <class S, class Real, int B, class FView, class CView, class FlagView, class NbrView, class Boxes>
 struct FindVortices {
   static constexpr int D = S::dim;
   using Shape = BlockShape<D, B, Real>;
@@ -51,6 +54,11 @@ struct FindVortices {
   Kokkos::Array<Real, kMaxLevels> limit;  // per m - 1: of the change of velocity per cell of this level
   Real way;                        // cells of this level that the flow goes until the next time, over u
   Real margin;                     // one level-0 cell, in cells of this level
+  // the scalars that count, 1 over their limits, and per m - 1 the limit of a change in these units
+  int scalars = 0;
+  Kokkos::Array<CView, kMaxScalars> c = {};
+  Kokkos::Array<Real, kMaxScalars> weight = {};
+  Kokkos::Array<Real, kMaxLevels> most = {};
 
   // Velocity of the cell x - c_k.
   KOKKOS_FUNCTION void velocity(const int* x, int b, int k, Real* u) const {
@@ -90,8 +98,20 @@ struct FindVortices {
       const Real wx = du[1][2] - du[2][1], wy = du[2][0] - du[0][2];
       curl = Kokkos::sqrt(wx * wx + wy * wy + curl * curl);
     }
+    Real change = 0;
+    const CellHome<D, B, NbrView> home{nbr};
+    for (int a = 0; a < (scalars > 0 ? 2 * D : 0); ++a) {
+      int y[3] = {x[0], x[1], x[2]}, yb = b;
+      y[a / 2] += a % 2 ? 1 : -1;
+      if (is_boundary(flags(Shape::index(y[0], y[1], y[2]), b))) continue;
+      home(y, yb);
+      if (y[a / 2] < 0 || y[a / 2] >= B) continue;  // another level
+      const int q = Shape::index(y[0], y[1], y[2]);
+      for (int s = 0; s < scalars; ++s)
+        change = Kokkos::max(change, Real(weight[s] * Kokkos::abs(c[s](q, yb) - c[s](p, b))));
+    }
     for (int m = 0; m < levels; ++m) {
-      if (!(curl > limit[m])) continue;
+      if (!(curl > limit[m]) && !(change > most[m])) continue;
       for (int a = 0; a < D; ++a) {
         const Real at = Real(x[a]), go = way * u[a];
         const Real lo = at - margin + Kokkos::min(Real(0), go);
@@ -107,10 +127,10 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_adaptive_refinement(const AdaptiveRefinement& r) {
   require_built("set_adaptive_refinement");
   can_change("set_adaptive_refinement");
-  if (two_.on && (r.vorticity != 0.0 || r.velocity != 0.0))
+  if (two_.on && (r.vorticity != 0.0 || r.velocity != 0.0 || !r.scalars.empty()))
     throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: with two fluids "
                                 "(add_phase_field) the blocks follow the interface; vorticity and "
-                                "velocity have no effect, leave them out");
+                                "velocity have no effect, leave them out (scalars too)");
   if (!two_.on && (!(r.vorticity > 0.0) || !(r.velocity > 0.0)))
     throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: vorticity and "
                                 "velocity must be > 0 (only two fluids, add_phase_field, go without "
@@ -121,6 +141,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_adaptive_refinement(const Adapti
     throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: max_level must be "
                                 "1.." + std::to_string(kMaxLevels - 1));
   const std::string me = "lattiflow::RefinedSolver::set_adaptive_refinement: ";
+  for (const auto& [s, limit] : r.scalars) {
+    info(s, "set_adaptive_refinement");
+    if (!(limit > 0.0)) throw std::invalid_argument(me + "the limit of scalar " + std::to_string(s) + " must be > 0");
+  }
+  if (r.scalars.size() > std::size_t(kMaxScalars)) throw std::invalid_argument(me + "a scalar is given twice");
   for (const RefineNear& n : r.near) {
     if (!((n.id != kFluid && n.id < next_id_) || (n.id >= kFirstPorousId && n.id < next_porous_)))
       throw std::invalid_argument(me + "near uses the id " + std::to_string(int(n.id)) +
@@ -298,7 +323,7 @@ std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::find_boxes() {
     follow_.box = BoxView("lattiflow::wanted_boxes", 2 * D, r.max_level, blocks + blocks / 4);
     follow_.host = Kokkos::create_mirror_view(follow_.box);
   }
-  using Find = FindVortices<S, Real, B, FView, FlagView, NbrView, BoxView>;
+  using Find = FindVortices<S, Real, B, FView, CView, FlagView, NbrView, BoxView>;
   Kokkos::deep_copy(Exec(), follow_.box, Find::kNoBox);
   for (int L = 0, first = 0; L < num_levels(); first += levels_[L++].nblocks) {
     const Level& l = levels_[L];
@@ -311,6 +336,11 @@ std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::find_boxes() {
     Find find{l.old, l.flags, l.nbr, follow_.box, first, r.max_level, {}, Real(r.every / h), Real(1.0 / h)};
     for (int m = 1; m <= r.max_level; ++m)  // change per cell of level m - 1, as change per cell of level L
       find.limit[m - 1] = Real((m <= L ? kKeepLevel : 1.0) * r.vorticity * r.velocity * std::ldexp(h, m - 1));
+    for (const auto& [s, limit] : r.scalars) {
+      find.c[find.scalars] = l.sc[s].c;
+      find.weight[find.scalars++] = Real(1.0 / limit);
+    }
+    for (int m = 1; m <= r.max_level; ++m) find.most[m - 1] = Real((m <= L ? kKeepLevel : 1.0) * std::ldexp(h, m - 1));
     Kokkos::parallel_for("lattiflow::find_vortices", Policy(0, Shape::interior * index_t(l.nblocks)), find);
     if (ice_.on) find_ice(L, first);  // refined_ice_follow.hpp
   }

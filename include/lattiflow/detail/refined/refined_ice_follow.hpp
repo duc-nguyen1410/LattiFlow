@@ -5,6 +5,9 @@
 // the cells at their place. What moves with the moments of change_blocks() is the temperature and the part N of its
 // flux that is not carried by the flow, as for every lattice scalar, but in ice too; the share of water of a coarse
 // cell goes to its fine cells as it is, so that latent heat is kept.
+//
+// In salt water the melting point differs from cell to cell, so heat does not follow from the temperature and the share
+// of water alone: the heat itself and the salt that the ice holds move too. The salinity goes with the finite volumes.
 #pragma once
 
 #include "lattiflow/detail/refined/refined_ice.hpp"
@@ -23,6 +26,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::find_ice(int L, int first) {
   const CellId ice = ice_.id;
   const int wanted = follow_.rule.max_level - 1;
   const Real margin = Real(std::ldexp(kIceMargin, L - follow_.rule.max_level));
+  const bool salted = salty();
+  const CView c = l.sc[ice_.law.temperature].c;
+  const FView salinity = salted ? fv_.levels[L].sc.at(ice_.law.salt).now : FView();
+  const IceLaw<Real> law = ice_law();
   Kokkos::parallel_for(
       "lattiflow::find_ice", Policy(0, Shape::interior * index_t(l.nblocks)), KOKKOS_LAMBDA(const index_t idx) {
         const int b = idx / Shape::interior;
@@ -31,10 +38,13 @@ void RefinedKokkosSolver<S, Exec, Real, B>::find_ice(int L, int first) {
         const int p = Shape::index(x[0], x[1], x[2]);
         const CellId id = flags(p, b);
         if (is_boundary(id) && id != ice) return;
-        bool front = water(p, b) > Real(0.01) && water(p, b) < Real(0.99);
+        // in salt water ice holds a little water far from the surface, and water shares its salt with any ice in the cell
+        bool front = salted ? id != ice && water(p, b) < Real(1) : water(p, b) > Real(0.01) && water(p, b) < Real(0.99);
+        const bool cold = salted && id != ice &&  // freezes where it touches a wall
+                          c(p, b) < law.tm - law.slope * salinity(Weno::Shape::index(x[0], x[1], x[2]), 0, b);
         for (int i = 1; i < SS::Q; ++i) {
           const CellId there = flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b);
-          front = front || (id == ice ? !is_boundary(there) : there == ice);
+          front = front || (id == ice ? !is_boundary(there) : there == ice) || (cold && is_boundary(there));
         }
         if (!front) return;
         for (int a = 0; a < S::dim; ++a) {
@@ -45,8 +55,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::find_ice(int L, int first) {
 }
 
 // Before the new blocks are filled: T and N in the columns of the moments, the records of the blocks that stay, the
-// ids and the share of water of all new blocks. Returns per level and row of the moments the share of water and
-// the phase (0 water, 1 ice, -1 wall, 2 cells of both: a mean beside the new blocks, which gives no slope).
+// ids, the share of water and the salt in the ice of all new blocks. Returns per level and row of the moments the
+// share of water, the phase (0 water, 1 ice, -1 wall, 2 cells of both: a mean beside the new blocks, which gives no
+// slope), the salt in the ice and the heat.
 template <class S, class Exec, class Real, int B>
 auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<PhaseMoves>& moves, std::vector<Level>& next)
     -> std::vector<IceRows> {
@@ -57,11 +68,13 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
   const IceLaw<Real> law = ice_law();
   const Real ref = Real(scalars_[s].reference), cs2 = Real(SS::cs2);
   const bool unused = set_at_ < 0;  // the state is set anew after this
-  const std::vector<CView> before = ice_.phi;
-  std::vector<CView> water;
+  const bool salted = salty();
+  const std::vector<CView> before = ice_.phi, held_before = ice_.salt;
+  std::vector<CView> water, held;
   for (const Level& l : next) {
     water.emplace_back("lattiflow::refined_water", Shape::cells, l.nbr.extent(1));
     Kokkos::deep_copy(water.back(), Real(1));
+    if (salted) held.emplace_back("lattiflow::refined_ice_salt", Shape::cells, l.nbr.extent(1));
   }
   std::vector<IceRows> rows;
   for (int L = 0; L < int(moves.size()) && !unused; ++L) {
@@ -77,20 +90,22 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
     const MView mom = moves[L].mom;
     const IceRows out = rows[L];
     const FlagView flags = levels_[L].flags;
-    const CView c = levels_[L].sc[s].c, phi = before[L];
+    const CView c = levels_[L].sc[s].c, phi = before[L], salt = salted ? held_before[L] : CView();
     Kokkos::parallel_for(
         "lattiflow::rebuild_ice_cells", Policy(0, cells.extent(0)), KOKKOS_LAMBDA(const index_t k) {
           const int p = cells(k, 0), b = cells(k, 1);
           const CellId id = flags(p, b);
           out(k, 1) = id == ice ? Real(1) : is_boundary(id) ? Real(-1) : Real(0);
           out(k, 0) = phi(p, b);
+          out(k, 2) = salt.data() != nullptr ? salt(p, b) : Real(0);
+          out(k, 3) = 0;
           for (int a = 0; a <= S::dim; ++a) mom(k, at + a) = 0;
           if (is_boundary(id) && id != ice) return;
           int x, y, z, meets;
           Shape::place(p, x, y, z);
           Real h[SS::Q], J[3] = {0, 0, 0};
           bool by_ice;
-          pull(x, y, z, b, h, by_ice, meets);
+          out(k, 3) = pull(x, y, z, b, h, by_ice, meets);
           for (int i = 1; i < SS::Q; ++i) {
             J[0] += h[i] * Real(SS::cx(i));
             J[1] += h[i] * Real(SS::cy(i));
@@ -115,13 +130,15 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
           const index_t f = index_t(list(k, 1 + x / H + 2 * (y / H) + 4 * (z / H))) * N +
                             2 * (x % H + B * (y % H + B * (z % H)));
           const index_t to = index_t(list(k, 0)) * N + r;
-          Real sum[S::dim + 2] = {};
+          Real sum[S::dim + 2] = {}, salt = 0, heat = 0;
           Real phase = in(f, 1);
           for (int c = 0; c < (1 << S::dim); ++c) {
             const index_t one = f + (c & 1) + B * (((c >> 1) & 1) + B * (c >> 2));
             if (in(one, 1) != phase) phase = Real(2);
             for (int a = 0; a <= S::dim; ++a) sum[a] += fine(one, at + a);
             sum[S::dim + 1] += in(one, 0);
+            salt += in(one, 2);
+            heat += in(one, 3);
           }
           const Real part = Real(1.0 / (1 << S::dim)), phi = part * sum[S::dim + 1], odd = law.odd(phi, cs2);
           const Real change = Real(2) * (up * odd + Real(0.5)) / (from * odd + Real(0.5));
@@ -129,6 +146,8 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
           for (int a = 1; a <= S::dim; ++a) mom(to, at + a) = change * part * sum[a];
           out(to, 0) = phi;
           out(to, 1) = phase;
+          out(to, 2) = part * salt;
+          out(to, 3) = part * heat;
         });
   }
   for (int L = 1; L < int(moves.size()) && !unused; ++L) {
@@ -145,7 +164,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
           const index_t row = c[0] + B * (c[1] + B * c[2]), own = index_t(list(k, 1)) * N + row;
           const index_t to = index_t(list(k, 0)) * N + r;
           const Real phase = in(own, 1), odd = law.odd(in(own, 0), cs2);
-          Real m[S::dim + 1];
+          Real m[S::dim + 1], heat = in(own, 3);
           for (int j = 0; j <= S::dim; ++j) m[j] = coarse(own, at + j);
           for (int d = 0; d < S::dim; ++d) {
             const int lo = list(k, 3 + 2 * d), hi = list(k, 4 + 2 * d), across = (B - 1) * step[d];
@@ -161,12 +180,17 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
                                                   : Real(0);
               m[j] += (x[d] % 2 ? Real(0.25) : Real(-0.25)) * slope;
             }
+            const Real rise = a >= 0 && b >= 0 ? Real(0.5) * (in(b, 3) - in(a, 3)) : b >= 0 ? in(b, 3) - in(own, 3)
+                              : a >= 0         ? in(own, 3) - in(a, 3) : Real(0);
+            heat += (x[d] % 2 ? Real(0.25) : Real(-0.25)) * rise;
           }
           const Real change = Real(0.5) * (down * odd + Real(0.5)) / (from * odd + Real(0.5));
           mom(to, at) = m[0];
           for (int a = 1; a <= S::dim; ++a) mom(to, at + a) = change * m[a];
           out(to, 0) = in(own, 0);
           out(to, 1) = phase;
+          out(to, 2) = in(own, 2);
+          out(to, 3) = heat;
         });
   }
   for (int L = 0; L < nlev && !unused; ++L) {
@@ -175,6 +199,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
     const bool there = L < num_levels();
     const FlagView was = there ? levels_[L].flags : FlagView(), flags = next[L].flags;
     const CView phi_was = there ? before[L] : CView(), phi = water[L];
+    const CView salt_was = salted && there ? held_before[L] : CView(), salt = salted ? held[L] : CView();
     const NbrView nbr = next[L].nbr;
     const index_t n = nbr.extent(1);
     long long mixed = 0;
@@ -187,6 +212,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
           const int p = Shape::index(x, y, z);
           const index_t row = old >= 0 ? 0 : index_t(blocks(b, 1)) * N + r;
           phi(p, b) = old >= 0 ? phi_was(p, old) : in(row, 0);
+          if (salt.data() != nullptr) salt(p, b) = old >= 0 ? salt_was(p, old) : in(row, 2);
           if (old >= 0 ? was(p, old) == ice : in(row, 1) == Real(1)) flags(p, b) = ice;
           if (old < 0 && in(row, 1) == Real(2)) ++both;
         },
@@ -222,6 +248,8 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::ice_transfer(const std::vector<Phase
         });
   }
   ice_.phi = water;
+  ice_.salt = held;
+  if (salted) ice_.give = CView("lattiflow::refined_ice_give", Shape::cells, next.back().nbr.extent(1));
   ice_.next = FlagView("lattiflow::refined_ice_ids", Shape::cells, next.back().nbr.extent(1));
   return rows;
 }
@@ -235,7 +263,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_fill(int L, const PhaseMoves& mo
   const int s = ice_.law.temperature, at = kMoments<D> + s * kScalarMoments<D>;
   const auto blocks = moves.blocks;
   const MView mom = moves.mom;
-  const CView water = ice_.phi[L];
+  const CView water = ice_.phi[L], held = salty() ? ice_.salt[L] : CView();
   const IceLaw<Real> law = ice_law();
   const Real ref = Real(scalars_[s].reference), scale = Real(std::ldexp(1.0, L));
   Kokkos::parallel_for(
@@ -256,8 +284,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::ice_fill(int L, const PhaseMoves& mo
           return;
         }
         Real T, phi = water(p, b), ru[3] = {0, 0, 0}, n[3] = {0, 0, 0};
-        const Real H = law.heat(mom(row, at), phi, Real(0));
-        law.state(H, Real(0), T, phi);
+        const bool salted = held.data() != nullptr;
+        const Real H = salted ? rows(row, 3) : law.heat(mom(row, at), phi, Real(0));
+        if (salted && rows(row, 1) == Real(0))  // water far from the ice, maybe colder than its melting point
+          phi = 1, T = H - law.latent;
+        else
+          law.state(H, salted ? law.slope * held(p, b) : Real(0), T, phi);
         for (int a = 0; a < S::dim; ++a) {
           if (rows(row, 1) == Real(0)) ru[a] = mom(row, 1 + a);
           n[a] = mom(row, at + 1 + a);

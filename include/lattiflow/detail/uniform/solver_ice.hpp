@@ -150,22 +150,6 @@ void KokkosSolver<S, Exec, Real>::ice_capacity() {
       });
 }
 
-// Whether a diagonal link c has no way through water: the cells at every order of its components are solid.
-// solid(o): of the cell at the offset o.
-template <class Solid>
-KOKKOS_INLINE_FUNCTION bool closed_corner(const int (&c)[3], const Solid& solid) {
-  bool reach[8] = {true};
-  int all = 0;
-  for (int a = 0; a < 3; ++a) all |= c[a] != 0 ? 1 << a : 0;
-  if ((all & (all - 1)) == 0) return false;  // along an axis
-  for (int m = 1; m < 8; ++m) {
-    reach[m] = false;
-    if ((m & ~all) != 0 || solid({m & 1 ? c[0] : 0, m & 2 ? c[1] : 0, m & 4 ? c[2] : 0})) continue;
-    for (int a = 0; a < 3; ++a) reach[m] = reach[m] || ((m >> a & 1) && reach[m ^ (1 << a)]);
-  }
-  return !reach[all];
-}
-
 // Water passes on a link between two ice cells that touch at a corner, where the finite volumes have no
 // face. Before their step (after = false) that mass is taken out of it; after it each cell gives the other
 // the mass with the salinity of the cell it comes from, so that no salt is lost.

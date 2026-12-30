@@ -19,12 +19,6 @@
 
 namespace lattiflow::detail {
 
-// WenoFaces for a part of a window.
-struct FineWenoFaces : WenoFaces {
-  static constexpr bool parts = true;
-  static constexpr const char* label = "lattiflow::fine_weno_stage";
-};
-
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::fine_setup(ScalarField& sc, int r) {
   const int rz = S::dim == 3 ? r : 1, nx = r * cfg_.nx, ny = r * cfg_.ny, nz = rz * cfg_.nz;
@@ -34,45 +28,7 @@ void KokkosSolver<S, Exec, Real>::fine_setup(ScalarField& sc, int r) {
   fine_.r = r;
   fine_.c2 = CView("lattiflow::fine_c2", nx, ny, nz);
   fine_.js = FView("lattiflow::fine_js", nx, ny, nz, S::dim);
-  // Parts of a line of a face (part l; place `at` of the cell among the three) from the parabola with the means
-  // of three cells: its integral over [l/r, (l+1)/r] of the cell.
-  const int n = r * r * rz;
-  fine_.along = WeightView("lattiflow::fine_along", 3, r, 3);
-  fine_.inverse = WeightView("lattiflow::fine_inverse", n, n, 1);
-  auto w = Kokkos::create_mirror_view(fine_.along);
-  for (int at = 0; at < 3; ++at)
-    for (int l = 0; l < r; ++l) {
-      const auto primitive = [&](double t) {  // integral from 0 of the weights of the three; middle cell: 0 to 1
-        const double t2 = t * t, t3 = t2 * t;
-        return std::array<double, 3>{t / 3 - t2 / 2 + t3 / 6, 5 * t / 6 + t2 / 2 - t3 / 3, -t / 6 + t3 / 6};
-      };
-      const auto lo = primitive(at - 1 + double(l) / r), hi = primitive(at - 1 + double(l + 1) / r);
-      for (int k = 0; k < 3; ++k) w(at, l, k) = Real(hi[k] - lo[k]);
-    }
-  Kokkos::deep_copy(fine_.along, w);
-  // Inverse of the 5- or 7-point operator without flux through the sides, minus 1/n in every element: Gauss-Jordan.
-  std::vector<double> a(n * n, -1.0 / n), b(n * n, 0.0);
-  const auto apart = [&](int p, int q) {
-    return std::abs(p / (r * rz) - q / (r * rz)) + std::abs(p / rz % r - q / rz % r) + std::abs(p % rz - q % rz);
-  };
-  for (int p = 0; p < n; ++p) {
-    b[p * n + p] = 1.0;
-    for (int q = 0; q < n; ++q)
-      if (apart(p, q) == 1) a[p * n + q] += 1.0, a[p * n + p] -= 1.0;
-  }
-  for (int p = 0; p < n; ++p) {  // the matrix is negative definite: no pivoting
-    const double d = a[p * n + p];
-    for (int q = 0; q < n; ++q) a[p * n + q] /= d, b[p * n + q] /= d;
-    for (int i = 0; i < n; ++i) {
-      if (i == p) continue;
-      const double m = a[i * n + p];
-      for (int q = 0; q < n; ++q) a[i * n + q] -= m * a[p * n + q], b[i * n + q] -= m * b[p * n + q];
-    }
-  }
-  auto inv = Kokkos::create_mirror_view(fine_.inverse);
-  for (int p = 0; p < n; ++p)
-    for (int q = 0; q < n; ++q) inv(p, q, 0) = Real(b[p * n + q]);
-  Kokkos::deep_copy(fine_.inverse, inv);
+  split_weights(S::dim, r, fine_.along, fine_.inverse);
 }
 
 template <class S, class Exec, class Real>
@@ -101,129 +57,39 @@ double KokkosSolver<S, Exec, Real>::fine_split() {
   const WeightView along = fine_.along, inverse = fine_.inverse;
   const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
   const bool walls = has_boundaries_;
-  constexpr int D = S::dim, R3 = D == 3 ? R : 1, N = R * R * R3;
+  constexpr int D = S::dim, R3 = D == 3 ? R : 1;
   double most = 0;
   Kokkos::parallel_reduce(
       "lattiflow::fine_split", FvRange(0, cells_),
       KOKKOS_LAMBDA(const index_t idx, double& acc) {
-        constexpr int M = R * R3;      // parts of a face
         int p0[3];
         cell_coords<Layout>(idx, nx, ny, nz, p0[0], p0[1], p0[2]);
-        const int size[3] = {nx, ny, nz}, sub[3] = {R, R, R3};
-        // The parts of the lower face of the cell p on axis a: part l along the next axis b, m along the one
-        // after it (3D). From the means of the faces beside it, the product of a parabola along b and one along
-        // c; where a face at a corner is closed, their sum without the mixed terms.
-        const auto parts = [&](int a, const int(&p)[3], Real* out) {
-          const int b = a == 0 ? 1 : 0, c = a == 2 ? 1 : 2;  // tangents, in the order of the axes
-          const auto face = [&](int i, int j, int(&q)[3]) {
-            q[a] = p[a];
-            q[b] = wrap(p[b] + i, size[b]);
-            q[c] = D == 3 ? wrap(p[c] + j, size[c]) : p[c];
-          };
-          const auto open = [&](int i, int j) {  // fluid on both sides
-            if (!walls) return true;
-            int q[3];
-            face(i, j, q);
-            if (is_boundary(flags(q[0], q[1], q[2]))) return false;
-            q[a] = wrap(q[a] - 1, size[a]);
-            return !is_boundary(flags(q[0], q[1], q[2]));
-          };
-          const auto value = [&](int i, int j) {
-            int q[3];
-            face(i, j, q);
-            return Real(J(q[0], q[1], q[2], a));
-          };
-          const auto place = [&](const auto& is_open) {  // of the face among its three; 3: equal parts
-            if (!is_open(0)) return 3;
-            if (!is_open(-1)) return is_open(1) && is_open(2) ? 0 : 3;
-            if (!is_open(1)) return is_open(-2) ? 2 : 3;
-            return 1;
-          };
-          const int ab = place([&](int o) { return open(o, 0); });
-          const int ac = D == 3 ? place([&](int o) { return open(0, o); }) : 3;
-          const auto wb = [&](int l, int k) { return ab == 3 ? (k == 0 ? Real(1) / R : Real(0)) : Real(along(ab, l, k)); };
-          const auto wc = [&](int m, int k) { return ac == 3 ? (k == 0 ? Real(1) / R3 : Real(0)) : Real(along(ac, m, k)); };
-          const int ob = ab == 3 ? 0 : -ab, oc = ac == 3 ? 0 : -ac;  // offset of the first of the three
-          if constexpr (D == 2) {
-            Real v[3];
-            for (int k = 0; k < 3; ++k) v[k] = ab == 3 && k > 0 ? Real(0) : value(ob + k, 0);
-            for (int l = 0; l < R; ++l) out[l] = wb(l, 0) * v[0] + wb(l, 1) * v[1] + wb(l, 2) * v[2];
-          } else {
-            bool all = ab != 3 && ac != 3;
-            for (int i = 0; all && i < 3; ++i)
-              for (int j = 0; all && j < 3; ++j) all = open(ob + i, oc + j);
-            if (all) {
-              Real v[3][3];
-              for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j) v[i][j] = value(ob + i, oc + j);
-              for (int l = 0; l < R; ++l)
-                for (int m = 0; m < R3; ++m) {
-                  Real sum = 0;
-                  for (int i = 0; i < 3; ++i)
-                    sum += wb(l, i) * (wc(m, 0) * v[i][0] + wc(m, 1) * v[i][1] + wc(m, 2) * v[i][2]);
-                  out[l * R3 + m] = sum;
-                }
-            } else {
-              Real vb[3], vc[3];
-              for (int k = 0; k < 3; ++k) {
-                vb[k] = ab == 3 && k > 0 ? Real(0) : value(ob + k, 0);
-                vc[k] = ac == 3 && k > 0 ? Real(0) : value(0, oc + k);
-              }
-              const Real mid = value(0, 0);
-              for (int l = 0; l < R; ++l)
-                for (int m = 0; m < R3; ++m)
-                  out[l * R3 + m] = (wb(l, 0) * vb[0] + wb(l, 1) * vb[1] + wb(l, 2) * vb[2]) / R3 +
-                                    (wc(m, 0) * vc[0] + wc(m, 1) * vc[1] + wc(m, 2) * vc[2]) / R - mid / M;
-            }
-          }
+        const int size[3] = {nx, ny, nz};
+        const auto face = [&](int a, int up, int i, int j, int(&q)[3]) {
+          const int b = a == 0 ? 1 : 0, c = a == 2 ? 1 : 2;
+          q[a] = up ? wrap(p0[a] + 1, size[a]) : p0[a];
+          q[b] = wrap(p0[b] + i, size[b]);
+          q[c] = D == 3 ? wrap(p0[c] + j, size[c]) : p0[c];
         };
-        Real lo[3][M], hi[3][M], phi[N], res[N];
-        Real mean = 0;
-        for (int a = 0; a < D; ++a) {
-          int up[3] = {p0[0], p0[1], p0[2]};
-          up[a] = wrap(up[a] + 1, size[a]);
-          parts(a, p0, lo[a]);
-          parts(a, up, hi[a]);
-          for (int l = 0; l < M; ++l) mean += (hi[a][l] - lo[a][l]) / N;
-        }
-        // place of the fine cell k in the lists: cells, and parts of the faces of axis a
-        const auto cell = [&](const int(&k)[3]) { return (k[0] * R + k[1]) * R3 + k[2]; };
-        const auto part = [&](int a, const int(&k)[3]) {
-          return a == 0 ? k[1] * R3 + k[2] : a == 1 ? k[0] * R3 + k[2] : k[0] * R + k[1];
-        };
-        int k[3];
-        for (k[0] = 0; k[0] < R; ++k[0])
-          for (k[1] = 0; k[1] < R; ++k[1])
-            for (k[2] = 0; k[2] < R3; ++k[2]) {
-              Real d = -mean;
-              for (int a = 0; a < D; ++a) d += (hi[a][part(a, k)] - lo[a][part(a, k)]) / R;
-              res[cell(k)] = d;
-            }
-        for (int p = 0; p < N; ++p) {
-          phi[p] = 0;
-          for (int q = 0; q < N; ++q) phi[p] += inverse(p, q, 0) * res[q];
-        }
-        // through the lower face of the fine cell k on axis a; k[a] = R: the upper face of the coarse cell
-        const auto through = [&](int a, const int(&c)[3]) {
-          const Real t = Real(c[a]) / R, f = (1 - t) * lo[a][part(a, c)] + t * hi[a][part(a, c)];
-          if (c[a] == 0 || c[a] == R) return f;
-          int below[3] = {c[0], c[1], c[2]};
-          --below[a];
-          return f - (phi[cell(c)] - phi[cell(below)]);
-        };
-        for (k[0] = 0; k[0] < R; ++k[0])
-          for (k[1] = 0; k[1] < R; ++k[1])
-            for (k[2] = 0; k[2] < R3; ++k[2]) {
-              double cfl = 0;
-              for (int a = 0; a < D; ++a) {
-                int up[3] = {k[0], k[1], k[2]};
-                ++up[a];
-                const Real f = through(a, k) * N;
-                js(R * p0[0] + k[0], R * p0[1] + k[1], sub[2] * p0[2] + k[2], a) = f;
-                cfl += 0.5 * Kokkos::fabs(double(f + through(a, up) * N));
-              }
-              acc = cfl > acc ? cfl : acc;
-            }
+        const double cfl = split_mass<D, R>(
+            along, inverse,
+            [&](int a, int up, int i, int j) {  // fluid on both sides
+              if (!walls) return true;
+              int q[3];
+              face(a, up, i, j, q);
+              if (is_boundary(flags(q[0], q[1], q[2]))) return false;
+              q[a] = wrap(q[a] - 1, size[a]);
+              return !is_boundary(flags(q[0], q[1], q[2]));
+            },
+            [&](int a, int up, int i, int j) {
+              int q[3];
+              face(a, up, i, j, q);
+              return J(q[0], q[1], q[2], a);
+            },
+            [&](int a, const int(&k)[3], Real f) {
+              if (k[a] < R) js(R * p0[0] + k[0], R * p0[1] + k[1], R3 * p0[2] + k[2], a) = f;
+            });
+        acc = cfl > acc ? cfl : acc;
       },
       Kokkos::Max<double>(most));
   return most;

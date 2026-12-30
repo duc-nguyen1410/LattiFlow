@@ -36,6 +36,16 @@ is the measure of [Gerris](https://gerris.dalembert.upmc.fr/gfsadaptvorticity.ht
 evaluates it in every fluid cell, with differences between the neighbours in the
 fluid (one-sided beside a wall).
 
+A scalar can ask for small cells too, `set_adaptive_refinement(scalars={"S": 0.1})`: level $m$ is wanted where $S$ changes by more than 0.1
+across one cell of level $m-1$,
+
+$$
+\max_a \left| S(\mathbf x \pm h \mathbf e_a) - S(\mathbf x) \right| \frac{h_{m-1}}{h} \;>\; \varepsilon_S .
+$$
+
+This is for salt, whose thin layers can lie where the velocity hardly changes. With `scalars` alone the vorticity does not count; with
+both, one of the two is enough. Neighbours in a wall do not count.
+
 Three additions make a useful rule of it:
 
 | | What is done | Why |

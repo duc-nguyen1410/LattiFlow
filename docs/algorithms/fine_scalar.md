@@ -2,7 +2,7 @@
 
 `add_scalar(D, scheme="weno5", finer=2)` (or 4) puts one [finite-volume scalar](weno_scalar.md) on cells $r$ times finer in
 each direction than those of the flow. Salt diffuses about 100 times more slowly than heat, so its layers are about 10
-times thinner: the flow and the heat are resolved long before the salt is. Regular grid, 2D and 3D.
+times thinner: the flow and the heat are resolved long before the salt is. 2D and 3D, on regular and [refined grids](#refined-grids).
 
 ## One window
 
@@ -40,9 +40,31 @@ cells, so mean and total stay right:
 
 With the mean in the first rule, finer cells for the salt gain nothing.
 
+## Refined grids
+
+`detail/refined/refined_fine_scalar.hpp`. The scalar is $r$ times finer than the flow **on every level**: a cell of level $L$ has $r^d$
+fine cells, so refinement and `finer` multiply.
+
+- **Blocks.** Each block of the flow is cut into $r^d$ blocks of fine cells. These are the blocks of a second `RefinedWeno` ([finite volumes on
+  refined grids](weno_scalar.md)) on a grid with $r$ times as many blocks along each axis. Its levels meet at the same places as those of the flow,
+  so the exchange between levels, the windows and the corrections are the code that exists already.
+- **Mass.** `finer_split()` shares the mass out as above, in each level. Where the three faces of the parabola do not all lie on
+  one level it is one-sided, and in the same way from both sides of a face.
+- **Mean.** `RefinedWeno::take()` puts the mean of the fine cells into the cells of the flow after each window, and again when the
+  finer level has corrected the cells beside it.
+- **Blocks that change** ([adaptive refinement](refined_follow.md), `finer_transfer()`). A block that stays keeps its fine values. A new finer block takes
+  them from the fine cells of the coarser level with limited slopes, a new coarser block as means. Then the cells get what they lack
+  of the sum of $\rho C$, so the total is kept to round-off.
+
+Ice on a refined grid with such a scalar raises an error.
+
 ## Accuracy
 
-Constant and total are kept to round-off, with ice too (`test_finer_scalar.py`, `test_ice.py`).
+Constant and total are kept to round-off, with ice too (`test_finer_scalar.py`, `test_ice.py`). On refined grids the total changes with the
+mass of the flow where levels meet, as for every finite-volume scalar; in a uniform flow it is kept (`test_refined_finer.py`).
+
+On a refined grid (32 cells, a finer box in the middle) the largest error of a wave with 16 of these cells per wavelength along each axis went from 0.0096 to 0.0024 with `finer=2`
+and 0.0006 with `finer=4`: second order, set by the edge of the levels.
 
 A wave with 16 and 8 cells per wavelength in a uniform flow, 2D, largest error after half a unit of time:
 
@@ -82,4 +104,4 @@ Ada, double precision:
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
 `turbulent_prandtl`. All scalars on finer cells have the same $r$. No restart file, as for every finite-volume scalar, and not in
-`lattiflow.ecs`. Not on refined grids. Memory: $2 r^d$ values per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.
+`lattiflow.ecs`. On refined grids not together with ice; there `save_checkpoint()` works. Memory: $2 r^d$ values per cell of the flow for each such scalar, and $(1 + d)\,r^d$ once.

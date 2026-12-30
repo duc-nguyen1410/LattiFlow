@@ -374,6 +374,12 @@ _OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradi
                "pressure_extrapolated")
 
 
+def _check_finer(finer, scheme, bounds, turbulent_prandtl):
+    if finer != 1 and (finer not in (2, 4) or scheme != "weno5" or bounds or turbulent_prandtl is not None):
+        raise ValueError(f"finer must be 1, 2 or 4, with scheme=\"weno5\" and without bounds= and "
+                         f"turbulent_prandtl=; got finer={finer!r}, scheme={scheme!r}")
+
+
 def _prandtl(turbulent_prandtl) -> float:
     """The argument of add_scalar for _core, where 0 is no eddy diffusivity."""
     if turbulent_prandtl is None:
@@ -590,6 +596,12 @@ def _grain(diameter, density, cell):
                        "smaller than a cell (up to about half a cell). Use larger cells, or a body (add_geometry).",
                        stacklevel=4)
     return float(diameter), float(density)
+
+
+def _check_ice(solver) -> None:
+    if solver._c.ice_needles() > 0.1:
+        _warnings.warn("strong freezing: the surface of the ice has needles one cell thin, which the grid does not "
+                       "resolve. Use averages over them only, and compare with finer cells.", stacklevel=4)
 
 
 def _check_grains(sim):
@@ -1448,13 +1460,11 @@ class Solver:
         :meth:`scalar` with ``finer=True`` gives the values on the finer
         cells. It needs walls, free-slip or periodic sides, no ``bounds`` and
         no ``turbulent_prandtl``; all scalars with ``finer`` have the same one.
-        Regular grid. Method: docs/algorithms/fine_scalar.md.
+        Method: docs/algorithms/fine_scalar.md.
         Guide: docs/scalar-porous-guide.md.
         """
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
-        if finer != 1 and (finer not in (2, 4) or scheme != "weno5" or bounds or turbulent_prandtl is not None):
-            raise ValueError(f"finer must be 1, 2 or 4, with scheme=\"weno5\" and without bounds= and "
-                             f"turbulent_prandtl=; got finer={finer!r}, scheme={scheme!r}")
+        _check_finer(finer, scheme, bounds, turbulent_prandtl)
         _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"), *["finer"] * (finer != 1))
         i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl), int(finer))
         if finer != 1:
@@ -2425,9 +2435,7 @@ class Solver:
         """Advance ``steps`` time steps (other Python threads keep running)."""
         self._check_formulas()
         _run_steps(self, steps)
-        if self._c.ice_needles() > 0.1:
-            _warnings.warn("strong freezing: the surface of the ice has needles one cell thin, which the grid does not "
-                           "resolve. Use averages over them only, and compare with finer cells.", stacklevel=3)
+        _check_ice(self)
         _check_grains(self)
         if self._viscosity_note is not None:
             self._check_viscosity()

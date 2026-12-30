@@ -14,10 +14,13 @@ All notable changes to LattiFlow are listed here. The format follows
   point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. 2D and 3D,
   no other scalars, on regular grids and, in fresh water, on refined grids: with `refine="adaptive"` the finest level
   follows the surface of the ice; with boxes refine the region where ice melts or freezes, because the surface must stay on the finest level. A run warns when strong freezing makes needles of ice that the grid does not resolve.
+- Adaptive refinement that follows a scalar: `sim.set_adaptive_refinement(scalars={"S": 0.1})` makes the cells small where S changes by more
+  than 0.1 across a cell, alone or beside the rule of the vorticity (C++: `AdaptiveRefinement::scalars`).
+- Ice in salt water on refined grids: `sim.add_ice(..., salt="S")` with `refine=`, also with adaptive refinement.
 - A scalar on finer cells than the flow: `S = sim.add_scalar(D, scheme="weno5", finer=2)` (or 4), for salt, whose layers are much
   thinner than those of heat and momentum. The flow, the other scalars and the output get the mean over the finer cells, ice the
   salt beside it; `sim.scalar(S, finer=True)` and `sim.coordinates(finer=2)` give the values on the finer cells and their
-  positions. Mass, a constant scalar and the total are kept to round-off. 2D and 3D on regular grids with walls, free-slip or periodic
+  positions. Mass, a constant scalar and the total are kept to round-off. 2D and 3D, on regular and refined grids, with walls, free-slip or periodic
   sides, without `bounds` and `turbulent_prandtl` (C++: `finer` of `Solver::add_scalar`, `Solver::finer_scalar`).
 - Particles that follow the flow (tracers): `dye = sim.add_particles(start)` with the start points in metres, then `dye.positions()`
   and, for ParaView, `dye.write_vtk(path)` (`Solver.add_particles`, `Solver.particle_positions` in cells; C++ the same names). They move

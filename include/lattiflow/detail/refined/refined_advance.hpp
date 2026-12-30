@@ -61,7 +61,6 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.ice.s = ice_.law.temperature;
       fill.ice.id = ice_.id;
       fill.ice.part = Real(law.part);
-      fill.ice.melting = Real(law.tm);
       fill.ice.flags = l.flags;
       for (int frozen = 0; frozen < 2; ++frozen) {
         const auto t = [&](int k) { return std::ldexp(law.odd(frozen ? 0.0 : 1.0, SS::cs2), k) + 0.5; };

@@ -1354,9 +1354,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         bounded += s.fv && s.bounded();
         eddy = eddy || (s.fv && s.prandtl > 0.0);
       }
+      const int finer = int(std::count_if(scalars_.begin(), scalars_.end(), [](const ScalarInfo& s) { return s.finer > 1; }));
       std::int64_t more = 0;
       for (int L = 0; L < nlev; ++L)
-        more += std::int64_t(Weno::bytes_per_block(count, bounded, eddy)) *
+        more += std::int64_t(Weno::bytes_per_block(count, bounded, eddy) + finer_bytes(finer)) *
                 (t[L].nblocks - (L < old_levels ? levels_[L].nblocks : 0));
       most += std::max<std::int64_t>(more, 0);
     }
@@ -1776,19 +1777,31 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         fv_.levels[L].nbr = l.nbr;
       }
     } else if (finite) {  // their tables, and their values with the halo cells (see the head of this file)
-      fv_ = Weno{};
-      std::vector<NbrView> nbr;
-      for (const Level& l : levels_) nbr.push_back(l.nbr);
-      fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
-        return ids ? t[L].flags[std::size_t(b) * Shape::cells + Shape::index(x, y, z)] : kFluid;
-      });
+      const Weno was = finer_.fv;  // refined_fine_scalar.hpp
+      if (ice_.on) {
+        fv_tables();  // from the ids on the device, which hold the ice
+      } else {
+        fv_ = Weno{};
+        std::vector<NbrView> nbr;
+        for (const Level& l : levels_) nbr.push_back(l.nbr);
+        fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
+          return ids ? t[L].flags[std::size_t(b) * Shape::cells + Shape::index(x, y, z)] : kFluid;
+        });
+        finer_tables();
+      }
+      finer_walls();
       for (int s = 0; s < nsc; ++s) {
         if (!scalars_[s].fv) continue;
-        fv_.add(s, scalars_[s].scheme, scalars_[s].prandtl);
-        fv_.set_bounds(s, scalars_[s].lo, scalars_[s].hi);
+        if (!ice_.on) fv_add(s);
         for (int L = 0; L < nlev; ++L) {
           if (unused) Kokkos::deep_copy(Exec(), levels_[L].sc[s].c, Real(0));  // as after add_scalar()
           fv_copy(L, s, true);
+        }
+        if (scalars_[s].finer > 1 && unused) {
+          finer_fill(s);
+          finer_refresh(s);
+        } else if (scalars_[s].finer > 1) {
+          finer_transfer(s, was, next);
         }
         fv_.refresh(s, scalars_[s].diffusivity, table_);
       }

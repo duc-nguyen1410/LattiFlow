@@ -62,7 +62,7 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
 
 ## Refined grids
 
-`RefinedSolver::add_ice()` takes the same step on every level (`ice_step()`), in fresh water:
+`RefinedSolver::add_ice()` takes the same step on every level (`ice_step()`), in fresh or salt water:
 
 - **The surface lies on the finest level.** Only there cells melt, freeze and change their ids. Levels meet in water or in
   ice, where the heat is an ordinary scalar with the diffusivity of that phase. A run stops with an error when the surface
@@ -75,9 +75,16 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
   that. So a block that is made or removed holds water or ice alone. Its cells get $T$ and the part of the flux that the
   flow does not carry from the moments, as every scalar ([refined_follow.md](refined_follow.md)), with slopes from cells of the same phase; the share of water of a coarse
   cell goes to its fine cells unchanged. The first blocks come from the function of the ice, looked at in all cells of the finest level.
+- **How often.** Needles of strong freezing grew by up to 0.7 fine cells per level-0 step and left the 8 cells when the blocks were looked at
+  every 20 or 40 steps. With ice `Simulation` looks as often as with two fluids, each time `ref_velocity` crosses 2 cells of the finest level.
 - **Force.** The momentum in step 3 has the constant force and the buoyancy. A force that differs from cell to cell, a
   sponge, a drag and a rotation raise an error.
 - **Heat** is kept as well as any scalar on refined grids, not to round-off: it changes where levels meet.
+- **Salt** (`refined_ice_salt.hpp`). Room, exchange and corners as above, in every step of the finest level, which makes windows
+  of one step. The coarser levels have no surface and move the salt as any finite-volume scalar. New blocks near the ice take over the salt that
+  ice cells hold; a change of the blocks keeps the salt to round-off. In between the salt of water and ice together changes with the
+  mass of the flow where levels meet ([finite volumes](weno_scalar.md)), here by $10^{-7}$ to $10^{-4}$ of it in 6 units of time. `RefinedSolver::ice_needles()`
+  gives the part of the surface that is needles.
 
 ## Accuracy
 

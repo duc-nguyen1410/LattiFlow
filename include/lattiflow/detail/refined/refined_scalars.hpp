@@ -8,13 +8,20 @@ namespace lattiflow::detail {
 
 template <class S, class Exec, class Real, int B>
 int RefinedKokkosSolver<S, Exec, Real, B>::add_scalar(double diffusivity, ScalarScheme scheme,
-    double turbulent_prandtl) {
+    double turbulent_prandtl, int finer) {
   check_turbulent_prandtl(turbulent_prandtl, cfg_.smagorinsky);
   if (!(diffusivity > 0.0))
     throw std::invalid_argument("lattiflow::add_scalar: diffusivity must be > 0");
   if (int(scalars_.size()) >= kMaxScalars)
     throw std::runtime_error("lattiflow::add_scalar: at most " + std::to_string(kMaxScalars) +
                              " scalars are supported");
+  if (finer != 1 && finer != 2 && finer != 4)
+    throw std::invalid_argument("lattiflow::add_scalar: finer must be 1, 2 or 4");
+  if (finer > 1 && (scheme != ScalarScheme::Weno5 || turbulent_prandtl > 0.0))
+    throw std::invalid_argument("lattiflow::add_scalar: finer needs the scheme weno5 without turbulent_prandtl");
+  if (finer > 1 && finer_.r > 1 && finer_.r != finer)
+    throw std::invalid_argument("lattiflow::add_scalar: all scalars on finer cells need the same finer, here " +
+                                std::to_string(finer_.r));
   const bool fv = scheme != ScalarScheme::Lattice;
   if (fv && reactions_on())
     throw std::logic_error("lattiflow::add_scalar: finite-volume scalars cannot be added next to a "
@@ -25,6 +32,11 @@ int RefinedKokkosSolver<S, Exec, Real, B>::add_scalar(double diffusivity, Scalar
   scalars_[s].fv = fv;
   scalars_[s].scheme = scheme;
   scalars_[s].prandtl = turbulent_prandtl;
+  scalars_[s].finer = finer;
+  if (finer > 1 && finer_.r == 1) {
+    finer_.r = finer;
+    split_weights(D, finer, finer_.along, finer_.inverse);
+  }
   if (!levels_.empty()) {
     alloc_scalar(s);
     set_scalar_uniform(0.0, s);
@@ -37,6 +49,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_bounds(int s, double lowe
   if (!info(s, "set_scalar_bounds").fv)
     throw std::invalid_argument("lattiflow::set_scalar_bounds: scalar " + std::to_string(s) +
                                 " needs a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
+  if (scalars_[s].finer > 1)
+    throw std::invalid_argument("lattiflow::set_scalar_bounds: not for a scalar on finer cells (finer of add_scalar)");
   fv_check_bounds(lower, upper);
   scalars_[s].lo = lower;
   scalars_[s].hi = upper;
@@ -51,10 +65,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_uniform(double value, int
     for (int L = 0; L < num_levels(); ++L) fill_scalar(L, s, CView(), value);
   });
   if (time_step_ == 0) init_moments();  // the records of the flow hold half of the buoyancy
-  if (scalars_[s].fv)
-    set_fv_values(s);
-  else
-    init_scalar_moments(s);
+  if (scalars_[s].fv) set_fv_values(s);
+  if (!scalars_[s].fv || is_ice_salt(s)) init_scalar_moments(s);
   if (force_reads(s) || force_reads_flow()) {
     force_known_ = false;
     start_again();
@@ -62,7 +74,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_uniform(double value, int
 }
 
 template <class S, class Exec, class Real, int B>
-std::vector<std::vector<double>> RefinedKokkosSolver<S, Exec, Real, B>::padded_values(const ScalarFn& fn) const {
+std::vector<std::vector<double>> RefinedKokkosSolver<S, Exec, Real, B>::padded_values(const ScalarFn& fn,
+    const std::array<double, 3>& shift) const {
   std::vector<std::vector<double>> vals(num_levels());
   for (int L = 0; L < num_levels(); ++L) {
     const Level& l = levels_[L];
@@ -79,7 +92,7 @@ std::vector<std::vector<double>> RefinedKokkosSolver<S, Exec, Real, B>::padded_v
                           &z[std::size_t(b) * Shape::cells + p]};
         for (int d = 0; d < D; ++d) {
           const int g = (l.coords[b][d] * kB + c[d] + n[d]) % n[d];
-          *out[d] = (g + 0.5) * h;
+          *out[d] = (g + 0.5 + shift[d]) * h;
         }
       }
     vals[L].resize(total);
@@ -93,7 +106,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s
   info(s, "set_scalar");
   require_built("set_scalar");
   if (!fn) throw std::invalid_argument("lattiflow::set_scalar: empty function");
-  std::vector<std::vector<double>> vals = padded_values(fn);
+  std::vector<std::vector<double>> vals, fine;
+  if (scalars_[s].finer > 1) fine = finer_values(fn, vals);
+  else vals = padded_values(fn);
   with_reactions(s, [&] {
   for (int L = 0; L < num_levels(); ++L) {
     const Level& l = levels_[L];
@@ -109,10 +124,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s
   }
   });
   if (time_step_ == 0) init_moments();  // the records of the flow hold half of the buoyancy
-  if (scalars_[s].fv)
-    set_fv_values(s);
-  else
-    init_scalar_moments(s);
+  if (scalars_[s].fv) set_fv_values(s);
+  if (!fine.empty()) finer_set(s, fine);
+  if (!scalars_[s].fv || is_ice_salt(s)) init_scalar_moments(s);
   if (force_reads(s) || force_reads_flow()) {
     force_known_ = false;
     start_again();
@@ -131,6 +145,8 @@ double RefinedKokkosSolver<S, Exec, Real, B>::total_scalar(int s) const {
     const bool stored = kept(s);  // sum_i h_i = C + Q/2 there: the value kept per cell
     const bool fv = scalars_[s].fv;  // sum rho C, what its update keeps
     const bool heat = is_ice(s);     // of water and ice
+    const bool salt = is_ice_salt(s);  // of water and ice
+    const CView water = salt ? ice_.phi[L] : CView(), held = salt ? ice_.salt[L] : CView();
     const CellId ice = ice_.id;
     const FView g = l.cur;
     const CView c = l.sc[s].c;
@@ -142,10 +158,12 @@ double RefinedKokkosSolver<S, Exec, Real, B>::total_scalar(int s) const {
           int x, y, z;
           Shape::coords(idx - b * Shape::interior, x, y, z);
           const int p = Shape::index(x, y, z);
+          if (salt && f(p, b) == ice) acc += double(held(p, b));
           if (is_boundary(f(p, b)) && !(heat && f(p, b) == ice)) return;
           if (fv) {
             double r = 0;
             for (int i = 0; i < S::Q; ++i) r += double(g(p, i, b));
+            if (salt) r += double(water(p, b)) - 1.0;
             acc += r * double(c(p, b));
             return;
           }
@@ -203,9 +221,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::alloc_scalar(int s) {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::init_scalar_moments(int s) {
-  if (is_ice(s)) {
+  if (is_ice(s) || is_ice_salt(s)) {  // the heat, and with a new salinity the salt in the ice
     for (int L = 0; L < num_levels(); ++L) {
-      fill_heat(L);
+      fill_heat(L, is_ice_salt(s));
       ice_records(L, levels_[L].mom_new);
       ice_records(L, levels_[L].mom_old);
     }

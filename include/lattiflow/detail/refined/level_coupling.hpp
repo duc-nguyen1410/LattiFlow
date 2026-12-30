@@ -271,7 +271,6 @@ struct IceHalo {
   int s = -1;
   CellId id = 0;
   Real part = 1;             // IceLaw::part
-  Real melting = 0;          // melting point
   Real kn[2][2] = {};        // [from the finer level][in ice]: (1 - omega) times the scale of the flux
   Real to_coarse = 1;        // the scale of the flux in ice from this level to the coarser one
   Kokkos::View<const CellId**, Kokkos::LayoutLeft, Device> flags = {};
@@ -325,6 +324,11 @@ struct HaloFill {
 
   KOKKOS_FORCEINLINE_FUNCTION int nm() const { return K + nsc * KS; }
 
+  // Whether a halo cell and the cells that feed it are ice: no face between two levels lies at a surface.
+  KOKKOS_FORCEINLINE_FUNCTION bool in_ice(const HaloEntry& e) const {
+    return ice.s >= 0 && ice.flags(e.dst_cell, e.dst_block) == ice.id;
+  }
+
   // Add the sponge force of halo cell (p, b) of this level to its force ft:
   // -sig rho (u - ut) with the record's velocity rho u = j + fs/2.
   KOKKOS_FORCEINLINE_FUNCTION void add_sponge(const Real* m, const Real* fs, int p, int b,
@@ -360,7 +364,7 @@ struct HaloFill {
   }
   // Moments of face neighbour n of coarse record r, in coarse-level terms;
   // false if there are none.
-  KOKKOS_FORCEINLINE_FUNCTION bool neighbour(int r, int n, Real* m) const {
+  KOKKOS_FORCEINLINE_FUNCTION bool neighbour(int r, int n, Real* m, bool frozen) const {
     const int kind = stencil(r, 9 * n);
     if (kind == 1) {
       coarse_at(stencil(r, 9 * n + 1), m);
@@ -376,7 +380,7 @@ struct HaloFill {
       };
       for (int j = 0; j < nm(); ++j) mean(j);
       if constexpr (kNu) mean(KR - 1);
-      to_coarse(m, n);
+      to_coarse(m, n, frozen);
     }
     return kind != 0;
   }
@@ -418,7 +422,7 @@ struct HaloFill {
   }
 
   // Convert raw moments of this level to the coarser level (see neighbour() and its n).
-  KOKKOS_FORCEINLINE_FUNCTION void to_coarse(Real* m, [[maybe_unused]] int n) const {
+  KOKKOS_FORCEINLINE_FUNCTION void to_coarse(Real* m, [[maybe_unused]] int n, bool frozen) const {
     const Real cs2 = Real(1.0 / 3.0);
     Real f[3], fc[3];
     buoy.template from_record<S::dim>(m, lev, f);
@@ -448,7 +452,7 @@ struct HaloFill {
     for (int s = 0; s < nsc; ++s) {
       const Real c = m[K + s * KS], ref = ref_s[s];
       Real ks = Real(1) / scale_sc[s], ct = c;
-      if (s == ice.s && c <= ice.melting && m[1] == Real(0) && m[2] == Real(0)) {  // in ice
+      if (s == ice.s && frozen) {
         for (int a = 0; a < S::dim; ++a) m[K + s * KS + 1 + a] *= ice.to_coarse;
         continue;
       }
@@ -573,9 +577,10 @@ struct HaloFill {
       coarse_at(e.m[0], mc);
       for (int j = 0; j < nm(); ++j) m[j] = mc[j];
       if constexpr (kNu) m[KR - 1] = mc[KR - 1];
+      const bool frozen = in_ice(e);
       for (int d = 0; d < S::dim; ++d) {
         Real mm[KR], mp[KR];
-        const bool hm = neighbour(e.m[0], 2 * d, mm), hp = neighbour(e.m[0], 2 * d + 1, mp);
+        const bool hm = neighbour(e.m[0], 2 * d, mm, frozen), hp = neighbour(e.m[0], 2 * d + 1, mp, frozen);
         const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
         for (int j = 0; j < nm(); ++j) m[j] += off * slope(hm, hp, mm[j], mc[j], mp[j]);
         if constexpr (kNu) m[KR - 1] += off * slope(hm, hp, mm[KR - 1], mc[KR - 1], mp[KR - 1]);
