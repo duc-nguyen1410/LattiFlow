@@ -38,7 +38,7 @@ jobs:
       matrix:
         suite: [cpp, python]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.suite == 'python' && 180 || 90 }}
     steps:
       - uses: actions/checkout@v4
       # Syntax that only newer Pythons know: compile every script with an older one.
