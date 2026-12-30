@@ -230,6 +230,24 @@ def test_a_wall_gives_what_the_total_gains(salt, device):
     assert np.ptp(steps, axis=0).max() < 0.1 * np.abs(steps).min()  # no jumps from step to step
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("refine", [None, [], [((0.0, 0.4), (1.0, 1.0), 1)]], ids=["regular", "adaptive", "box"])
+def test_the_walls_of_a_refined_grid_beside_ice(refine, device):
+    """Conduction at rest through water and ice of another heat capacity: the flux through both plates is known."""
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=1e-2, lattice_velocity=0.1,
+                        periodic=(True, False), device=device, precision="double", refine=refine)
+    if refine == []:
+        sim.set_adaptive_refinement(max_level=1)
+    T = sim.add_scalar(1e-2, name="T")
+    low, top = (sim.set_boundary(f, "wall", scalar={"T": v}, scalar_bc={"T": "value"}) for f, v in (("y-", 1.0), ("y+", -1.0)))
+    sim.set_scalar(lambda x, y: 1 - 2 * y, T)
+    sim.add_ice(lambda x, y: y > 0.5, temperature=T, latent_heat=1.0, heat_capacity=0.5)
+    sim.run(steps=2000)
+    warm, cold = sim.scalar_flux(low, T) / 2e-2, sim.scalar_flux(top, T) / 2e-2
+    print("warm plate", warm, "cold plate", cold)
+    assert (warm, cold) == (pytest.approx(1.0, rel=0.01), pytest.approx(-1.0, rel=0.01))
+
+
 def test_strong_freezing_warns():
     sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.01, lattice_velocity=0.05, periodic=(True, False), device="cpu")
     T, S = sim.add_scalar(0.01, name="T"), sim.add_scalar(0.001, name="S", scheme="weno5")

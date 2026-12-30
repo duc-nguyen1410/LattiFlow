@@ -12,6 +12,8 @@ template <class S, class Exec, class Real, int B>
 double RefinedKokkosSolver<S, Exec, Real, B>::lattice_wall_flux(int L, CellId id, int s, const FView& h) const {
   const FlagView flags = levels_[L].flags;
   const TableView table = table_;
+  const CellId ice = ice_.on ? ice_.id : kFluid;
+  const Real part = is_ice(s) ? Real(ice_law<double>().part) : Real(1);
   double sum = 0;
   Kokkos::parallel_reduce(
       "lattiflow::refined_wall_flux", Policy(0, Shape::interior * levels_[L].nblocks),
@@ -20,11 +22,11 @@ double RefinedKokkosSolver<S, Exec, Real, B>::lattice_wall_flux(int L, CellId id
         int x, y, z;
         Shape::coords(idx - b * Shape::interior, x, y, z);
         const int p = Shape::index(x, y, z);
-        if (is_boundary(flags(p, b))) return;
+        if (is_boundary(flags(p, b)) && flags(p, b) != ice) return;
         const auto own = [&](int k) { return Real(h(p, k, b)); };
         for (int i = 1; i < SS::Q; ++i)
           if (flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b) == id)
-            acc += double(scalar_boundary<SS, Real>(i, s, table(id), own)) - double(own(SS::opp(i)));
+            acc += double(scalar_boundary<SS, Real>(i, s, table(id), own, part)) - double(own(SS::opp(i)));
       },
       sum);
   return sum;
