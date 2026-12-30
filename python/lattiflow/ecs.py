@@ -894,8 +894,8 @@ def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None,
             Q[k] = v / h[k]
         w, res_sq = hookstep(H, beta, k, radius)
         logger.debug(f"GMRES {k}: squared linear residual {abs(res_sq):.3e}")
-        if (k >= kmin and abs(res_sq) < min_error) or h[k] == 0:
-            break
+        if (k >= kmin and abs(res_sq) < min_error) or h[k] <= 1e-14 * float(_np.linalg.norm(h)):
+            break  # the latter: no new direction is left, only round-off
         if rel_tol is not None and k >= kmin and linear_residual(H, beta, k) < rel_tol:
             break
     if reuse is not None:

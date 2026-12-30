@@ -140,6 +140,8 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- `ecs.newton` and `ecs.continuation` with `krylov_reuse` could stop without converging when the state has very few free directions:
+  a direction made of round-off only was used as a new one.
 - Page of the Langmuir example: the run time given for Oceananigans contained the 11 s of its start. Without them LattiFlow takes
   1.4 to 1.7 times as long in double precision, and about as long in single precision.
 - Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
