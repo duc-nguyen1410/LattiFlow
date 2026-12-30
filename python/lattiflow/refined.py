@@ -701,8 +701,8 @@ class RefinedSolver:
     def add_particles(self, start, diameter: float | None = None, density: float | None = None) -> int:
         """Particles that follow the flow from the points ``start``, shape
         ``(n, dim)``, in level-0 cells, as :meth:`Solver.add_particles`
-        (``diameter`` in level-0 cells too). The blocks may be fixed or follow
-        the flow."""
+        (``diameter`` in level-0 cells, ``density`` over that of the fluid).
+        The blocks may be fixed or follow the flow."""
         x = _start_points(start, self.dim).ravel()
         self._ready()  # first: what was given before the blocks counts below
         diameter, density = _grain(diameter, density, 0.5 ** (self._follow[3] if self._follow else self.num_levels - 1))

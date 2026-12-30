@@ -9,7 +9,7 @@ __all__ = ["Particles"]
 
 class Particles:
     """Particles that follow the flow; made by :meth:`lattiflow.Simulation.add_particles`: those with
-    the number ``id`` in the solver of ``sim``."""
+    the number ``id`` in the solver of ``sim``; ``diameter`` (m) and ``density`` (kg/m³) as given there."""
 
     def __init__(self, sim, id: int, diameter: float | None = None, density: float | None = None):
         self._sim, self._id, self._grain = sim, id, (diameter, density)
