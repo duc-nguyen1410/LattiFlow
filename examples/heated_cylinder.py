@@ -1,7 +1,7 @@
 """Warm cylinder in a cool stream: how much heat the flow carries away.
 
     python examples/heated_cylinder.py [--device gpu|cpu] [--re 100] [--prandtl 0.7]
-                                       [--cells 32] [--time 100] [--gif PATH]
+                                       [--cells 32] [--time 60] [--gif PATH]
 
 Lengths are in cylinder diameters D, velocities in the speed U of the stream,
 so times are in D / U. The temperature is 0 in the stream and 1 on the
@@ -19,6 +19,18 @@ would carry:
 
 `sim.scalar_flux` gives q. At Re = 100 the flow sheds vortices, and Nu is the
 mean over whole shedding periods in the second half of the run.
+
+Published values for an unbounded stream and Pr = 0.7: Nu = 2.46 and 3.28 at
+Re = 20 and 40, 5.02 at Re = 100 (Deka and Sen 2024, arXiv 2403.02293, tables 8
+and 9), 5.09 at Re = 100 (Golani and Dhiman 2014, table 3). This script gives
+5.26 with 32 cells across the cylinder and 5.15 with 48. For the temperature
+the surface follows the cell faces, so the error falls slowly, about as the cell size.
+
+Saves heated_cylinder.png (the temperature); with --gif PATH also an animation
+of the last 12 D / U (48 frames; needs Pillow). The default takes a few
+minutes on the CPU. Finer:
+
+    python examples/heated_cylinder.py --device gpu --cells 48 --gif heated_cylinder.gif
 """
 import argparse
 
@@ -33,7 +45,7 @@ p.add_argument("--precision", default="double")
 p.add_argument("--re", type=float, default=100.0, help="Reynolds number U D / viscosity")
 p.add_argument("--prandtl", type=float, default=0.7, help="viscosity / thermal diffusivity; 0.7: air")
 p.add_argument("--cells", type=int, default=32, help="cells across the cylinder diameter")
-p.add_argument("--time", type=float, default=100.0, help="length of the run in D / U")
+p.add_argument("--time", type=float, default=60.0, help="length of the run in D / U")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the temperature")
 args = p.parse_args()
 
@@ -110,6 +122,7 @@ else:
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         image = draw(ax, frames[0])
+        image.set_cmap(plt.get_cmap("inferno", 40))         # few colours: a small file
         movie = animation.FuncAnimation(fig, lambda k: image.set_data(frames[k].T), frames=len(frames))
         movie.save(args.gif, writer=animation.PillowWriter(fps=12))
         print(f"saved {args.gif} ({len(frames)} frames)")
