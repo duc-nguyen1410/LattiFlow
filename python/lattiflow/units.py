@@ -3027,8 +3027,8 @@ class Simulation:
         makes that wall the surface of ice that melts so slowly that it does not move. In every cell beside it the
         temperature and the salinity on the surface follow from the melting there: the surface is at the
         melting point, the heat from the water melts the ice, and the melt water has no salt.
-        :meth:`melting_rate` gives the speed of the melting, :meth:`scalar_flux` the heat and the salt that
-        the wall gives. One call per face. The face stays a wall at rest without a value or a flux for these two scalars.
+        :meth:`melting_rate` gives the speed of the melting, :meth:`scalar_flux` with the id that
+        ``sim.set_boundary("z+", "wall")`` returns the heat and the salt that the wall gives. One call per face. The face stays a wall at rest without a value or a flux for these two scalars.
 
         - Good for water up to about 1 K above the melting point. In warmer water the ice moves too
           fast for this, then give a ``region``.
