@@ -188,7 +188,7 @@ Review of Fluid Mechanics* **28**, 477–539.
   {py:meth}`force <lattiflow.units.Simulation.force>`,
   {py:func}`lattiflow.circle`, {py:class}`lattiflow.runner.Runner`,
   {py:func}`lattiflow.post.strouhal`, {py:class}`lattiflow.VtkSeries`.
-- Related: the notebook
+- Related: [the same cylinder, warm, in a wide stream](heated_cylinder.md); the notebook
   [N03, cylinder wake](../../notebooks/N03_cylinder_wake.ipynb); on the
   [examples page](index.md), the cylinder on refined grids, the long run in
   two jobs and the unstable steady wake of the same cylinder.

@@ -1011,6 +1011,12 @@ interface is not exactly mass conservative: with flow through a refined region
 the total mass drifts by O(Ma²), about −2·10⁻⁹ per level-0 step at u = 0.05.
 Pressure boundaries hold the mass fixed; for long runs in closed domains keep
 this in mind.
+The total of a scalar with the lattice scheme changes a little too where flow
+crosses a level edge. Behind a [warm cylinder](../examples/heated_cylinder.md) the
+stream carried up to 0.35 % more heat than the cylinder gave, and 0.5 to 0.9 %
+more with a level edge half a diameter from it
+([known issue 66](../known-issues.md)): keep the edges away from thin layers of a
+scalar.
 Momentum is not conserved to round-off either: in a box that is periodic in all
 directions the mean flow can drift slowly
 ([known issue 37](../known-issues.md)). For the same reason a steady shear flow

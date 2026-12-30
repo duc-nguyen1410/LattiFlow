@@ -2802,6 +2802,68 @@ def finer_scalar():
     say(x3, 0.74, "The mean also gives the buoyancy", ha="center", fs=11)
 
 
+@picture(5.30)
+def warm_cylinder():
+    """Box, levels and cell faces of examples/heated_cylinder.py with 32 cells (page of the example); regions as print(sim) gives them."""
+    band(0.15, 5.15, "The box and its four cell sizes")
+    s, x0, y0 = 0.088, 0.80, 0.66                                  # inches per diameter D, lower left corner
+
+    def region(x, y, colour):
+        ax.add_patch(Rectangle((x0 + (x[0] + 20) * s, y0 + (y[0] + 22) * s), (x[1] - x[0]) * s, (y[1] - y[0]) * s,
+                               fc=colour, ec=BLUE, lw=1.2, zorder=3))
+
+    def at(x, y):
+        return x0 + (x + 20) * s, y0 + (y + 22) * s
+
+    region((-20, 40), (-22, 22), "white")
+    region((-10, 30), (-8, 8), tint(BLUE, 0.12))
+    region((-4, 12), (-4, 4), tint(BLUE, 0.28))
+    region((-2, 4), (-2, 2), tint(BLUE, 0.50))
+    ax.add_patch(Circle(at(0, 0), 0.5 * s, fc=RED, ec=RED, zorder=5))
+    for y in (-15, -9, -3, 3, 9):
+        arrow(at(-20, y), at(-14, y), BLUE, lw=1.6)
+    say(*at(-19, 15.6), "cool stream", BLUE, weight="bold")
+    say(*at(-19, 12.8), "speed 1, temperature 0", BLUE)
+    for y, line in ((2.9, "outlet:"), (0, "given"), (-2.9, "pressure")):
+        say(*at(35, y), line, GREY, 11, ha="center")
+    for y in (19.9, -19.9):
+        say(*at(10, y), "free slip, no heat passes", GREY, 11, ha="center")
+    say(*at(21, 0), "D/8", BLUE, 12, ha="center", zorder=6)
+    say(*at(8, 0), "D/16", BLUE, 11, ha="center", zorder=6)
+    say(*at(21, 12.8), "cells of D/4", BLUE, 12, ha="center")
+    ax.plot(*zip(at(2.5, -1.2), at(5, -11.2)), color=INK, lw=1.0, zorder=6)
+    say(*at(5, -12.8), "D/32 around the cylinder", BLUE, 12, ha="center")
+    length(x0, x0 + 60 * s, 0.32, "60 D")
+    arrow((0.58, y0), (0.58, y0 + 44 * s), INK, lw=1.1, style="<|-|>")
+    say(0.40, y0 + 22 * s, "44 D", ha="center", rotation=90)
+
+    ax.text(6.95, 4.90, "The edge of the cylinder, in cells of D/32", fontsize=14, color=INK, weight="bold", va="center")
+    n, d, x1, y1 = 21, 0.19, 7.15, 0.56                            # cells of D/32: x from -21 to 0, y from 0 to 21
+    inside = np.array([[(i - n + 0.5) ** 2 + (j + 0.5) ** 2 < 16 ** 2 for j in range(n)] for i in range(n)])
+    for i in range(n):
+        for j in range(n):
+            xy = x1 + i * d, y1 + j * d
+            ax.add_patch(Rectangle(xy, d, d, fc=tint(RED, 0.16) if inside[i, j] else "white",
+                                   ec=tint(RED, 0.16) if inside[i, j] else "#d5dbe1", lw=0.6, zorder=3 + inside[i, j]))
+            if inside[i, j] and (i == 0 or not inside[i - 1, j]):
+                ax.plot([xy[0]] * 2, [xy[1], xy[1] + d], color=RED, lw=2.6, zorder=6, solid_capstyle="projecting")
+            if inside[i, j] and (j == n - 1 or not inside[i, j + 1]):
+                ax.plot([xy[0], xy[0] + d], [xy[1] + d] * 2, color=RED, lw=2.6, zorder=6, solid_capstyle="projecting")
+    a = np.linspace(np.pi / 2, np.pi, 200)
+    ax.plot(x1 + n * d + 16 * d * np.cos(a), y1 + 16 * d * np.sin(a), color=INK, lw=1.8, ls=(0, (4, 2)), zorder=7)
+
+    def edge(angle, r):
+        return x1 + n * d + r * d * np.cos(np.radians(angle)), y1 + r * d * np.sin(np.radians(angle))
+
+    ax.plot(*zip(edge(118.5, 15.9), (9.62, 2.98)), color=INK, lw=1.0, zorder=8)
+    say(9.42, 2.82, "the flow meets the", INK, zorder=9)
+    say(9.42, 2.58, "circle itself", INK, zorder=9)
+    ax.plot(*zip(edge(157, 16.3), (8.92, 1.62)), color=RED, lw=1.0, zorder=8)
+    say(8.98, 1.62, "the temperature meets", RED, zorder=9)
+    say(8.98, 1.38, "the faces of the cells", RED, zorder=9)
+    say(x1 + n * d - 0.12, 0.76, "cylinder, temperature 1", RED, ha="right", weight="bold", zorder=9)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

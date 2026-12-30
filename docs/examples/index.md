@@ -676,6 +676,19 @@ The vortex street behind a cylinder at Re = 100, with the drag and the frequency
 :::
 ::::
 
+::::{grid-item-card} Warm cylinder in a cool stream
+:link: heated_cylinder
+:link-type: doc
+:img-top: ../heated_cylinder.gif
+:img-alt: Temperature behind a warm cylinder, carried away in vortices
+:class-card: lf-short
+
+How much heat does a stream carry away from a warm cylinder? The Nusselt number at Re = 100 is 5.26, published values are 5.02 and 5.09.
+:::{card-footer}
+`heated_cylinder.py` · a few min
+:::
+::::
+
 ::::{grid-item-card} Oscillating cylinder
 :link: oscillating_cylinder
 :link-type: doc
@@ -917,16 +930,16 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 |---|---|---|
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py`; an inlet profile in `river_outfall.py` and `smoke_plume.py`; openings in any direction in `branching_vessel.py` | partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D), `branching_vessel.py` (flow inside a surface, 3D) | a body that rotates, that the flow turns, or that falls freely ([guide](../user-guide/bodies.md)) |
-| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py`; the real density of water in `cold_water.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)), a warm shape ([guide](../user-guide/scalars.md#a-shape-that-is-warm-or-gives-heat)) |
+| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py`; the real density of water in `cold_water.py`; a warm shape and the heat that leaves it in `heated_cylinder.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)), a shape with a given heat flux ([guide](../user-guide/scalars.md#a-shape-that-is-warm-or-gives-heat)) |
 | Particles | dye in `dye_in_convection.py`, grains with a weight in `settling_grains.py` | in 3D and on refined grids ([guide](../user-guide/particles.md)) |
 | Ice that melts and freezes | | all of it (script in the [guide](../user-guide/ice.md)) |
 | Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `branching_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py`, `room_air.py` and `river_outfall.py` (a source in one place) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` (`--scheme weno5`: the interface by finite volumes), `drop_on_a_wall.py` (contact angle), `dam_break.py` (water and air, against measurements) | a drop away from walls, layered channel flow (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` and `dam_break.py --adaptive` (two fluids, the finest level moves with the interface), `branching_vessel.py` (3D, only blocks with fluid are stored) | finer levels in 3D |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `heated_cylinder.py` (a warm shape), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` and `dam_break.py --adaptive` (two fluids, the finest level moves with the interface), `branching_vessel.py` (3D, only blocks with fluid are stored) | finer levels in 3D |
 | Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
-| Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
+| Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` and `heated_cylinder.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py`; HDF5: `long_run.py` | NumPy snapshots ([running a simulation](../user-guide/running.md)) |
 | Run manager and checkpoints | run manager in `cavity.py`, `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`, `lee_waves.py`; checkpoint and restart in `long_run.py` | wall-clock limit ([running a simulation](../user-guide/running.md)) |
 | Setup check | | all of it ([guide](../user-guide/preflight.md)) |
@@ -1061,6 +1074,7 @@ water_layer
 rayleigh_benard
 dye_in_convection
 cylinder
+heated_cylinder
 oscillating_cylinder
 taylor_green_turbulence
 ../turbulence/taylor_green_re1600

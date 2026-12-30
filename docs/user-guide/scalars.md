@@ -65,7 +65,8 @@ heat = sim.scalar_flux(rod, "T")                         # per unit time
 print(f"heat {heat:.3f}, Nusselt number {heat / (np.pi * kappa):.2f}")
 ```
 
-It prints `heat 0.590, Nusselt number 2.63`; with `cells=32` the Nusselt number is 2.58.
+It prints `heat 0.590, Nusselt number 2.63`; with `cells=32` the Nusselt number is 2.58. In a stream much wider than this box
+it is 2.46: see the example [warm cylinder in a cool stream](../examples/heated_cylinder.md).
 
 To give the heat in place of the temperature, change the call for the rod:
 
@@ -89,9 +90,9 @@ warmer than the front.*
   `method="auto"`, the default. A scalar that you do not name does not pass the surface.
 - **`scalar_flux`** takes the id of a shape or of a wall. In 2D it is per metre of depth.
 - **Accuracy.** For the scalars the surface follows the faces of the cells. Between a warm and a cold circle the
-  temperature was off by up to 2.4 % of their difference with 7 cells per inner radius, and by 1.5 % with 15. The heat of
-  a given flux was up to 3 % off for circles with 7 to 9 cells per radius; `scalar_flux` tells the amount that really
-  leaves.
+  temperature was off by up to 1.4 % of their difference with 7 cells per inner radius and by 0.8 % with 15; the heat was
+  right to 0.7 %. The heat of a given flux was up to 3 % too large for circles with 7 to 10 cells per radius, and up to 1.2 %
+  from 12 cells on; `scalar_flux` tells the amount that really leaves.
 
 ## Finite volumes for a sharp scalar
 
