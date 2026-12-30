@@ -74,6 +74,10 @@ def prepare(path):
             return f"[{label}](#{IDS[file]})"
         return m.group(0)
 
+    # A box of the site: its title in bold, its text as a quotation.
+    text = re.sub(r"^:::\{admonition\} (.+)\n(?::class:.*\n)?(.*?)^:::$",
+                  lambda m: "\n".join("> " + line for line in f"**{m.group(1)}**\n\n{m.group(2).strip()}".split("\n")),
+                  text, flags=re.S | re.M)
     # Keep code (fenced and inline) out of link and math processing.
     parts = re.split(r"(```.*?```|`[^`\n]*`)", text, flags=re.S)
     math = []
@@ -85,7 +89,7 @@ def prepare(path):
     for k in range(0, len(parts), 2):
         s = re.sub(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)", link, parts[k])
         s = re.sub(r"\$\$(.+?)\$\$", stash, s, flags=re.S)
-        s = re.sub(r"(?<![\\$])\$([^$\n]+?)\$", stash, s)
+        s = re.sub(r"(?<![\\$])\$((?:[^$\n]|\n(?!\s*\n))+?)\$", stash, s)
         parts[k] = s
     return "".join(parts), math
 
@@ -174,7 +178,7 @@ for (const d of DOCS) {
     `<li><a href="#${d.id}">${h ? h.textContent : d.path}</a> <span class="path">${d.path}</span></li>`);
 }
 mermaid.initialize({startOnLoad: false, theme: "neutral", flowchart: {htmlLabels: false}});
-mermaid.run({querySelector: ".mermaid"}).then(() => { document.title = "ready"; });
+mermaid.run({querySelector: ".mermaid"});
 </script></body></html>
 """
 

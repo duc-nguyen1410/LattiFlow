@@ -90,7 +90,7 @@ late = len(lift) // 2
 side = np.convolve(lift, np.ones(20) / 20, "valid")[late:]
 side -= side.mean()
 up = late + np.flatnonzero((side[:-1] < 0) & (side[1:] >= 0))
-if np.ptp(side) > 0.05 and len(up) > 1:
+if np.ptp(side) > 0.4 and len(up) > 1:             # 0.73 at Re = 100; 0.17 is left of the start at Re = 20 and 40
     mean, over = np.mean(nusselt[up[0]:up[-1]]), f"mean over {len(up) - 1} periods of the lift"
 else:
     mean, over = nusselt[-1], "at the end of the run"

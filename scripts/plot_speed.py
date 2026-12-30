@@ -9,6 +9,7 @@ import csv
 import html
 import pathlib
 import statistics as st
+import sys
 
 DOCS = pathlib.Path(__file__).resolve().parents[1] / "docs"
 REPO = "https://github.com/duc-nguyen1410/LattiFlow"
@@ -69,6 +70,7 @@ with open(DOCS / "speed.csv", newline="", encoding="utf-8") as file:
         speed = int(r["cells"]) / float(r["ms_per_step"]) / 1e3      # million cells per second
         data.setdefault((kind, r["case"], r["precision"]), {}).setdefault(r["label"], []).append(speed)
 
+sys.stdout.reconfigure(encoding="utf-8")   # the tables have a dash and a multiplication sign: also into a file on Windows
 for kind, grid in (("gpu", 2), ("cpu", 3)):
     shown = [v for v in VERSIONS if any(v in runs for (k, _, _), runs in data.items() if k == kind)]
     cards = "".join(f"<div><b>{c[0]}</b><small>{c[1]}, {c[grid]}</small>{chart(k, data[kind, k, 'double'], cells[kind, k], shown)}</div>\n"
