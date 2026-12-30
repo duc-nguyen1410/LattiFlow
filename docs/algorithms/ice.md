@@ -22,11 +22,17 @@ $H$ grows with $T$ and $\varphi$, so $H$ gives both (`IceLaw::state()`).
 1. **Stream.** The populations $h_i$ (D2Q5, D3Q7) come from the neighbours; heat passes between water and ice as
    between any two cells. Walls and other boundaries act as for a [scalar](scalar.md).
 2. **State.** $H = \sum_i h_i$ gives $T$ and $\varphi$.
-3. **Collide** with $h_i^{eq} = w_i T (1 + \mathbf c_i\cdot\rho\mathbf u / c_s^2)$ for $i > 0$ and
-   $h_0^{eq} = H - (1 - w_0) T$, so that the sum is $H$ and the flux is that of $T$. The odd part relaxes with
-   $\tau_- - ½ = D (\varphi + (1 - \varphi) k_i) / c_s^2$, the even part with $(\tau_+ - ½)(\tau_- - ½) = ¼$.
+3. **Collide** with $h_i^{eq} = w_i T (a + \mathbf c_i\cdot\rho\mathbf u / c_s^2)$ for $i > 0$, $a = \min(1, r)$, and
+   $h_0^{eq} = H - a (1 - w_0) T$, so that the sum is $H$ and the flux is that of $T$. The odd part relaxes with
+   $\tau_- - ½ = D (\varphi + (1 - \varphi) k_i) / (a c_s^2)$. The even part relaxes with $(\tau_+ - ½)(\tau_- - ½) = ¼$ in
+   ice, in melting cells and in the water beside ice, which places the front best. In the other water
+   $\tau_+ = \tau_-$ up to 1, as for the [other scalars](scalar.md): there ¼ would turn small jumps of the flow
+   beside a plate into jumps of the temperature.
 4. **Change cells.** Water with $\varphi < 0.45$ becomes ice, ice with $\varphi > 0.55$ becomes water; the gap keeps
    a cell from changing in every step. Water that appears is at rest with the mean density of the water beside it.
+
+The factor $a$ keeps the rest population of cold ice positive. With $a = 1$ and $r < 1 - w_0$ (2/3 in 2D, 3/4 in 3D; real
+ice has 0.5) a pattern that changes sign from cell to cell grows in the ice.
 
 No heat is lost: collisions keep $\sum_i h_i$ and streaming only moves it. `total_scalar()` of the temperature is the
 sum over water and ice. The mass of the water is not kept when cells change.
@@ -61,9 +67,9 @@ Fronts in 1D against the exact solution of Neumann (`test_ice.py`), front minus 
 | melting, ice as water | 16 | -0.05 | -0.10 to 0.02 |
 | freezing, ice as water | 16 | -0.03 | -0.07 to 0.02 |
 | melting, conductivity 2.76, heat capacity 0.51 | 8, 16 | 0.17, 0.18 | 0.10 to 0.26 |
-| freezing, the same | 8, 16 | -0.38, -0.36 | -0.44 to -0.30 |
+| freezing, the same | 8, 16 | -0.38, -0.37 | -0.45 to -0.30 |
 | salt water, melting, $G$ = 0, 0.5 | 16 | -0.01, 0.00 | -0.02 to 0.03 |
 | salt water, freezing, $G$ = 0.05 | 16 | 0.06 | 0.03 to 0.11 |
 
 In salt water heat diffuses 10 times as fast as salt and the ice is as water else. The front moves in jerks within a cell, so compare it at many times. With another conductivity the error is a fixed
-part of a cell: first order.
+part of a cell: first order. A steady layer of ice between two plates is exact to round-off (`test_steady_layer_of_ice`).

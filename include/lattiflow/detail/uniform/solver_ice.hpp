@@ -11,9 +11,10 @@
 // With a = 1 the rest population of ice, (r - 1 + w_0) T, is negative for r < 1 - w_0 (real ice: r = 0.5), and a
 // pattern that changes sign from cell to cell and from step to step grows.
 // Two relaxation rates: the odd one sets the conductivity k = phi + (1 - phi) k_ice (times the diffusivity
-// of the water). The even one is the same up to tau - 1/2 = 1/2, as for the other scalars, and follows from
-// Lambda = 1/4 above. Lambda = 1/4 for all would answer to a flow that jumps a little from step to step beside a
-// plate with temperatures that jump 100 times as much.
+// of the water). The even one follows from Lambda = 1/4 in ice and in the water beside it, which places the
+// front best. In the other water it is the same up to tau - 1/2 = 1/2, as for the other scalars: there Lambda =
+// 1/4 would answer to a flow that jumps a little from step to step beside a plate with temperatures that jump
+// 100 times as much.
 // Ice cells are wall cells at rest for the flow (id ice_.id); heat streams through them.
 //
 // Salt water: the melting point is Tm - G S. A cell keeps its salt M when phi changes, in the water of the
@@ -343,12 +344,13 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         }
         const Upstream<SS> up(x, y, z, nx, ny, nz);
         Real p[SS::Q], H = 0;
-        bool beside = false;  // ice or a wall
+        bool beside = false, by_ice = false;  // beside: ice or a wall
         for (int i = 0; i < SS::Q; ++i) {
           int xs, ys, zs;
           up(i, xs, ys, zs);
           const CellId there = flags(xs, ys, zs);
           beside = beside || is_boundary(there);
+          by_ice = by_ice || there == ice;
           p[i] = is_boundary(there) && there != ice
                      ? scalar_boundary<SS>(i, s, table(there), [&](int k) { return Real(in(x, y, z, k)); }, law.part)
                      : Real(in(xs, ys, zs, i));
@@ -361,7 +363,9 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         law.state(H, law.slope * M, T, phi);
         if (salted && id != ice && before >= Real(1) && !beside) phi = 1, T = H - law.latent;
         const Real odd = law.odd(phi, Real(SS::cs2));
-        const Real wm = Real(1) / (odd + Real(0.5)), wp = Real(1) / (Kokkos::min(odd, Real(0.25) / odd) + Real(0.5));
+        const bool front = id == ice || by_ice || phi < Real(1);
+        const Real even = front ? Real(0.25) / odd : Kokkos::min(odd, Real(0.25) / odd);
+        const Real wm = Real(1) / (odd + Real(0.5)), wp = Real(1) / (even + Real(0.5));
         for (int i = 0; i < SS::Q; ++i) {
           const int o = SS::opp(i);
           const Real d = p[i] - ice_feq<SS>(i, law.part, H, T, jx, jy, jz, ref),
