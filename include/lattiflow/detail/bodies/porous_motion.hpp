@@ -418,8 +418,8 @@ class PorousMotion {
     set_zone(b, zone);
     set_motion(b, o.velocity, o.angular_velocity);
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
+    check_porous_spring(o, S::dim);
     if (o.spring.used()) {
-      check_porous_spring(o.spring, S::dim);
       b.spring = true;
       b.dyn.m = o.spring.mass;  // the solid matrix; the pore fluid acts through the drag
       b.dyn.k = o.spring.stiffness;

@@ -322,15 +322,16 @@ lattiflow::GeometryOptions make_geometry_options(double scale, std::array<double
                                                  const std::string& method,
                                                  std::array<double, 3> velocity,
                                                  std::array<double, 3> angular_velocity,
-                                                 std::array<double, 5> spring,
+                                                 std::array<double, 6> spring,
                                                  std::array<bool, 3> dof, bool fluid_inside = false) {
   lattiflow::GeometryOptions o;
   o.fluid_inside = fluid_inside;
-  o.spring.mass = spring[0];  // spring = (mass, stiffness, damping ratio, inertia, torsion)
+  o.spring.mass = spring[0];  // spring = (mass, stiffness, damping ratio, inertia, torsion, density)
   o.spring.stiffness = spring[1];
   o.spring.damping = spring[2];
   o.spring.inertia = spring[3];
   o.spring.torsion = spring[4];
+  o.density = spring[5];
   o.spring.dof = dof;
   o.placement.scale = scale;
   o.placement.offset = offset;
@@ -565,7 +566,7 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 5> spring, std::array<bool, 3> dof, bool fluid_inside) {
+              std::array<double, 6> spring, std::array<bool, 3> dof, bool fluid_inside) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
                  make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
@@ -574,7 +575,7 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 5> spring, std::array<bool, 3> dof, bool fluid_inside) {
+              std::array<double, 6> spring, std::array<bool, 3> dof, bool fluid_inside) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
@@ -647,7 +648,7 @@ NB_MODULE(_core, m) {
            [](PySolver& p, int id, std::array<int, 3> n, double spacing,
               std::array<double, 3> origin, std::array<double, 3> centre,
               const FlatIn<double>& values, std::array<double, 3> velocity,
-              std::array<double, 3> omega, std::array<double, 5> spring, std::array<bool, 3> dof) {
+              std::array<double, 3> omega, std::array<double, 6> spring, std::array<bool, 3> dof) {
              if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
              p.s().move_porous(lattiflow::CellId(id),
                                lattiflow::PorousCoverage{n, spacing, origin, centre, to_vector(values)},
@@ -1214,7 +1215,7 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 5> spring, std::array<bool, 3> dof, bool fluid_inside) {
+              std::array<double, 6> spring, std::array<bool, 3> dof, bool fluid_inside) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
                  make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
@@ -1223,7 +1224,7 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
               std::array<double, 3> velocity, std::array<double, 3> omega,
-              std::array<double, 5> spring, std::array<bool, 3> dof, bool fluid_inside) {
+              std::array<double, 6> spring, std::array<bool, 3> dof, bool fluid_inside) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
@@ -1301,7 +1302,7 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, int id, std::array<int, 3> n, double spacing,
               std::array<double, 3> origin, std::array<double, 3> centre,
               const FlatIn<double>& values, std::array<double, 3> velocity,
-              std::array<double, 3> omega, std::array<double, 5> spring, std::array<bool, 3> dof) {
+              std::array<double, 3> omega, std::array<double, 6> spring, std::array<bool, 3> dof) {
              if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
              p.s().move_porous(lattiflow::CellId(id),
                                lattiflow::PorousCoverage{n, spacing, origin, centre, to_vector(values)},

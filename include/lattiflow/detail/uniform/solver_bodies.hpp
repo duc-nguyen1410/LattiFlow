@@ -144,7 +144,8 @@ auto KokkosSolver<S, Exec, Real>::add_geometry(const Mesh& mesh, const GeometryO
                                 "Polygon in 2D)");
   check_vessel(o);
   auto r = detail::rasterize(mesh, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs(), {0, 0, 0}, o.fluid_inside);
-  if (uses_ibm(o)) return add_ibm_body(make_markers(mesh, o.placement, kIbmSpacing, kIbmRetraction), r, o);
+  if (uses_ibm(o)) return add_ibm_body(make_markers(mesh, o.placement, kIbmSpacing, kIbmRetraction), r,
+                                          shape_mass(mesh, o.placement), o);
   return add_body(r, o);
 }
 
@@ -156,7 +157,8 @@ auto KokkosSolver<S, Exec, Real>::add_geometry(const Polygon& polygon,
                                 "Mesh in 3D)");
   check_vessel(o);
   auto r = detail::rasterize(polygon, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs(), {0, 0, 0}, o.fluid_inside);
-  if (uses_ibm(o)) return add_ibm_body(make_markers(polygon, o.placement, kIbmSpacing, kIbmRetraction), r, o);
+  if (uses_ibm(o)) return add_ibm_body(make_markers(polygon, o.placement, kIbmSpacing, kIbmRetraction), r,
+                                          shape_mass(polygon, o.placement), o);
   return add_body(r, o);
 }
 
@@ -383,9 +385,9 @@ auto KokkosSolver<S, Exec, Real>::ibm_body(CellId id, const char* what) const ->
 
 template <class S, class Exec, class Real>
 auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail::Raster& r,
-    const GeometryOptions& o) -> CellId {
+    const ShapeMass& shape, const GeometryOptions& o) -> CellId {
   if (ms.pos.empty()) throw std::invalid_argument("lattiflow::add_geometry: the body has no surface");
-  if (o.spring.used()) check_spring(o.spring, S::dim);
+  check_spring(o, S::dim);
   // current markers of the other bodies (they may have moved)
   std::vector<std::array<double, 3>> pos;
   std::vector<double> w;
@@ -410,13 +412,13 @@ auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail
     w.push_back(ms.weight[m]);
     body.push_back(int(ibm_.size()));
   }
-  for (int a = 0; a < 3; ++a) b.s.c[a] /= area;
+  for (int a = 0; a < 3; ++a) b.s.c[a] = o.density > 0 ? shape.c[a] : b.s.c[a] / area;
   for (const auto& p : ms.pos)
     b.radius = std::max(b.radius, std::hypot(p[0] - b.s.c[0], p[1] - b.s.c[1],
                                              S::dim == 3 ? p[2] - b.s.c[2] : 0.0));
   set_motion(b.s, o.velocity, o.angular_velocity);
   b.volume = double(r.inside.size());
-  if (o.spring.used()) {  // the points of the fluid inside: spring_coupling.hpp
+  if (o.moved_by_flow()) {  // the points of the fluid inside: spring_coupling.hpp
     const std::int64_t nz = cfg_.nz, yz = cfg_.ny * nz;
     std::vector<std::array<double, 3>> cells;
     for (const std::int64_t i : r.inside)
@@ -434,7 +436,8 @@ auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail
   }
   for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
   for (int a = 0; a < 3; ++a) b.c0[a] = b.s.c[a];
-  if (o.spring.used()) set_spring(b, o.spring);
+  if (o.moved_by_flow()) set_spring(b, o.spring);
+  if (o.density > 0) b.dyn.set_free(o.density, shape, S::dim, 1.0);
   ibm_.push_back(b);
   upload_markers(pos, w, body);
   return b.id;
@@ -447,7 +450,7 @@ void KokkosSolver<S, Exec, Real>::set_spring(IbmBody& b, const SpringMount& sp) 
   b.dyn.m = sp.mass;
   b.dyn.k = sp.stiffness;
   b.dyn.c = 2 * sp.damping * std::sqrt(sp.stiffness * sp.mass);
-  b.dyn.inertia = sp.inertia;
+  b.dyn.I[2][2] = sp.inertia;
   b.dyn.kt = sp.torsion;
   b.dyn.ct = 2 * sp.damping * std::sqrt(sp.torsion * sp.inertia);
   for (int a = 0; a < 3; ++a) {
@@ -561,20 +564,22 @@ void KokkosSolver<S, Exec, Real>::spring_step() {
   std::vector<SpringInStep<MView>> springs;
   for (std::size_t b = 0; b < ibm_.size(); ++b)
     if (ibm_[b].spring) springs.push_back({int(b), &ibm_[b].dyn, ibm_[b].s, ibm_[b].inside});
+  std::vector<IbmReach> all;
+  for (const IbmBody& b : ibm_) all.push_back({int(b.id), {b.s.c[0], b.s.c[1], b.s.c[2]}, b.radius});
   const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
   spring_coupling<S::dim, Exec, Real>(ib_mom_, ib_field_, ib_unit_, clear, ib_pos_, ib_force_, ib_dforce_,
                                       ib_unit_force_, ib_w_, ib_body_, ib_state_, ib_state_host_, n,
-                                      springs);
+                                      gravity(), all, springs);
   for (const auto& s : springs) {
     IbmBody& body = ibm_[s.body];
     BodyRecord rec;
+    body.dyn.angle(S::dim, rec.angle);
     for (int a = 0; a < 3; ++a) {
       if (body.dyn.free[a]) {
         body.s.V[a] = s.dx[a];
         body.inertia[a] = s.inertia[a];
       }
       if (body.dyn.free[3 + a]) body.s.W[a] = s.dx[3 + a];
-      rec.angle[a] = body.dyn.turn[a];
       rec.angular_velocity[a] = body.dyn.free[3 + a] ? body.dyn.w[a] : body.s.W[a];
       rec.torque[a] = s.F[3 + a] + s.inertia[3 + a];
       rec.displacement[a] = body.s.c[a] + body.s.V[a] - body.c0[a];

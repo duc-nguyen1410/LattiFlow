@@ -1,4 +1,4 @@
-// Spring-mounted bodies in the immersed boundary method (internal): the new
+// Bodies on springs and free bodies in the immersed boundary method (internal): the new
 // velocity of a body and the marker forces at that velocity, solved together.
 // Used by the uniform and the refined solver at the end of the IBM forcing.
 //
@@ -23,6 +23,11 @@
 // docs/methods.md §13.1.
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "lattiflow/detail/bodies/ibm.hpp"
@@ -133,7 +138,60 @@ inline void force_torque(const double (&sum)[12], double (&out)[6], int only = -
   }
 }
 
-// One spring-mounted body in the call below.
+// Markers of body b whose delta function reaches a boundary cell.
+template <int Dim, class MomView, class MView, class IView>
+struct IbmAtWall {
+  MomView mom;
+  MView pos;
+  IView body;
+  int b, nx, ny, nz;
+  KOKKOS_FUNCTION void operator()(const int m, int& n) const {
+    if (body(m) != b) return;
+    const double X[3] = {pos(m, 0), pos(m, 1), pos(m, 2)};
+    const DeltaStencil<Dim> st(X);
+    for (int dk = 0; dk < st.nz; ++dk)
+      for (int dj = 0; dj < 4; ++dj)
+        for (int di = 0; di < 4; ++di)
+          if (st.w[0][di] * st.w[1][dj] * st.w[2][dk] != 0 &&
+              mom(wrap_far(st.i0[0] + di, nx), wrap_far(st.i0[1] + dj, ny),
+                  Dim == 3 ? wrap_far(st.i0[2] + dk, nz) : 0, 0) == 0) {
+            ++n;
+            return;
+          }
+  }
+};
+
+// Smallest squared distance between the markers of bodies b and o (periodic box n).
+template <int Dim, class MView, class IView>
+struct IbmGap {
+  MView pos;
+  IView body;
+  int b, o;
+  double n[3];
+  KOKKOS_FUNCTION void operator()(const int m, double& least) const {
+    if (body(m) != b) return;
+    for (int k = 0; k < int(pos.extent(0)); ++k) {
+      if (body(k) != o) continue;
+      double d2 = 0;
+      for (int a = 0; a < Dim; ++a) {
+        double d = pos(m, a) - pos(k, a);
+        d -= n[a] * Kokkos::round(d / n[a]);
+        d2 += d * d;
+      }
+      if (d2 < least) least = d2;
+    }
+  }
+};
+
+inline constexpr double kFreeBodyGap = 3.0;  // smallest distance of the markers of two bodies (cells)
+
+// One body of the call below, moved by the flow or not.
+struct IbmReach {
+  int id;
+  double c[3], radius;
+};
+
+// One spring-mounted or free body in the call below.
 template <class MView>
 struct SpringInStep {
   int body;  // index in `state`
@@ -147,7 +205,7 @@ struct SpringInStep {
 
 // Fields f and unit (force of the markers and that for the velocity 1): callable (x, y, z);
 // mom: (x, y, z, 7) from IbmMoments. clear_unit() sets unit to 0. unit_force: made here when it
-// is needed. state: overwritten.
+// is needed. state: overwritten. g: gravity, for the free bodies; all: every body, by its index in state.
 template <int Dim, class Exec, class Real, class MomView, class CView, class Clear, class MView, class WView,
           class IView, class BView>
 void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit)[3], const Clear& clear_unit,
@@ -155,19 +213,48 @@ void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit
                      Kokkos::Array<MView, 4>& unit_force, const WView& w,
                      const IView& body, const BView& state,
                      const typename BView::host_mirror_type& state_host, const int (&n)[3],
+                     const std::array<double, 3>& g, const std::vector<IbmReach>& all,
                      std::vector<SpringInStep<MView>>& bodies) {
   using Rest = IbmAtRest<MomView>;
   using Force = IbmBodyForce<MView, WView, IView>;
   using Inner = IbmInnerSum<Dim, MomView, CView, MView>;
   using Spread = IbmSpread<Dim, Real, MView, WView, CView>;
   const Kokkos::RangePolicy<Exec> markers(0, int(pos.extent(0)));
+  for (const auto& s : bodies) {  // no contact model: a free body stays away from walls and other bodies
+    if (!s.dyn->loose) continue;
+    const auto stop = [&](const std::string& what) {
+      throw std::runtime_error("lattiflow::run: the free body with id " + std::to_string(all[s.body].id) +
+                               " came within about two cells of " + what +
+                               ". There is no model for the contact: end the run before that, or start the "
+                               "body further away");
+    };
+    int touching = 0;
+    Kokkos::parallel_reduce("lattiflow::free_body_wall", markers,
+                            IbmAtWall<Dim, MomView, MView, IView>{mom, pos, body, s.body, n[0], n[1], n[2]},
+                            touching);
+    if (touching > 0) stop("a wall");
+    for (int o = 0; o < int(all.size()); ++o) {
+      const IbmReach &p = all[s.body], &q = all[o];
+      double d2 = 0;
+      for (int a = 0; a < Dim; ++a) {
+        const double d = p.c[a] - q.c[a], near = d - n[a] * std::round(d / n[a]);
+        d2 += near * near;
+      }
+      if (o == s.body || std::sqrt(d2) > p.radius + q.radius + kFreeBodyGap) continue;
+      double least = 1e30;
+      Kokkos::parallel_reduce("lattiflow::free_body_gap", markers,
+                              IbmGap<Dim, MView, IView>{pos, body, s.body, o,
+                                                        {double(n[0]), double(n[1]), double(n[2])}},
+                              Kokkos::Min<double>(least));
+      if (least < kFreeBodyGap * kFreeBodyGap) stop("the body with id " + std::to_string(q.id));
+    }
+  }
   // The sums over the markers of body s and over the fluid inside it, for the forces F_m with the field g.
   const auto sums = [&](const SpringInStep<MView>& s, const MView& F_m, const CView (&g)[3], bool change,
                         double (&F)[12], double (&S)[12]) {
     BodyState frame = s.now;
-    for (int a = 0; a < 3; ++a) frame.W[a] = s.dyn->turn[a];
-    step_rotation(frame);
-    for (int a = 0; a < 3; ++a) frame.W[a] = s.now.W[a];
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) frame.R[i][j] = s.dyn->Q[i][j];
     Kokkos::parallel_reduce("lattiflow::spring_force", markers,
                             Force{F_m, pos, w, body, s.body, {s.now.c[0], s.now.c[1], s.now.c[2]}}, F);
     Kokkos::parallel_reduce("lattiflow::spring_inside", Kokkos::RangePolicy<Exec>(0, int(s.inside.extent(0))),
@@ -229,6 +316,7 @@ void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit
       Fh[i] = s.F[i] + s.inertia[i];
       for (int j = 0; j < 6; ++j) A[i][j] = -s.R[i][j] - s.SR[i][j];
     }
+    for (int a = 0; a < 3; ++a) Fh[a] += s.dyn->weight * g[a];
     s.dyn->step(Fh, 1.0, s.dx, A);
     for (int j = 0; j < 6; ++j) {
       if (!s.dyn->free[j]) continue;
@@ -239,8 +327,13 @@ void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit
       }
       (j < 3 ? state_host(s.body).V[j] : state_host(s.body).W[j - 3]) = dq;
     }
-    for (int a = 0; a < 3; ++a)
+    double way[3], Q[3][3];
+    for (int a = 0; a < 3; ++a) {
+      way[a] = s.dyn->free[3 + a] ? s.dx[3 + a] : s.now.W[a];
       if (!s.dyn->free[3 + a]) s.dyn->turn[a] += s.now.W[a];
+    }
+    s.dyn->rotate(way, Q);
+    std::copy(&Q[0][0], &Q[0][0] + 9, &s.dyn->Q[0][0]);
   }
   Kokkos::deep_copy(state, state_host);
   Kokkos::parallel_for("lattiflow::spring_response", markers,

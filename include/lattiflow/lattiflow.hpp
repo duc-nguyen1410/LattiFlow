@@ -271,13 +271,23 @@ struct GeometryOptions {
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
   SpringMount spring;  // mass or inertia > 0: spring-mounted body (IBM)
+  // > 0: a free body (IBM), the density over that of the fluid (1), the same everywhere in it. It
+  // falls or rises by its weight less that of the fluid it displaces, with the gravity of
+  // set_gravity(), and shifts and turns by the force and torque of the fluid. The centre is then
+  // that of its mass; `velocity` and `angular_velocity` are the values at the start. No contact
+  // model: a run stops when the body comes within about two cells of a wall or three of another body.
+  double density = 0.0;
+  bool moved_by_flow() const { return spring.used() || density > 0; }
   // The shape is a vessel: the fluid is inside it and every cell outside it is solid. The surface must
   // be closed. Only at rest, with Interpolated (Auto) or Staircase walls.
   bool fluid_inside = false;
 };
 
-// The spring mount as the solvers take it.
-inline void check_spring(const SpringMount& sp, int dim) {
+// The spring mount and the density as the solvers take them.
+inline void check_spring(const GeometryOptions& o, int dim) {
+  const SpringMount& sp = o.spring;
+  if (o.density < 0 || (o.density > 0 && sp.used()))
+    throw std::invalid_argument("lattiflow::add_geometry: a free body has a density > 0 and no spring");
   if (sp.stiffness < 0 || sp.damping < 0 || sp.torsion < 0)
     throw std::invalid_argument("lattiflow::add_geometry: spring stiffness, torsion and damping must be >= 0");
   if (sp.inertia > 0 && dim == 3)
@@ -288,11 +298,11 @@ inline void check_spring(const SpringMount& sp, int dim) {
 // Whether a vessel is given together with what only a body in the flow can have.
 inline void check_vessel(const GeometryOptions& o) {
   if (!o.fluid_inside) return;
-  bool moves = o.method == WallMethod::IBM || o.spring.used();
+  bool moves = o.method == WallMethod::IBM || o.moved_by_flow();
   for (int a = 0; a < 3; ++a) moves = moves || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
   if (moves)
     throw std::invalid_argument("lattiflow::add_geometry: a shape with the fluid inside does not move: no velocity, "
-                                "angular_velocity, spring or WallMethod::IBM");
+                                "angular_velocity, spring, density or WallMethod::IBM");
 }
 
 // The part of a unit cell that a porous shape fills, on a grid fixed to the shape:
@@ -311,7 +321,8 @@ struct BodyRecord {
   std::array<double, 3> displacement;  // centre - initial centre, end of the step
   std::array<double, 3> velocity;      // end of the step
   std::array<double, 3> force;         // hydrodynamic force during the step
-  std::array<double, 3> angle;             // turned since the body was added (radians), end of the step
+  // Turned since the body was added (radians), end of the step. 3D: axis times angle (0 to pi).
+  std::array<double, 3> angle;
   std::array<double, 3> angular_velocity;  // end of the step
   std::array<double, 3> torque;            // hydrodynamic torque about the centre during the step
 };

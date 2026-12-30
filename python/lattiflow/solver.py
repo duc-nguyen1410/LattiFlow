@@ -305,10 +305,13 @@ def _forchheimer(value) -> float:
 
 
 def _spring_args(spring, volume, dim):
-    """(mass, stiffness, damping, inertia, torsion) and the free axes from a ``spring`` dict."""
+    """(mass, stiffness, damping, inertia, torsion, density) and the free axes from a ``spring`` dict,
+    or from that of a free body (:func:`_free_body`)."""
     if spring is None:
-        return [0.0] * 5, [False, True, False]
+        return [0.0] * 6, [False, True, False]
     sp = dict(spring)
+    if set(sp) == {"density"}:
+        return [0.0] * 5 + [sp["density"]], [False] * 3
     shift = {"mass", "mass_ratio", "stiffness", "reduced_velocity", "U", "D", "dof"}
     known = shift | {"damping", "inertia", "torsion"}
     if set(sp) - known:
@@ -326,7 +329,7 @@ def _spring_args(spring, volume, dim):
         if not (0 <= turn[1] < _np.inf and 0 <= c < _np.inf):
             raise ValueError(f"spring: torsion and damping must be >= 0, got {turn[1]:g} and {c:g}")
         if not shift & set(sp):  # it only turns
-            return [0.0, 0.0, c, *turn], [False] * 3
+            return [0.0, 0.0, c, *turn, 0.0], [False] * 3
     if ("mass" in sp) == ("mass_ratio" in sp):
         raise ValueError("spring: give exactly one of 'mass' or 'mass_ratio'")
     m = float(sp["mass"]) if "mass" in sp else float(sp["mass_ratio"]) * volume
@@ -347,7 +350,21 @@ def _spring_args(spring, volume, dim):
     if not dof or set(dof) - set("xyz"[:dim]):
         raise ValueError(f"spring: 'dof' is a string of free axes ({', '.join('xyz'[:dim])}), "
                          f"e.g. 'y' or 'xy', got {dof!r}")
-    return [m, k, c, *turn], [a in dof for a in "xyz"]
+    return [m, k, c, *turn, 0.0], [a in dof for a in "xyz"]
+
+
+def _free_body(density, spring, porosity):
+    """The ``spring`` of a body with ``density``: the flow moves it, as one on a spring."""
+    if density is None:
+        return spring
+    if spring is not None:
+        raise ValueError("add_geometry: a body has a spring or falls and rises freely (density), not both")
+    if porosity is not None:
+        raise NotImplementedError("add_geometry: a porous shape does not fall or rise freely (density) yet; give "
+                                  "spring or velocity")
+    if not 0 < density < _np.inf:
+        raise ValueError(f"add_geometry: the density must be > 0, got {density!r}")
+    return {"density": float(density)}
 
 
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
@@ -966,7 +983,7 @@ class Solver:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside", density: float | None = None) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -1004,6 +1021,14 @@ class Solver:
             On the free axes ``velocity`` (and ``angular_velocity``) is the
             value at the start. See :meth:`body_displacement`,
             :meth:`body_velocity`, :meth:`body_history`.
+        density: a free body: it falls or rises by its weight less that of
+            the fluid it displaces, with ``gravity`` of the solver, and shifts
+            and turns by the force and torque of the fluid (2D, and all six
+            motions in 3D). The density over that of the fluid, the same
+            everywhere in the body. ``velocity`` and ``angular_velocity`` are
+            the values at the start. Not with ``spring`` or ``porosity``. There
+            is no model for a contact: the run stops when the body comes
+            within about two cells of a wall or three of another body.
         porosity, permeability, forchheimer: with ``porosity`` the shape is
             not a solid body: the cells whose centre is inside it (the rule
             of ``method="staircase"`` and of :mod:`lattiflow.geometry`) become
@@ -1067,6 +1092,7 @@ class Solver:
                              "to Solver and call set_adaptive_refinement() "
                              '(lattiflow.Simulation: refine="adaptive")')
         _check_wetted(contact_angle, method, porosity)
+        spring = _free_body(density, spring, porosity)
         vessel = _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity)
         key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
         _combinations.adding(self, *[key] * (key is not None))
@@ -1110,7 +1136,7 @@ class Solver:
                                            float(scale), off, method, v, w, sp, dof, vessel)
             self._vessel |= vessel
             if spring is not None:
-                _experimental("A spring-mounted body in 3D")
+                _experimental("A body in 3D that the flow moves")
             self._in_use |= {key} - {None}
             self._note_motion(id, v, w, spring)
             return _wetted(self, id, contact_angle)
@@ -1222,14 +1248,16 @@ class Solver:
         return _np.array(self._c.body_velocity(int(id)))[: self.dim]
 
     def body_history(self, id: int, clear: bool = False) -> dict:
-        """Time history of a spring-mounted body, one row per step since it was
+        """Time history of a body on a spring or a free body, one row per step since it was
         added (or since the last ``clear=True``): a dict of arrays of shape
         (steps, dim), ``displacement`` and ``velocity`` at the end of each
         step and ``force``, the hydrodynamic force during the step (minus the
         marker forces plus the inertia of the fluid inside the body); and, in
         2D one number per step, in 3D three: ``angle`` (radians, turned since
-        it was added), ``angular_velocity`` and ``torque``, that of the fluid
-        about the centre of the body during the step."""
+        it was added; 3D: the axis times the angle, 0 to pi),
+        ``angular_velocity`` and ``torque``, that of the fluid about the centre
+        of the body during the step. The force on a free body does not hold
+        the lift of the fluid it displaces."""
         h = _np.asarray(self._c.body_history(int(id), bool(clear))).reshape(-1, 6, 3)
         d = self.dim
         turn = 2 if d == 2 else slice(None)

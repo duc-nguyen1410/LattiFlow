@@ -1332,7 +1332,7 @@ class KokkosSolver final
   static bool moving(const GeometryOptions& o) {
     for (int a = 0; a < 3; ++a)
       if (o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0) return true;
-    return o.spring.used();
+    return o.moved_by_flow();
   }
 
   static bool uses_ibm(const GeometryOptions& o);
@@ -1344,7 +1344,8 @@ class KokkosSolver final
   }
   const IbmBody& ibm_body(CellId id, const char* what) const;
 
-  CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const GeometryOptions& o);
+  CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const ShapeMass& shape,
+                      const GeometryOptions& o);
 
   // Spring mount (spring.hpp).
   void set_spring(IbmBody& b, const SpringMount& sp);

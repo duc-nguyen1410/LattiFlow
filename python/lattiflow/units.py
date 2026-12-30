@@ -571,7 +571,8 @@ class Simulation:
         self._profiled = set()  # faces that were an inlet with a profile
         self._stressed = set()  # faces with a wind stress that take the edges from the walls
         self._slips = set()    # free-slip faces without wind stress: they leave edges to open faces
-        self._springs = []     # bodies on a spring
+        self._springs = []     # bodies that the flow moves: on a spring or free
+        self._free = False     # a free body (density=)
         self._moving = set()   # bodies and porous shapes that can change their place
         self._surfaces = {}    # shapes at rest: (shape, scale, offset, fluid) for surface_shear_stress
         self._openings = []    # ids of add_opening
@@ -1786,7 +1787,8 @@ class Simulation:
         fluids (:meth:`add_phase_field`) it is the weight of each fluid, the
         force ``density * gravity`` with the density of the cell. Otherwise it
         is for the buoyancy of scalars and acts only through ``expansion`` in
-        :meth:`add_scalar`; a uniform force on all the fluid is
+        :meth:`add_scalar`, and for the weight of free bodies (``density`` of
+        :meth:`add_geometry`); a uniform force on all the fluid is
         :meth:`set_body_force`."""
         if self._buoyancy is not None:
             raise ValueError("this simulation gives the buoyancy of its scalars with "
@@ -2129,10 +2131,11 @@ class Simulation:
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
                      contact_angle: float = 90.0, fluid: str = "outside", scalar=None,
-                     scalar_bc="auto") -> int:
+                     scalar_bc="auto", density: float | None = None) -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
-        moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
-        spring and moves under the force of the fluid (``spring``). With
+        moves as prescribed (``velocity``, ``angular_velocity``), hangs on a
+        spring and moves under the force of the fluid (``spring``), or falls
+        and rises freely (``density``). With
         ``porosity`` the shape is a porous zone instead: fluid flows through
         it and feels a drag.
 
@@ -2212,6 +2215,23 @@ class Simulation:
             the value at the start.
             The motion is returned by :meth:`body_history`. Checked in 2D
             for a mass ratio of 0.5 and above: docs/methods.md section 13.1.
+        density : float, optional
+            A free body of this density (kg/m³), the same everywhere in it: it
+            falls or rises by its weight less that of the fluid it displaces,
+            and shifts and turns by the force and torque of the fluid, in 3D
+            about every axis. Give the gravity with :meth:`set_gravity`::
+
+                sim.set_gravity((0, 0, -9.81))
+                ball = sim.add_geometry(lf.sphere((0, 0, 0.1), 0.0075), density=1120.0)
+                sim.run(time=1.0)
+                path = sim.body_history(ball)
+
+            ``velocity`` and ``angular_velocity`` are the values at the start.
+            There is no model for a contact: the run stops with a message when
+            the body comes within about two cells of a wall or three of another body.
+            On a refined grid its level must cover the way, or the blocks go
+            with it (``refine="adaptive"``). Not with ``spring``, ``porosity``
+            or a scalar with ``buoyancy=`` (give that one ``expansion=``).
         porosity : float, optional
             Fraction eps of the volume that holds fluid, above 0 and at most 1.
             The cells with their centre in the shape become a porous zone:
@@ -2304,10 +2324,12 @@ class Simulation:
             if porosity is not None or permeability is not None or forchheimer is not None:
                 raise NotImplementedError("add_geometry: scalar= is for a solid shape; fluid flows through a "
                                           "porous one (porosity=), which has no surface that holds a value")
-            if (velocity is not None or angular_velocity is not None or spring is not None
+            if (velocity is not None or angular_velocity is not None or spring is not None or density is not None
                     or method.lower() == "ibm"):
                 raise NotImplementedError("add_geometry: scalar= is for a shape at rest, not yet for one that "
                                           'moves (velocity=, angular_velocity=, spring=) or has method="ibm"')
+        if density is not None:
+            self._check_free_body(True)
         dx = self.units.dx
         if self._drift is not None:
             raise NotImplementedError("bodies (add_geometry) cannot be used together with a "
@@ -2321,6 +2343,8 @@ class Simulation:
             place["contact_angle"] = contact_angle
         if fluid != "outside":
             place["fluid"] = fluid
+        if density is not None:
+            place["density"] = density / self.units.rho0
         if porosity is not None or permeability is not None or forchheimer is not None:
             if porosity is not None and permeability is None:
                 raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "
@@ -2346,8 +2370,9 @@ class Simulation:
             return id
         surface = self._shape_scalar(scalar, scalar_bc, method, contact_angle) if given else None
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
-        if timed and spring is not None:
-            raise ValueError("a body on a spring takes the velocity at the start, not a function")
+        moved = spring is not None or density is not None  # by the flow
+        if timed and moved:
+            raise ValueError("a body on a spring or a free one takes the velocity at the start, not a function")
         if velocity is not None or angular_velocity is not None:
             motion = self._motion(velocity, angular_velocity)
             if method.lower() == "auto":  # also when it starts from rest
@@ -2358,12 +2383,13 @@ class Simulation:
         if surface is not None:
             _set_boundary(self.solver, id, **surface)
         self._bodies = True
-        if place["method"].lower() == "ibm" or spring is not None:
+        if place["method"].lower() == "ibm" or moved:
             self._moving.add(id)
         else:
             self._surfaces[id] = shape, scale, off, fluid
         self._shape_levels(max_level)
-        if spring is not None:
+        self._free = self._free or density is not None
+        if moved:
             self._springs.append(id)
         if timed:
             self.set_body_motion(id, velocity, angular_velocity)
@@ -2495,6 +2521,12 @@ class Simulation:
                 "angular_velocity": None if w is None
                 else _np.asarray(w, dtype=_np.float64)[()] * self.units.dt}
 
+    def _check_free_body(self, free):
+        """A free body weighs with the gravity of :meth:`set_gravity`, which buoyancy= of a scalar takes for itself."""
+        if free and self._buoyancy is not None:
+            raise ValueError("a free body (density= of add_geometry) falls with the gravity of set_gravity(), and a "
+                             "scalar with buoyancy= sets another one: give the scalar expansion= and call set_gravity()")
+
     def _spring(self, spring):
         """The ``spring`` of :meth:`add_geometry` in lattice units."""
         sp, u = dict(spring), self.units
@@ -2583,7 +2615,7 @@ class Simulation:
         return _np.array(self._in_metres(self.solver.body_position(id)))
 
     def body_history(self, id: int, clear: bool = False) -> dict:
-        """Motion of the spring-mounted body ``id`` (from :meth:`add_geometry`),
+        """Motion of the body ``id`` on a spring or of a free body (from :meth:`add_geometry`),
         one row per time step since it was added (or since the last ``clear=True``), as a dict of arrays:
 
         - ``time`` (s), shape ``(steps,)``: the end of each step;
@@ -2594,7 +2626,11 @@ class Simulation:
         - ``angle`` (rad) turned since the body was added, ``angular_velocity``
           (rad/s), and ``torque`` of the fluid about the centre of the body
           during the step (3D: N m; 2D: N m per metre of depth). 2D: shape
-          ``(steps,)``, 3D: ``(steps, 3)``.
+          ``(steps,)``, 3D: ``(steps, 3)``, the angle as axis times angle
+          (0 to pi).
+
+        The force on a free body does not hold the lift of the fluid that it
+        displaces (hydrostatic): the pressure of the solver has none.
 
         On a refined grid a time step is that of the coarsest level, and force
         and torque are the mean over the step.
@@ -2773,6 +2809,7 @@ class Simulation:
             return 0.0
         if self._buoyancy is None:  # the first one fixes the direction
             self._buoyancy = b
+            self._check_free_body(self._free)
             self.solver.gravity = self.units.to_lattice(-b, "acceleration")
             return 1.0
         ref = self._buoyancy

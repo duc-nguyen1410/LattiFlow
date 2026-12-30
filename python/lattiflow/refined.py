@@ -13,7 +13,7 @@ from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _NO_VESSEL, _VTK_DEFAULT, _behind_opening, _check_porous_shape, _check_vessel, _check_wetted,
                      _damping_parts, _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint, _start_points,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
-                     _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
+                     _run_steps, _set_boundary, _free_body, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
                      initialize, load_stl)
 
 
@@ -407,7 +407,7 @@ class RefinedSolver:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside", density: float | None = None) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -458,6 +458,7 @@ class RefinedSolver:
         whole path (the run stops with the place otherwise), which
         :meth:`set_adaptive_refinement` sees to by itself. See
         :meth:`body_history`.
+        density: a free body, as in :meth:`Solver.add_geometry`.
         porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`:
         :meth:`build` marks the cells of every level whose centre is inside
         the shape with a new porous zone, where its ``geometry`` gives 0
@@ -488,6 +489,7 @@ class RefinedSolver:
         them.
         """
         _check_wetted(contact_angle, method, porosity)
+        spring = _free_body(density, spring, porosity)
         vessel = _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity)
         key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
         _combinations.adding(self, *[key] * (key is not None))
@@ -677,7 +679,7 @@ class RefinedSolver:
             if ibm:
                 _experimental("An immersed body on a refined grid in 3D")
             if spring is not None:
-                _experimental("A spring-mounted body in 3D")
+                _experimental("A body in 3D that the flow moves")
             return id
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
