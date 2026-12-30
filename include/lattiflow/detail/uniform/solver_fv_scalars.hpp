@@ -85,8 +85,10 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
     bool limited = false;
     for (const ScalarField& sc : scalars_) limited |= fv_limited(sc.scheme) || sc.bounded();
     const double out = limited ? fv_outflow() : 0.0;
+    if (fine_.r > 1) fine_.cfl = fine_.r == 2 ? fine_split<2>() : fine_split<4>();
     for (int s = 0; s < int(scalars_.size()); ++s)
-      if (scalars_[s].fv) fv_update(s, m, out);
+      if (scalars_[s].fine.data()) fine_update(s, m);
+      else if (scalars_[s].fv) fv_update(s, m, out);
     if (ice_.on) ice_corners(true);
     fv_m_prev_ = m;
     steps -= m;

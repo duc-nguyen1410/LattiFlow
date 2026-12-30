@@ -654,6 +654,7 @@ class KokkosSolver final
     CView q_wall;             // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react
     CView buoyancy[3];        // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
+    CView fine, fine_to;      // trial of a scalar on finer cells (solver_fine_scalar.hpp), or empty
   };
 
   // Scalar s has a source term or is relaxed by the sponge: its value is
@@ -1192,6 +1193,27 @@ class KokkosSolver final
   template <class Faces, class Eddy>
   void fv_update(const Faces& faces, const Eddy& eddy, int s, int m, int n);
 
+  // Trial: a finite-volume scalar on cells r times finer (solver_fine_scalar.hpp).
+  using WeightView = Kokkos::View<Real***, Kokkos::LayoutRight, DeviceT>;
+  struct FineState {
+    int r = 1;
+    double cfl = 0.0;             // largest of a fine cell over the window
+    CView c2;                     // work buffer
+    FView js;                     // mass through the lower fine faces in the window, times r^2
+    WeightView along, inverse;
+    FlagView marks;               // cells near walls, and their list (weno_inner.hpp)
+    Kokkos::View<index_t*, DeviceT> list;
+    bool rules_known = false;
+  } fine_;
+  void fine_setup(ScalarField& sc);
+  void fine_fill(const ScalarField& sc);
+  void fine_mean(const CView& fine, const CView& c);
+  template <int R>
+  double fine_split();
+  void fine_update(int s, int m);
+  std::vector<double> fine_scalar(int s) const override;
+  void set_fine_scalar(const std::vector<double>& values, int s) override;
+
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;
   double total_heat() const;
@@ -1219,6 +1241,9 @@ class KokkosSolver final
  private:
   Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fv_cells() const {
     return {{0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}};
+  }
+  Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fine_cells() const {
+    return {{0, 0, 0}, {fine_.r * cfg_.nx, fine_.r * cfg_.ny, cfg_.nz}};
   }
   // Work buffers of the finite-volume scalars (allocated by the first one).
   CView fv_c1_, fv_c2_;
@@ -1518,6 +1543,7 @@ class KokkosSolver final
 #include "lattiflow/detail/uniform/solver_bodies.hpp"
 #include "lattiflow/detail/uniform/solver_forcing.hpp"
 #include "lattiflow/detail/uniform/solver_particles.hpp"
+#include "lattiflow/detail/uniform/solver_fine_scalar.hpp"
 #include "lattiflow/detail/uniform/solver_fv_scalars.hpp"
 #include "lattiflow/detail/uniform/solver_ice.hpp"
 #include "lattiflow/detail/uniform/solver_phase.hpp"

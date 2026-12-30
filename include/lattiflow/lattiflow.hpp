@@ -979,6 +979,9 @@ class Solver {
   // fv_adaptive_window(): the m that run() would choose for the present state; margin: a
   // shorter one for a window that will be fixed, from the sum above.
   virtual void set_fv_window(int /*steps*/) { no_fv("set_fv_window"); }
+  // Internal, trial of plan 0.6.0 B5 (solver_fine_scalar.hpp): the values on the finer cells.
+  virtual std::vector<double> fine_scalar(int /*s*/) const { throw std::logic_error("fine_scalar: not here"); }
+  virtual void set_fine_scalar(const std::vector<double>&, int /*s*/) { throw std::logic_error("set_fine_scalar: not here"); }
   virtual int fv_window() const { return 0; }
   virtual int fv_adaptive_window(bool /*margin*/ = false) {
     no_fv("fv_adaptive_window");

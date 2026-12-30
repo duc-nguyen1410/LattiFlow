@@ -440,14 +440,14 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_anti(int dim, const FvAxis<Real, R> (&axis)[
 // steps. Q = rate + g . j + q(x) (set_scalar_source; j: mean flux of the cell).
 // Boundary cells copy c. Eddy: FvNoEddy or FvEddy.
 template <class Faces, class Real, class CView, class UView, class RView, class FlagView,
-          class TableView, class BcView, class Eddy = FvNoEddy>
+          class TableView, class BcView, class Eddy = FvNoEddy, class ExView = CView>
 struct ScalarStage {
   static constexpr bool kEddy = Eddy::on, kParts = Faces::parts || kEddy;
   Faces faces;
   CView c0, c, out;
   UView js;       // (x, y, z, axis): mass through the lower faces in the window
   RView r0, r1;   // density at its start and end
-  CView ex;       // mass that left through the boundaries of the cell
+  ExView ex;      // mass that left through the boundaries of the cell
   FlagView flags;
   TableView table;
   CView q;  // per-cell source, or empty

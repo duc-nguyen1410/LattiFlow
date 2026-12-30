@@ -79,6 +79,7 @@ int KokkosSolver<S, Exec, Real>::add_scalar(double diffusivity, ScalarScheme sch
     fv_ex_ = CView("lattiflow::fv_exchange", cfg_.nx, cfg_.ny, cfg_.nz);
     fv_js_ = FView("lattiflow::fv_links", cfg_.nx, cfg_.ny, cfg_.nz, S::dim);
   }
+  fine_setup(f);
   scalars_.push_back(f);
   return int(scalars_.size()) - 1;
 }
@@ -109,6 +110,7 @@ void KokkosSolver<S, Exec, Real>::set_scalar_uniform(double value, int s) {
   }
   if (sc.fv) {
     Kokkos::deep_copy(sc.c, Real(value));
+    fine_fill(sc);
     fv_reset_midpoint(sc);
     sc.have_prev = false;
     if (is_ice_salt(s)) fill_heat(true);
@@ -141,6 +143,7 @@ void KokkosSolver<S, Exec, Real>::set_scalar(const std::vector<double>& values, 
   if (sc.fv) {
     Kokkos::deep_copy(sc.c, cells_from<Real, CView, Exec>(dv, cfg_.nx, cfg_.ny, cfg_.nz,
                                                           "lattiflow::scalar_values"));
+    fine_fill(sc);
     fv_reset_midpoint(sc);
     sc.have_prev = false;
     if (is_ice_salt(s)) fill_heat(true);
