@@ -292,6 +292,10 @@ class RefinedSolver {
   virtual void add_ice(const Ice& ice, const ScalarFn& share) = 0;
   virtual std::vector<double> liquid_fraction(int level) const = 0;
   virtual double ice_needles() const { return 0.0; }  // as Solver::ice_needles
+  // Flat ice at the boundary `wall`, as Solver::add_ice with a wall, after build().
+  virtual void add_ice(const Ice& ice, CellId wall) = 0;
+  // As Solver::melting_rate, in the cells of the uniform grid of `level`, the finest or finer.
+  virtual std::vector<double> melting_rate(CellId wall, int level) = 0;
   // Scalar s resampled on the uniform grid of `level`, like density().
   virtual std::vector<double> scalar(int level, int s = 0) const = 0;
   virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (finite volumes: of rho C)

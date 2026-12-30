@@ -187,13 +187,14 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
     if (!sc.fv) continue;
     typename Weno::Source src;
     src.q = sc.reaction.op.empty() ? levels_[L].sc[s].q : levels_[L].sc[s].q_react;
-    if (levels_[L].area_flux.cells.extent(0) > 0 && sc.finer == 1) {
+    if ((levels_[L].area_flux.cells.extent(0) > 0 || flat_ice_gives(s)) && sc.finer == 1) {
       CView& q = levels_[L].sc[s].q_wall;
       if (int(q.extent(1)) != levels_[L].nblocks)
         q = CView("lattiflow::refined_fv_wall_source", Shape::cells, levels_[L].nblocks);
       if (src.q.data()) Kokkos::deep_copy(q, src.q);
       else Kokkos::deep_copy(q, Real(0));
       add_area_flux(L, s, FView(), q);
+      flat_ice_salt(L, s, q);
       src.q = q;
     }
     if (sponge_on() && sc.relax) {
@@ -209,6 +210,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::fv_step(int L) {
     else
       fv_.step(L, s, std::ldexp(sc.diffusivity, L), src, out, table_);
   }
+  fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) { return std::ldexp(flat_ice_flux(L, e.id, e.s, false), -D * L); });
   if (ice) ice_corners(true), ice_exchange();
   fv_.moved(L);
   if (finer_.r > 1) finer_.fv.moved(L);

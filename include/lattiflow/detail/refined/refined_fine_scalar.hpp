@@ -297,7 +297,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::finer_step(int L, int s, typename We
   const CutBlock<D, B> cut{r};
   finer_copy(src.q, sc.finer_q);
   const auto a = l.area_flux;
-  if (a.cells.extent(0) > 0) {  // what flux_by_area gives beside the faces: in the finer cells at the face, r times as much
+  if (a.cells.extent(0) > 0 || flat_ice_gives(s)) {  // what flux_by_area gives beside the faces: in the finer cells at the face, r times as much
     if (!sc.finer_q.data()) sc.finer_q = CView("lattiflow::finer_source", Shape::cells, l.nblocks * cut.parts());
     const CView q = sc.finer_q;
     Kokkos::parallel_for(
@@ -321,6 +321,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::finer_step(int L, int s, typename We
             }
           }
         });
+    flat_ice_salt(L, s, q);
   }
   finer_copy(src.sig, l.finer_sig);
   finer_copy(src.tf, sc.finer_tf);

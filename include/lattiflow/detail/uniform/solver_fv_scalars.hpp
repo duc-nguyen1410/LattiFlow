@@ -74,11 +74,13 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
     fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) { return m * area_flux_sum(e.id, e.s); });
     if (fv_nut_.data() != nullptr) Kokkos::deep_copy(fv_nut_, Real(0));
     if (has_boundaries_) find_near();
+    if (!flat_ice_.empty()) flat_ice_start();
     for (int k = 0; k < m; ++k) {
       flux_sum_ = k == 0 ? FluxSum::Start : FluxSum::Add;
       advance_flow(1);
       fv_add_links(k == 0);
     }
+    fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) { return flat_ice_flux(e.id, e.s, false); });
     fv_exchange();
     if (fv_nut_.data() != nullptr) fv_eddy_ = fv_largest_eddy() / m;
     if (ice_.on) ice_capacity(), ice_corners(false);
@@ -359,11 +361,12 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
   st.flags = flags_;
   st.table = table_;
   st.q = sc.reaction.op.empty() ? sc.q : sc.q_react;
-  if (area_flux_.cells.extent(0) > 0) {
+  if (area_flux_.cells.extent(0) > 0 || flat_ice_gives(s)) {
     if (!sc.q_wall.data()) sc.q_wall = CView("lattiflow::fv_wall_source", cfg_.nx, cfg_.ny, cfg_.nz);
     if (st.q.data()) Kokkos::deep_copy(sc.q_wall, st.q);
     else Kokkos::deep_copy(sc.q_wall, Real(0));
     add_area_flux(s, FView(), sc.q_wall);
+    flat_ice_salt(s, sc.q_wall, m);
     st.q = sc.q_wall;
   }
   st.bc_u = bc_u_;

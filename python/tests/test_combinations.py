@@ -48,6 +48,11 @@ def ice(s):
     s.add_ice(share, s.add_scalar(0.05), latent_heat=1.0)
 
 
+def flat_ice(s):
+    """Flat ice at the last face of the last axis, a wall that build() has put there."""
+    s.add_flat_ice(s.ice_wall, s.add_scalar(0.05), latent_heat=100.0)
+
+
 SWITCH = {
     "scalars": lambda s: s.add_scalar(0.05),
     "fv": lambda s: s.add_scalar(0.04, scheme="weno5"),
@@ -77,6 +82,7 @@ SWITCH = {
     "particles": lambda s: s.add_particles(np.full((1, s.dim), 4.5)),
     "grains": lambda s: s.add_particles(np.full((1, s.dim), 4.5), diameter=0.1, density=2.0),
     "ice": ice,
+    "flat_ice": flat_ice,
     "timed": timed_force,
     "force_formula": lambda s: s.set_body_force_field(
         lf.formula(lambda x: (1e-7 + 0.0 * x, 0.0 * x, 0.0 * x)[:s.dim])),
@@ -95,11 +101,13 @@ def build(grid, keys, dim=2, device="cpu"):
         if "ice" in keys:  # its surface must be on the finest level
             config["refine"] = [((0,) * (dim - 1) + (16 if dim == 2 else 0,), SHAPE[dim], 1)]
     s = lf.Solver(SHAPE[dim], tau=0.8, device=device, precision="double", **config)
-    if FACES & set(keys):  # the ids 1 and 2: the faces of x
+    if (FACES | {"flat_ice"}) & set(keys):  # the ids 1 and 2: the faces of x
         ids = np.zeros(s.shape, dtype=np.uint8)
         for n, key in enumerate([k for k in keys if k in FACES], 1):
             SWITCH[key](s)
             ids[0 if n == 1 else -1] = n
+        if "flat_ice" in keys:
+            s.ice_wall = ids[..., -1] = s.add_boundary("wall")
         s.geometry = ids
     for key in keys:
         if key == "adaptive" and "two_fluids" in keys:  # the blocks follow the interface: no limit of the vorticity
@@ -153,8 +161,8 @@ def test_every_pair(device, dim, grid, key, monkeypatch):
         if (grid == "regular" and "adaptive" in (key, other)) or (
                 (grid, dim) == ("refined", 3) and "two_fluids" in (key, other)):  # not there at all
             continue
-        if "ice" in (key, other) and {key, other} & ({"scalars", "fv", "finer"} | ({"source", "reaction"} if grid == "refined" else set())):
-            continue  # no scalars but the temperature and the salt (test_ice.py)
+        if "ice" in (key, other) and {key, other} & ({"scalars", "fv", "finer"} | ({"source", "reaction", "flat_ice"} if grid == "refined" else set())):
+            continue  # no scalars but the temperature and the salt (test_ice.py, test_flat_ice.py)
         no = row(grid, key, other, dim)
         for keys in ([key, other], [other, key]):
             try:

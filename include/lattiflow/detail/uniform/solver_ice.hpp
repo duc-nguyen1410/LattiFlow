@@ -35,6 +35,7 @@ void KokkosSolver<S, Exec, Real>::add_ice(const Ice& p, const std::vector<double
     if (!ok) throw std::invalid_argument(std::string("lattiflow::add_ice: ") + what);
   };
   need(!ice_.on, "the solver has ice already; give all of it in one call");
+  need(flat_ice_.empty(), "flat ice and ice of a region do not work together yet");
   need(p.latent_heat > 0.0, "latent_heat must be > 0");
   need(p.conductivity > 0.0, "conductivity must be > 0");
   need(p.heat_capacity > 0.0, "heat_capacity must be > 0");

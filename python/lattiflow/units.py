@@ -563,6 +563,7 @@ class Simulation:
             self._pads = [(o, o) for o in self.origin]  # boundary layers below and above
         self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
+        self._flat_ice = set()  # the faces of add_ice()
         self._bodies = False
         self._zones = False    # add_geometry made a porous zone
         self._acceleration = False    # the uniform body force was given as an acceleration
@@ -2979,12 +2980,14 @@ class Simulation:
         away, so its shape follows from the run. The ice does not move and is a no-slip wall for the
         flow; heat goes through it.
 
+        With the name of a face in place of ``region`` the ice is flat and stays there (below).
+
         Parameters
         ----------
-        region : function
+        region : function or str
             Where the ice is at the start: a function of the position (m), given arrays, that is
             true in the ice, e.g. ``lambda x, y: y > 0.8``, or the share of ice in each cell, 0 to 1.
-            An array of shape ``shape`` works too.
+            An array of shape ``shape`` works too. Or one face of the box, e.g. ``"z+"``: flat ice.
         temperature : int or str
             The scalar that is the temperature (its number or its name), added with
             :meth:`add_scalar` with the lattice scheme. Its diffusivity is that of the water.
@@ -3019,6 +3022,24 @@ class Simulation:
         melting itself uses the share of water in the cell. With a conductivity other than 1 the front is
         first-order accurate. Strong freezing of salt water makes needles of ice that the grid does not
         resolve; :meth:`run` warns then, and only averages over them are useful.
+
+        **Flat ice.** ``sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)``
+        makes that wall the surface of ice that melts so slowly that it does not move. In every cell beside it the
+        temperature and the salinity on the surface follow from the melting there: the surface is at the
+        melting point, the heat from the water melts the ice, and the melt water has no salt.
+        :meth:`melting_rate` gives the speed of the melting, :meth:`scalar_flux` with the id that
+        ``sim.set_boundary("z+", "wall")`` returns the heat and the salt that the wall gives. One call per
+        face. The face stays a wall at rest without a value or a flux for these two scalars.
+
+        - Good for water up to about 1 K above the melting point. In warmer water the ice moves too
+          fast for this, then give a ``region``.
+        - The volume of the melt water is not added, and no heat goes into the ice
+          (``conductivity`` and ``heat_capacity`` stay 1).
+        - The layer of fresh water at the ice is much thinner than that of the heat, and the grid must
+          resolve it: compare two grids. ``finer=`` of :meth:`add_scalar` helps.
+        - Prefer ``precision="double"``: in single precision the heat and the salt of a run were off by
+          0.01 to 0.3 % in tests.
+        - Not with ``turbulent_prandtl``, ice of a region, two fluids or the adjoint.
         """
         slope = 0.0
         if callable(melting_point):
@@ -3027,6 +3048,15 @@ class Simulation:
             if abs(at[2] - at[0] + 40 * slope) > 1e-6 * abs(40 * slope) or slope < 0:
                 raise ValueError("add_ice: melting_point must be a number or a falling straight line of the salinity, "
                                  "e.g. lambda S: -0.057 * S")
+        if isinstance(region, str):
+            self._face(region)
+            if region not in self._faces:
+                self.set_boundary(region, "wall")  # its own id: the walls that nobody set share one
+            self.solver.add_flat_ice(self._faces[region][0], self._scalar_index(temperature), latent_heat=latent_heat,
+                                     melting_point=melting_point, conductivity=conductivity, heat_capacity=heat_capacity,
+                                     salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
+            self._flat_ice.add(region)
+            return
         if self._refined:
             self._freezes = True
             if self._following is not None:
@@ -3043,6 +3073,21 @@ class Simulation:
                             latent_heat=latent_heat, melting_point=melting_point,
                             conductivity=conductivity, heat_capacity=heat_capacity,
                             salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
+
+    def melting_rate(self, face: str) -> _np.ndarray:
+        """How fast the flat ice at ``face`` (:meth:`add_ice` with the name of a face) melts now: the thickness that
+        it loses per time (m/s), negative where water freezes, in every cell of the face. The array has the shape of
+        the box without the axis of the face; refined grid: in the cells of the finest level::
+
+            sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)
+            ...
+            rate = sim.melting_rate("z+")       # (nx, ny)
+            mean = rate.mean() * 86400          # m per day"""
+        if face not in self._flat_ice:
+            raise ValueError(f"melting_rate: no flat ice at {face!r}; call add_ice({face!r}, ...) first")
+        axis, at = self._face(face)
+        rate = self._cells(self.solver.melting_rate(self._faces[face][0]), self.levels - 1)
+        return rate.take(at, axis=axis) * self.units.dx / self.units.dt
 
     def liquid_fraction(self, level: int | None = None) -> _np.ndarray:
         """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`).

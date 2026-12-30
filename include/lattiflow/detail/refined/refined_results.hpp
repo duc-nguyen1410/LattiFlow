@@ -373,6 +373,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::values_on_device(int L, int what,
     const ValuesView& d) const {
   if (what == kViscosity) return viscosity_values(L, d);
   if (what == kWater) return ice_values(L, -1, d);
+  if (what <= kMelting) return melting_values(L, CellId(kMelting - what), d);
   if (two_.on && what >= 0) return phase_values(L, what, d);
   {
     const Level& l = levels_[L];

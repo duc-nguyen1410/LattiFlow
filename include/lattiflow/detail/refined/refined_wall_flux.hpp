@@ -131,6 +131,7 @@ double RefinedKokkosSolver<S, Exec, Real, B>::scalar_flux(CellId id, int s) {
   const BcEntry<Real>& e = table_host_(id);
   require_wall_at_rest(e.type, e.ux != Real(0) || e.uy != Real(0) || e.uz != Real(0) || e.profile, id);
   find_area_flux();
+  find_flat_ice();
   const bool fv = scalars_[s].fv;
   auto r = std::find_if(fluxes_.entries.begin(), fluxes_.entries.end(),
                         [&](const FluxRecord::Entry& k) { return k.id == id && k.s == s; });
@@ -141,7 +142,7 @@ double RefinedKokkosSolver<S, Exec, Real, B>::scalar_flux(CellId id, int s) {
   if (r->end == time_step_) return r->sum / r->steps;
   double sum = 0;
   for (int L = 0; L < num_levels(); ++L) {
-    double now = area_flux_sum(L, id, s);
+    double now = area_flux_sum(L, id, s) + flat_ice_flux(L, id, s, true);
     if (fv && scalars_[s].finer > 1) {
       const auto& l = finer_.fv.levels[L];
       const int r = finer_.r;
