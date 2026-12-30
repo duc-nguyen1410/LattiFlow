@@ -121,6 +121,9 @@ These are properties of the methods as implemented. They are not errors in the c
 - On a GPU, `compute_moments` writes with a strided layout and is about 3 times slower than it
   could be.
 - IBM: three full-grid arrays are zeroed each step, and there are host-to-device copies per step.
+- Porous zones on a GPU (A100, 160³ cells, double precision): the step takes 1.09 ms where the zone fills the box and 1.44 to
+  1.80 ms with a zone whose two faces cross it, against 0.94 ms without a zone (0.4.0: 0.95 to 0.99 ms, with a wrong pressure at the
+  faces). The work at the faces costs this, most where they are normal to x.
 - VTK output reorders the data in a serial loop on the host.
 - `memory_bytes()` does not count the IBM arrays. `add_scalar` checks the free GPU memory first; on a
   refined grid the check is made when the grid is built, with the scalars added before, and not for a
