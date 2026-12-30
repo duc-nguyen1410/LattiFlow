@@ -77,6 +77,30 @@ def test_front_of_ice_that_conducts_as_real_ice(freezing):
     assert np.abs(off).max() < 0.5
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim, capacity", [(2, 0.5), (3, 0.5), (2, 1.0), (2, 1.5)])
+def test_steady_layer_of_ice(dim, capacity, device):
+    """Ice of conductivity 2 between water and a cold plate: the front at a third of the height, the same heat through both plates in every step."""
+    sim = lf.Simulation((4 / 24,) * (dim - 1) + (1.0,), ref_length=1.0, cells=24, ref_velocity=1.0, viscosity=0.03, lattice_velocity=0.05,
+                        periodic=(True,) * (dim - 1) + (False,), device=device)
+    T, face = sim.add_scalar(0.03), "xyz"[dim - 1]
+    low = sim.set_boundary(face + "-", "wall", scalar=1.0, scalar_bc="value")
+    top = sim.set_boundary(face + "+", "wall", scalar=-1.0, scalar_bc="value")
+    sim.set_scalar(lambda *p: np.where(p[-1] > 0.5, -0.5, 0.5))
+    sim.add_ice(lambda *p: p[-1] > 0.5, temperature=T, latent_heat=0.5, conductivity=2.0, heat_capacity=capacity)
+    sim.scalar_flux(low, T), sim.scalar_flux(top, T)
+    sim.run(time=60.0)
+    exact, flux = 0.03 * 3 * (4 / 24) ** (dim - 1), []
+    for _ in range(4):
+        sim.run(steps=1)
+        flux.append((sim.scalar_flux(low, T) / exact, -sim.scalar_flux(top, T) / exact))
+    front = sim.liquid_fraction()[(0,) * (dim - 1)].sum() / 24
+    print("flux over the exact one", flux, "front", front, "exact", 1 / 3, "T", sim.scalar(T).min(), sim.scalar(T).max())
+    assert np.ptp(flux, axis=0).max() < 1e-3 and np.abs(np.array(flux) - 1).max() < 0.05
+    assert abs(front - 1 / 3) < 1 / 24
+    assert sim.scalar(T).min() > -1 and sim.scalar(T).max() < 1
+
+
 LEWIS = 10.0
 
 

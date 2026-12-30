@@ -7,7 +7,9 @@
 //   water    H = L + T                 phi = 1, T > Tm
 // H grows with T and phi, so H gives both (heat_state()). The populations of the temperature sum to H; the
 // equilibrium holds T and the rest population the difference:
-//   h_i^eq = w_i T (1 + c_i.j / c_s^2) (i > 0),  h_0^eq = H - (1 - w_0) T.
+//   h_i^eq = w_i T (a + c_i.j / c_s^2) (i > 0),  h_0^eq = H - a (1 - w_0) T,  a = min(1, r).
+// With a = 1 the rest population of ice, (r - 1 + w_0) T, is negative for r < 1 - w_0 (real ice: r = 0.5), and a
+// pattern that changes sign from cell to cell and from step to step grows.
 // Two relaxation rates: the odd one sets the conductivity k = phi + (1 - phi) k_ice (times the diffusivity
 // of the water), the even one follows from Lambda = 1/4.
 // Ice cells are wall cells at rest for the flow (id ice_.id); heat streams through them.
@@ -26,6 +28,7 @@ namespace lattiflow::detail {
 template <class Real>
 struct IceLaw {
   Real tm, latent, capacity, conductivity, diffusivity, slope;
+  Real part = Kokkos::min(Real(1), capacity);  // a at the top
   KOKKOS_FORCEINLINE_FUNCTION void state(Real H, Real a, Real& T, Real& phi) const {
     const Real d = H - tm;
     if (a > Real(0)) {
@@ -51,7 +54,7 @@ struct IceLaw {
   }
   // tau - 1/2 of the odd part, cs2 of the scalar lattice
   KOKKOS_FORCEINLINE_FUNCTION Real odd(Real phi, Real cs2) const {
-    return diffusivity * (phi + (Real(1) - phi) * conductivity) / cs2;
+    return diffusivity * (phi + (Real(1) - phi) * conductivity) / (part * cs2);
   }
 };
 // A cell becomes ice below kIceClose and water above kIceOpen, so it does not change in every step.
@@ -60,9 +63,9 @@ constexpr double kIceClose = 0.45, kIceOpen = 0.55;
 constexpr double kIceSalt = 0.05;
 
 template <class SS, class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real ice_feq(int i, Real H, Real T, Real jx, Real jy, Real jz, Real ref) {
-  if (i == 0) return H - Real(1.0 - SS::w(0)) * T;
-  return scalar_feq<SS>(i, T, jx, jy, jz, ref);
+KOKKOS_FORCEINLINE_FUNCTION Real ice_feq(int i, Real part, Real H, Real T, Real jx, Real jy, Real jz, Real ref) {
+  if (i == 0) return H - part * Real(1.0 - SS::w(0)) * T;
+  return scalar_feq<SS>(i, T, jx, jy, jz, ref) - (Real(1) - part) * Real(SS::w(i)) * T;
 }
 
 template <class S, class Exec, class Real>
@@ -167,7 +170,7 @@ void KokkosSolver<S, Exec, Real>::fill_heat(bool salt) {
           law.state(H, a, T, phi);
         c(x, y, z) = T;
         for (int i = 0; i < SS::Q; ++i)
-          h(x, y, z, i) = ice_feq<SS>(i, H, T, Real(0), Real(0), Real(0), Real(0));
+          h(x, y, z, i) = ice_feq<SS>(i, law.part, H, T, Real(0), Real(0), Real(0), Real(0));
       });
   Kokkos::fence();
 }
@@ -345,7 +348,7 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
           const CellId there = flags(xs, ys, zs);
           beside = beside || is_boundary(there);
           p[i] = is_boundary(there) && there != ice
-                     ? scalar_boundary<SS>(i, s, table(there), [&](int k) { return Real(in(x, y, z, k)); })
+                     ? scalar_boundary<SS>(i, s, table(there), [&](int k) { return Real(in(x, y, z, k)); }, law.part)
                      : Real(in(xs, ys, zs, i));
           H += p[i];
         }
@@ -359,7 +362,8 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
         const Real wm = Real(1) / (odd + Real(0.5)), wp = Real(1) / (Real(0.25) / odd + Real(0.5));
         for (int i = 0; i < SS::Q; ++i) {
           const int o = SS::opp(i);
-          const Real d = p[i] - ice_feq<SS>(i, H, T, jx, jy, jz, ref), b = p[o] - ice_feq<SS>(o, H, T, jx, jy, jz, ref);
+          const Real d = p[i] - ice_feq<SS>(i, law.part, H, T, jx, jy, jz, ref),
+                     b = p[o] - ice_feq<SS>(o, law.part, H, T, jx, jy, jz, ref);
           out(x, y, z, i) = p[i] - Real(0.5) * (wp * (d + b) + wm * (d - b));
         }
         c(x, y, z) = T;

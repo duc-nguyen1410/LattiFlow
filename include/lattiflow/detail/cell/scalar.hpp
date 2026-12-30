@@ -48,19 +48,19 @@ KOKKOS_FORCEINLINE_FUNCTION Real scalar_feq(int i, Real c, Real jx, Real jy, Rea
 }
 
 // Incoming scalar population i at a fluid cell whose upstream neighbour is
-// boundary `e` (formulas at the top). h_own(k): this cell's h*_k.
+// boundary `e` (formulas at the top). h_own(k): this cell's h*_k. part: factor on the weights (ice, IceLaw::part).
 template <class SS, class Real, class OwnH>
 KOKKOS_FORCEINLINE_FUNCTION Real scalar_boundary(int i, int s, const BcEntry<Real>& e,
-                                                 const OwnH& h_own) {
+                                                 const OwnH& h_own, Real part = Real(1)) {
   const int type = e.scalar_type[s];
   // Outflow: first-order zero gradient. Linear extrapolation from the next
   // cell inward was tried and was less accurate near outlet corners.
   if (type == kScOutflow) return h_own(i);
   if (type == kScValue)
-    return -h_own(SS::opp(i)) + Real(2) * Real(SS::w(i)) * e.scalar_value[s];
+    return -h_own(SS::opp(i)) + Real(2) * Real(SS::w(i)) * part * e.scalar_value[s];
   if (type == kScFlux) return h_own(SS::opp(i)) + e.scalar_value[s];
   if (type == kScRobin) {
-    const Real w2 = Real(2) * Real(SS::w(i)), h = e.scalar_transfer[s];
+    const Real w2 = Real(2) * Real(SS::w(i)) * part, h = e.scalar_transfer[s];
     return ((w2 - h) * h_own(SS::opp(i)) + w2 * h * e.scalar_value[s]) / (w2 + h);
   }
   return h_own(SS::opp(i));  // zero flux

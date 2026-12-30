@@ -33,9 +33,10 @@ double KokkosSolver<S, Exec, Real>::sum_wall_faces(CellId id, const Through& thr
 template <class S, class Exec, class Real>
 double KokkosSolver<S, Exec, Real>::lattice_wall_flux(CellId id, int s, const FView& h) const {
   const TableView table = table_;
+  const Real part = is_ice(s) ? ice_law().part : Real(1);
   return sum_wall_faces(id, KOKKOS_LAMBDA(int x, int y, int z, int i) {
     const auto own = [&](int k) { return Real(h(x, y, z, k)); };
-    return double(scalar_boundary<SS, Real>(i, s, table(id), own)) - double(own(SS::opp(i)));
+    return double(scalar_boundary<SS, Real>(i, s, table(id), own, part)) - double(own(SS::opp(i)));
   }, true);
 }
 
