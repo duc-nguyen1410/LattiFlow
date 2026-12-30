@@ -1198,6 +1198,33 @@ the half turn takes 5.4 % longer than that with $a = 8$ cells and 2.8 % longer w
 its markers, as every body of this method, and the error halves with the cells. A box of 24 $a$ (5.8 %) and a Reynolds number of 0.02 (4.5 %)
 change little at $a = 8$. $\omega$ stays within 0.03 $G$ and 0.017 $G$ of Jeffery's equation.
 
+**A free body** (`density`). With the density ratio $s = \rho_b/\rho$, the volume $V$ and the moment of inertia
+$\mathbf I$ about the centre of mass (from the polygon or the triangles, density the same everywhere)
+
+$$
+s\rho V\,\dot{\mathbf v} = \mathbf F_h + (s - 1)\rho V\,\mathbf g, \qquad
+\frac{d}{dt}(\mathbf I\,\boldsymbol\omega) = \mathbf T_h .
+$$
+
+The pressure of the solver holds no hydrostatic part, so $\mathbf F_h$ has no lift and the weight is that less the
+weight of the displaced fluid. In 3D $\mathbf I = \mathbf Q\,\mathbf I_0\,\mathbf Q^T$ turns with the rotation
+$\mathbf Q$ of the body; $\mathbf I^{n+1}$ and $\boldsymbol\omega^{n+1}$ are found by four repetitions, which keeps
+$\mathbf I\boldsymbol\omega$ without a torque. The run stops when the delta function of a marker reaches a boundary cell or a
+marker comes within 3 cells of the marker of another body: no contact model.
+
+Checks (`test_free_bodies.py`): in a periodic box the body and the fluid outside keep $(s-1)\rho V\mathbf g\,t$ to 0.2 % along $\mathbf g$ (cylinder,
+$s$ of 0.5 and 2). A brick $10^6$ times heavier than the fluid that tumbles about its middle axis follows Euler's equations, the rotation to
+0.002 after 12 rad. A sphere of 15 mm and 1120 kg/m³ that starts 120 mm above the bottom of a closed box of
+100 × 100 × 160 mm (ten Cate et al. 2002), largest speed in m/s:
+
+| Fluid | measured, end speed | measured, largest | 9 cells per diameter | 12 cells | 18 cells |
+|---|---|---|---|---|---|
+| 970 kg/m³, 0.373 Pa s, Re 1.4 | 0.038 | 0.036 | 0.0332 | 0.0339 | not run |
+| 960 kg/m³, 0.058 Pa s, Re 30 | 0.128 | 0.120 | 0.1146 | 0.1171 | 0.1197 |
+
+The measured values are those of Table 1 of arXiv:2601.19804, which cites the paper: $u_t$, and $u_t$ times its $u_{max}/u_t$ (0.95 and
+0.94). The speed rises with the cells, about in first order: a coarse body acts larger than it is.
+
 **Sound inside the body.** The fluid inside can slosh: sound runs to and fro in it, with
 a period of about $2\pi R / (1.84\,c_s)$ for a cylinder of radius $R$ (71 steps at
 $R = 12$). Through the smooth edge of $\chi$ the body feels a little of it, and a light body
@@ -2002,6 +2029,9 @@ quantities.
   method-based large eddy simulation. *J. Turbulence* 19, 1051–1076.
   doi:10.1080/14685248.2018.1540879 (title, authors, year, DOI checked;
   volume and pages unverified).
+- Jeffery G. B. (1922) The motion of ellipsoidal particles immersed in a viscous
+  fluid. *Proc. R. Soc. Lond. A* 102, 161. (Title, year, DOI
+  10.1098/rspa.1922.0078 checked; the equation of an elliptic cylinder from memory.)
 - Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
   Practice.* Springer. (General reference for §1–§6.)
 - Lallemand P., Luo L.-S. (2000) Theory of the lattice Boltzmann method:
@@ -2059,6 +2089,10 @@ quantities.
   Boltzmann method. *Phys. Rev. E* 48, 4823.
 - Smagorinsky J. (1963) General circulation experiments with the primitive
   equations. *Mon. Weather Rev.* 91, 99. (Checked.)
+- ten Cate A., Nieuwstad C. H., Derksen J. J., Van den Akker H. E. A. (2002) Particle
+  imaging velocimetry experiments and lattice-Boltzmann simulations on a single sphere
+  settling under gravity. *Phys. Fluids* 14, 4012. (DOI 10.1063/1.1512918; measured
+  speeds read in Table 1 of arXiv:2601.19804.)
 - Uhlmann M. (2005) An immersed boundary method with direct forcing for the
   simulation of particulate flows. *J. Comput. Phys.* 209, 448. (DOI
   10.1016/j.jcp.2005.03.017; eq. 13 and the density-ratio limits of §4 read

@@ -29,6 +29,9 @@ All notable changes to LattiFlow are listed here. The format follows
   against turning (default 0: it turns freely), alone or together with a shift (`mass=`, `stiffness=`, `dof=`). `body_history()` has
   `angle`, `angular_velocity` and `torque` too. Regular and refined grids, adaptive refinement and checkpoints included; not for porous
   shapes. C++: `SpringMount::inertia`, `SpringMount::torsion`.
+- Bodies that fall or rise freely, in 2D and 3D: `add_geometry(shape, density=1120.0)` (kg/m³) with the gravity of `set_gravity()`. The
+  body shifts and turns by its weight and the force of the fluid, about every axis in 3D; `body_history()` returns the path. No model
+  for contact: the run stops with a message within about two cells of a wall or three of another body. C++: `GeometryOptions::density`.
 
 ### Fixed
 

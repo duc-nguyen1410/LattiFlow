@@ -258,6 +258,9 @@ the displaced fluid) in place of `mass`, `reduced_velocity` U/(f_n D) with `U`
 in m/s and `D` in m in place of `stiffness`, and the damping ratio
 `damping` = c/(2 √(k m)) in place of `damping_coefficient`.
 
+In place of `spring`, `density=` (kg/m³) makes a free body that falls or rises with the
+gravity of `set_gravity` (m/s²): [Bodies](user-guide/bodies.md#bodies-that-fall-or-rise-freely).
+
 `body_history(id)` returns the motion, one row per time step: `"time"` (s),
 `"displacement"` (m), `"velocity"` (m/s), `"force"` (N, in 2D N/m), `"angle"` (rad),
 `"angular_velocity"` (rad/s) and `"torque"` about the centre (N m, in 2D N).

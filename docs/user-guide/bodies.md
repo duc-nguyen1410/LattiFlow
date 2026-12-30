@@ -159,6 +159,23 @@ The body obeys I a'' + c_t a' + k_t a = T with the angle a since it was added, t
 torque T of the fluid and c_t = 2 ζ √(k_t I) (`damping` = ζ). With `mass`, `stiffness`
 and `dof` as well it shifts and turns. The centre is that of its surface.
 
+### Bodies that fall or rise freely
+
+With `density` in place of a spring the body is free. It moves by its weight, less
+that of the fluid it displaces, and by the force and torque of the fluid:
+
+```python
+sim.set_gravity((0, 0, -9.81))
+ball = sim.add_geometry(lf.sphere((0.05, 0.05, 0.1275), 0.0075), density=1120.0)  # kg/m3
+sim.run(time=1.0)
+z = sim.body_history(ball)["displacement"][:, 2]
+```
+
+It turns about its centre of mass, in 3D about every axis. The density is the same
+everywhere in the body; `velocity` and `angular_velocity` are those at the start.
+There is no model for a contact: the run stops with a message when the body comes
+within about two cells of a wall or three of another body.
+
 `lattiflow.Simulation` takes the same arguments in your own units: `velocity` in
 m/s, `angular_velocity` in rad/s, and `spring` with `mass`, `stiffness` and
 `damping_coefficient` in SI units, per metre of depth in 2D
