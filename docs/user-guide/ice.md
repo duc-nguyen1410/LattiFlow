@@ -336,7 +336,8 @@ yet.
   two plates.
 - **A run with salt** cannot be saved and restarted on a regular grid. On a refined grid it can.
 - **Ice of a region on a refined grid** does not work with `finer=` for the salt, a sponge layer, a drag, a rotation, and a force
-  that differs from cell to cell, such as that of [water that is heaviest at 4 °C](#fresh-water-is-heaviest-at-4-c).
+  or a buoyancy that differs from cell to cell, such as the force of [water that is heaviest at
+  4 °C](#fresh-water-is-heaviest-at-4-c).
 - **Ice of a region** does not work in one run with other scalars, two fluids, bodies with interpolated walls (take `method="staircase"`), bodies
   that move, porous zones, particles, a source of the temperature, the adjoint and `lattiflow.ecs`. All pairs:
   [what works together](combinations.md).
