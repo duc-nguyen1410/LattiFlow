@@ -100,6 +100,22 @@ Ada, double precision:
 | 256 | 0.0893 | 0.0920 | 0.221 | 95 s |
 | 256, the salt 2 times finer | 0.0892 | 0.0920 | 0.224 | 246 s |
 
+Or blocks that follow the salt (`set_adaptive_refinement(scalars={"S": 0.1})`)? A thin layer of heavy salt sinks into fresh water, box 2 x 1, viscosity 0.0005,
+salt 100 times slower, 1.5 units of time; one run each on an NVIDIA A30, double precision. Difference: root mean square of the salinity
+beside the first row, on 256 cells across the height, the salinity between 0 and 1:
+
+| Cells across the height | Run time | Difference |
+|---|---|---|
+| 1024 | 22.2 s | |
+| 512, the salt 2 times finer | 4.9 s | 0.0003 |
+| 512 | 3.1 s | 0.0006 |
+| 256 | 0.5 s | 0.0050 |
+| 256, blocks up to 1024 follow the salt | 14.4 s | 0.0003 |
+| 256, blocks up to 512, the salt 2 times finer | 8.7 s | 0.0004 |
+
+Here the blocks save a third of the time of fine cells everywhere, and finer cells for the salt alone save more than three quarters. Looking for new blocks 4 times
+less often gives 13.2 s in place of 14.4 s, so the default of `every` stays.
+
 ## Limits
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
