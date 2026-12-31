@@ -90,7 +90,7 @@ void KokkosSolver<S, Exec, Real>::check_ice(const char* what) const {
   for (const int s : used) {
     if (s < 0 || !no.empty()) continue;
     if (scalars_[s].prandtl > 0.0) no = "an eddy diffusivity";
-    else if (source_on(s)) no = "a source, a sponge, a reaction or a formula that reads a scalar";
+    else if (source_term(s)) no = "a source, a sponge, a reaction or a viscosity formula that reads a scalar";
   }
   if (!no.empty())
     throw std::logic_error(std::string("lattiflow::") + what + ": ice does not support " + no + " yet");
@@ -372,7 +372,8 @@ long long KokkosSolver<S, Exec, Real>::ice_step(const Force& F) {
   return changed;
 }
 
-// New ids: water that appears is at rest, with the mean density of the water beside it.
+// New ids: water that appears is at rest, with the mean density of the water beside it. A force from a formula
+// goes on from its last values there (force_in_cell()).
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::ice_change() {
   const FView f = f_;
@@ -381,6 +382,9 @@ void KokkosSolver<S, Exec, Real>::ice_change() {
   const CView water = ice_.phi, held = ice_.salt;
   const CView c = salted ? scalars_[ice_.law.salt].c : CView(), c_prev = salted ? scalars_[ice_.law.salt].c_prev : CView();
   const FineCells<S::dim, CView> fine{salted ? scalars_[ice_.law.salt].fine : CView(), fine_.r};
+  ForceArrays<CView> g;
+  for (int k = 0; k < S::dim; ++k) g.force[k] = force_field_[k], g.prev[k] = force_prev_[k], g.prev2[k] = force_prev2_[k];
+  const bool forced = force_prev_[0].data() != nullptr;
   const CellId ice = ice_.id;
   const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
   Kokkos::parallel_for(
@@ -389,7 +393,7 @@ void KokkosSolver<S, Exec, Real>::ice_change() {
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
         if (flags(x, y, z) != ice || next(x, y, z) == ice) return;
         const Upstream<S> up(x, y, z, nx, ny, nz);
-        double sum = 0;
+        double sum = 0, push[3] = {0, 0, 0}, last[3] = {0, 0, 0}, last2[3] = {0, 0, 0};
         int n = 0;
         for (int i = 1; i < S::Q; ++i) {
           int xs, ys, zs;
@@ -397,8 +401,15 @@ void KokkosSolver<S, Exec, Real>::ice_change() {
           if (is_boundary(flags(xs, ys, zs))) continue;
           ++n;
           for (int k = 0; k < S::Q; ++k) sum += double(f(xs, ys, zs, k));
+          for (int k = 0; forced && k < S::dim; ++k)
+            push[k] += g.force[k](xs, ys, zs), last[k] += g.prev[k](xs, ys, zs), last2[k] += g.prev2[k](xs, ys, zs);
         }
         const double rho = n > 0 ? sum / n : 1.0;
+        for (int k = 0; forced && k < S::dim; ++k) {
+          const double one = 1.0 / Kokkos::max(n, 1);
+          g.force[k](x, y, z) = Real(push[k] * one), g.prev[k](x, y, z) = Real(last[k] * one);
+          g.prev2[k](x, y, z) = Real(last2[k] * one);
+        }
         for (int k = 0; k < S::Q; ++k) f(x, y, z, k) = Real(S::w(k) * rho);
         if (!salted) return;
         c(x, y, z) = c_prev(x, y, z) = Real(held(x, y, z) / (rho - 1.0 + water(x, y, z)));
