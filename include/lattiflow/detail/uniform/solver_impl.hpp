@@ -668,7 +668,8 @@ class KokkosSolver final
 
   // Scalar s has a source term or is relaxed by the sponge: its value is
   // C = sum_i h_i + Q/2 and is kept per cell in ScalarField::c (scalar.hpp).
-  bool source_on(int s) const;
+  bool source_on(int s) const { return source_term(s) || force_reads(s); }
+  bool source_term(int s) const;  // the same without a force that reads its value
   // A reaction of a lattice scalar, which its kernel solves; those of finite-volume scalars: fv_react().
   bool reacts(int s) const { return !scalars_[s].fv && !scalars_[s].reaction.op.empty(); }
   bool any_reaction() const {

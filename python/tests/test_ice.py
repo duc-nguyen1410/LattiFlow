@@ -173,14 +173,14 @@ def test_finer_cells_for_the_salt_help_the_front(device, monkeypatch):
     assert 0 < off[1] < 0.9 * off[0]
 
 
-def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1, scheme="weno5", cells=None, **options):
+def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1, scheme="weno5", cells=None, lift=1.0, **options):
     """Salt water between a plate and ice, insulated for salt: a flow melts or freezes."""
     n = cells or (32 if dim == 2 else 16)
     sim = lf.Simulation((2.0, 1.0) if dim == 2 else (1.0, 1.0, 1.0), ref_length=1.0, cells=n, ref_velocity=1.0, viscosity=0.003, lattice_velocity=0.05,
                         periodic=(True,) * (dim - 1) + (False,), device=device, precision=precision, **options)
     up = (0.0,) * (dim - 1)
-    T = sim.add_scalar(0.003, name="T", buoyancy=up + (1.0,))
-    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5,), scheme=scheme, finer=finer)
+    T = sim.add_scalar(0.003, name="T", buoyancy=up + (lift,))
+    S = sim.add_scalar(0.0003, name="S", buoyancy=up + (-0.5 * lift,), scheme=scheme, finer=finer)
     face = "xyz"[dim - 1]
     sim.set_boundary(face + "-", "wall")
     sim.set_boundary(face + "+", "wall")
@@ -291,6 +291,45 @@ def test_heat_is_kept_while_a_flow_melts_the_ice(dim, device):
     assert sim.scalar(0).min() > -0.05 and sim.scalar(0).max() < 2.05
     u, ice = sim.velocity(), sim.liquid_fraction() < 0.45
     assert ice.any() and np.abs(u[:, ice]).max() == 0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("refine", [None, [((0.0, 0.25), (1.0, 0.75), 1)]], ids=["regular", "box"])
+def test_a_velocity_set_after_the_ice_keeps_the_heat(refine, device):
+    more = {} if refine is None else dict(refine=refine)
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.01, periodic=(True, False), device=device, **more)
+    sim.add_scalar(0.01, name="T")
+    sim.set_boundary("y-", "wall")
+    sim.set_boundary("y+", "wall")
+    sim.set_scalar(lambda x, y: np.where(y > 0.5, -0.5, 1.0), "T")
+    sim.add_ice(lambda x, y: y > 0.5, "T", latent_heat=4.0)
+    heat, water, T = sim.solver.total_scalar(0), sim.liquid_fraction(), sim["T"]
+    sim.set_velocity(lambda x, y: (np.where(y < 0.5, 0.1, 0.0), 0.0 * y))
+    assert sim.solver.total_scalar(0) == pytest.approx(heat, rel=1e-12)
+    np.testing.assert_allclose(sim["T"], T, atol=1e-12)
+    sim.run(steps=1)
+    np.testing.assert_allclose(sim.liquid_fraction(), water, atol=1e-2)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("finer", [1, 2])
+def test_a_formula_of_temperature_and_salt_drives_the_flow(finer, device):
+    """The buoyancy of the scalars, written as a formula: nearly the same flow and melting (the formula takes the values of the step
+    before, the buoyancy those of this step), and heat and salt are kept."""
+    seen = []
+    for formula in (False, True):
+        sim = salty(device, finer=finer, lift=0.0 if formula else 1.0)
+        if formula:
+            sim.set_body_force_field(acceleration=lf.formula(lambda T, S: (0.0, T - 0.5 * S)))
+        heat, salt, water = sim.solver.total_scalar(0), sim.solver.total_scalar(1), sim.liquid_fraction().sum()
+        sim.run(time=3.0)
+        assert sim.solver.total_scalar(0) == pytest.approx(heat, rel=1e-11)
+        assert sim.solver.total_scalar(1) == pytest.approx(salt, rel=1e-11)
+        seen.append((sim.velocity(), sim["T"], sim.liquid_fraction().sum() - water))
+    print("speed", np.abs(seen[0][0]).max(), "differences", np.abs(seen[1][0] - seen[0][0]).max(), np.abs(seen[1][1] - seen[0][1]).max(), "melted", seen[0][2], seen[1][2])
+    assert np.abs(seen[0][0]).max() > 0.1 and seen[0][2] > 5
+    np.testing.assert_allclose(seen[1][0], seen[0][0], atol=0.02 * np.abs(seen[0][0]).max())
+    assert seen[1][2] == pytest.approx(seen[0][2], rel=0.01)
 
 
 def test_ice_at_rest_is_a_wall():

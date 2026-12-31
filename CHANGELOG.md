@@ -16,6 +16,7 @@ All notable changes to LattiFlow are listed here. The format follows
   follows the surface of the ice; with boxes refine the region where ice melts or freezes, because the surface must stay on the finest level. A run warns when strong freezing makes needles of ice that the grid does not resolve.
   Melting under convection against two papers at a Rayleigh number of 10⁶: Toppaladoddi (2021), heat flux 1.1 % and effective Rayleigh number 3 %
   below; Purseed et al. (2020), height of the water at the end within 2 %.
+  On a regular grid the force can be a formula of the temperature and the salinity, for water that is densest near 4 °C.
 - Example `melting_ice.py`: ice above warm water, fresh or salty.
 - Flat ice: `sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)` makes a wall the surface of
   ice that melts slowly and stays in place. The temperature and the salinity on it follow from the melting, and `sim.melting_rate("z+")`

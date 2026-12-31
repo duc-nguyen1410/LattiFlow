@@ -3020,7 +3020,9 @@ class Simulation:
         interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
         density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
         melting itself uses the share of water in the cell. With a conductivity other than 1 the front is
-        first-order accurate. Strong freezing of salt water makes needles of ice that the grid does not
+        first-order accurate. Water that is densest near 4 °C: give the buoyancy with
+        :meth:`set_body_force_field` and :func:`lattiflow.formula` (regular grid), e.g. in free-fall units
+        ``lf.formula(lambda T, S: (0.0, (T - 0.4) ** 2 - R * S))``. Strong freezing of salt water makes needles of ice that the grid does not
         resolve; :meth:`run` warns then, and only averages over them are useful.
 
         **Flat ice.** ``sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)``

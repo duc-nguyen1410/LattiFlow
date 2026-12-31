@@ -332,6 +332,38 @@ def test_blocks_that_follow_the_heat_at_the_ice(finer, device):
     assert off[1] < 3.5e-4  # measured: 2.4e-4, probably because the salt has other windows there; fresh water: the same bits
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_linear_shear_over_the_ice(device):
+    """Warm salty water with u = y above the ice, from an inlet. Without diffusion along x (Leveque) the flux to the ice is
+    k (C - C_ice), k = D^(2/3) (9 x)^(-1/3) / Gamma(4/3), so the ice has the same S_b everywhere. `more`: the rate at x = 0.75, 1, 1.25
+    with diffusion along x over that formula, from finite differences on a stretched grid (140 x 280 cells; half of them: 1e-4 less)."""
+    kappa, lewis, water, salinity, latent, more = 2e-3, 10.0, 2.0, 35.0, 80.0, (1.0198, 1.0145, 1.0114)
+    lo, hi = 0.0, salinity
+    for _ in range(200):
+        sb = 0.5 * (lo + hi)
+        lo, hi = (sb, hi) if (water + SLOPE * sb) * lewis ** (2 / 3) * sb < latent * (salinity - sb) else (lo, sb)
+    s = np.linspace(0, 4, 2001)
+    curve = np.concatenate([[0], np.cumsum(np.exp(-0.5 * (s[1:] ** 3 + s[:-1] ** 3)))])
+    layer = lambda x, y, d: np.interp(y * (9 * d * x) ** (-1 / 3), s, curve / curve[-1])
+    sim = lf.Simulation((1.5, 1.0), ref_length=1.0, cells=48, ref_velocity=1.0, viscosity=0.02, periodic=(False, False), device=device)
+    sim.add_scalar(kappa, name="T", reference=water)
+    sim.add_scalar(kappa / lewis, name="S", scheme="weno5", reference=salinity)
+    far = dict(scalar={"T": water, "S": salinity}, scalar_bc={"T": "value", "S": "value"})
+    sim.set_boundary("x-", "velocity", velocity=lambda x, y: (y, 0 * y), **far)
+    sim.set_boundary("x+", "pressure_extrapolated")
+    sim.set_boundary("y+", "wall", velocity=(1.0, 0.0), **far)
+    sim.set_velocity(lambda x, y: (y, 0 * y))
+    sim.set_scalar(lambda x, y: water - (water + SLOPE * sb) * (1 - layer(x, y, kappa)), "T")
+    sim.set_scalar(lambda x, y: salinity - (salinity - sb) * (1 - layer(x, y, kappa / lewis)), "S")
+    sim.add_ice("y-", temperature="T", salt="S", latent_heat=latent, melting_point=lambda S: -SLOPE * S)
+    sim.run(time=15.0)
+    x = sim.coordinates()[0].ravel()
+    exact = kappa ** (2 / 3) * (9 * x) ** (-1 / 3) / math.gamma(4 / 3) * (water + SLOPE * sb) / latent
+    off = [np.interp(at, x, sim.melting_rate("y-") / exact) / m - 1 for at, m in zip((0.75, 1.0, 1.25), more)]
+    print(f"{device}: rate off", *(f"{v:+.2%}" for v in off))
+    assert np.abs(off).max() < 0.005
+
+
 def test_what_flat_ice_does_not_take():
     def water(**options):
         sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.05, periodic=(True, False),

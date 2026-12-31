@@ -77,8 +77,10 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
   cell goes to its fine cells unchanged. The first blocks come from the function of the ice, looked at in all cells of the finest level.
 - **How often.** Needles of strong freezing grew by up to 0.7 fine cells per level-0 step and left the 8 cells when the blocks were looked at
   every 20 or 40 steps. With ice `Simulation` looks as often as with two fluids, each time `ref_velocity` crosses 2 cells of the finest level.
-- **Force.** The momentum in step 3 has the constant force and the buoyancy. A force that differs from cell to cell, a
-  sponge, a drag and a rotation raise an error.
+- **Force.** The momentum in step 3 has the constant force and the buoyancy. On a regular grid it can also have a force from
+  `set_body_force_field`, also a formula that reads the temperature and the salinity (water that is densest near 4 °C); a cell
+  that opens takes the last values of this force from the water beside it. On refined grids a force that differs from cell to
+  cell raises an error, and so do a sponge, a drag and a rotation on every grid.
 - **Heat** is kept as well as any scalar on refined grids, not to round-off: it changes where levels meet.
 - **Salt** (`refined_ice_salt.hpp`). Room, exchange and corners as above, in every step of the finest level, which makes windows
   of one step. The coarser levels have no surface and move the salt as any finite-volume scalar. New blocks near the ice take over the salt that
