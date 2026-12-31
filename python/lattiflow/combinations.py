@@ -214,6 +214,7 @@ NOT_TOGETHER = [
     ("ice", "drag_per_axis", "refined", _ICE_FORCE, "use a regular grid"),
     ("ice", "rotation", "refined", _ICE_FORCE, "use a regular grid"),
     ("ice", "force_field", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "buoyancy_field", "refined", _ICE_FORCE, "use a regular grid"),
 ]
 
 

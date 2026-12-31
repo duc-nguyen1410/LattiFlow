@@ -35,6 +35,7 @@ from __future__ import annotations
 import inspect as _inspect
 import math as _math
 import os as _os
+import types as _types
 import warnings as _warnings
 
 import numpy as _np
@@ -621,14 +622,22 @@ class Simulation:
         self.set_body_force_field()  # the holding force alone
         self.set_velocity(_np.zeros(self.dim), total=False)
 
+    def _box(self):
+        """What the functions given to the solver need of this object. The solver can keep such a function, so with
+        the Simulation itself in it the two would hold each other and never be freed."""
+        return _types.SimpleNamespace(dim=self.dim, periodic=self.periodic, lower=self.lower, size=self.size,
+                                      origin=self.origin, units=self.units)
+
     def _vector_function(self, f, what):
         """``f(x, y[, z])`` in metres as a function that returns one array
         ``(dim, *shape of x)``; positions outside the domain count as on its face."""
+        box = self._box()
+
         def fn(*pts):
-            pts = self._inside(pts)
+            pts = Simulation._inside(box, pts)
             v = f(*pts)
-            if len(v) != self.dim:
-                raise ValueError(f"{what} must return {self.dim} components, got {len(v)}")
+            if len(v) != box.dim:
+                raise ValueError(f"{what} must return {box.dim} components, got {len(v)}")
             return _np.stack([_np.broadcast_to(_np.asarray(c, dtype=_np.float64),
                                                _np.shape(pts[0])) for c in v])
 
@@ -648,8 +657,10 @@ class Simulation:
         """``factor f(x, y[, z])``, one number per point and f in metres, as a
         function of the solver's cell coordinates; positions outside the
         domain count as on its face."""
+        box = self._box()
+
         def fn(*pts):
-            v = factor * _np.asarray(f(*self._inside(self._in_metres(pts))), dtype=_np.float64)
+            v = factor * _np.asarray(f(*Simulation._inside(box, Simulation._in_metres(box, pts))), dtype=_np.float64)
             return _np.broadcast_to(v, _np.shape(pts[0]))
 
         return fn
@@ -760,7 +771,8 @@ class Simulation:
     def _in_lattice(self, f, kind="velocity"):
         """A function of metres (a velocity, or another ``kind`` of
         :meth:`Units.to_lattice`) as one of the solver's cell coordinates."""
-        return lambda *pts: self.units.to_lattice(f(*self._in_metres(pts)), kind)
+        box = self._box()
+        return lambda *pts: box.units.to_lattice(f(*Simulation._in_metres(box, pts)), kind)
 
     def _on_solver_cells(self, f, finer=1):
         """A function of the solver's cell coordinates at its (level-0) cell centres, or at those of cells
@@ -1372,6 +1384,9 @@ class Simulation:
         if paint and (self._zones or not self._refined and (self.solver.geometry >= 128).any()):
             raise RuntimeError("set the boundaries before adding porous zones (setting the "
                                "boundary cells removes the zones)")
+        if paint and not self._refined and "ice" in self.solver._in_use:
+            raise RuntimeError("set the boundaries before add_ice (setting the boundary cells "
+                               "removes the marks of the ice)")
         if paint and self._bodies:
             raise RuntimeError("set the boundaries before adding bodies (setting the "
                                "boundary cells removes the bodies)")
@@ -1810,7 +1825,7 @@ class Simulation:
         force ``density * gravity`` with the density of the cell. Otherwise it
         is for the buoyancy of scalars and acts only through ``expansion`` in
         :meth:`add_scalar`, and for the weight of free bodies (``density`` of
-        :meth:`add_geometry`); a uniform force on all the fluid is
+        :meth:`add_geometry`) and of grains (:meth:`add_particles`); a uniform force on all the fluid is
         :meth:`set_body_force`."""
         if self._buoyancy is not None:
             raise ValueError("this simulation gives the buoyancy of its scalars with "
@@ -2834,7 +2849,7 @@ class Simulation:
             ``sim.scalar("S", finer=True)`` gives the values on the finer cells,
             :meth:`coordinates` with ``finer=2`` their positions. On a refined
             grid the scalar is that much finer on every level, also with
-            :meth:`set_adaptive_refinement`; ice is not possible there. With
+            :meth:`set_adaptive_refinement`; ice of a region is not possible there. With
             walls, free-slip or periodic sides, without ``bounds`` and
             ``turbulent_prandtl``; all scalars with ``finer`` have the same one.
             Default 1: the cells of the flow.
@@ -3768,7 +3783,9 @@ class Simulation:
     def torque(self, id: int, centre=None):
         """Torque of the fluid on boundary or body ``id`` about ``centre`` (m;
         default: the origin of the coordinates). 3D: 3 components (N m). 2D:
-        one number (N m per metre of depth), positive counter-clockwise."""
+        one number (N m per metre of depth), positive counter-clockwise.
+        A body that moves: without the turning inertia of the fluid inside it. The torque that turns a body with
+        ``density=`` or ``spring=`` is ``body_history(id)["torque"]``."""
         u = self.units
         c = _np.zeros(self.dim) if centre is None else _np.asarray(centre, dtype=_np.float64)
         _, t = self.solver.boundary_force(id, tuple((c - self.lower) / u.dx + self.origin))

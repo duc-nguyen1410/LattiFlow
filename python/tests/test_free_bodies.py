@@ -29,6 +29,33 @@ def test_momentum_of_body_and_fluid(dim, density):
     assert v[-1] * (density - 1) < 0  # a light body rises
 
 
+@pytest.mark.parametrize("kind, dim, level", [("free", 2, 0), ("free", 3, 0), ("free", 2, 1), ("spring", 2, 0), ("spring", 2, 1), ("moved", 2, 0)])
+def test_a_body_across_a_periodic_side(kind, dim, level):
+    """The box is periodic everywhere, so a body that lies across its sides at the start moves as one in the middle."""
+    n, R, out = (64, 6.0, []) if dim == 2 else (24, 4.0, [])
+    for middle in (n / 2 + 0.2, 0.2):
+        c = (middle,) * dim
+        s = lf.Solver((n,) * dim, tau=0.55, device="cpu", refine=[((0,) * dim, (n,) * dim, 1)] if level else None)
+        shape = lf.circle(c, R, 240) if dim == 2 else lf.sphere(c, R)
+        if kind == "free":
+            s.gravity = (0.0,) * (dim - 1) + (-4e-5,)
+            b = s.add_geometry(shape, density=2.0)
+        else:
+            s.set_uniform(1.0, (0.03, 0.01))
+            b = s.add_geometry(shape, **(dict(spring=dict(mass=226.0, stiffness=0.05, dof="xy")) if kind == "spring" else dict(velocity=(0.02, 0.0))))
+        s.run(100)
+        if kind == "moved":  # the fluid inside takes part in the jump of the velocity
+            s.set_body_motion(b, velocity=(0.03, 0.0))
+            s.run(1)
+            out.append(s.boundary_force(b)[0])
+        else:
+            h = s.body_history(b)
+            out.append(np.r_[h["displacement"][-1], R * np.atleast_1d(h["angle"][-1])])
+    print(kind, dim, level, *out)
+    assert np.abs(out[0]).max() > 1e-3
+    np.testing.assert_allclose(out[1], out[0], atol=2e-3 * np.abs(out[0]).max())
+
+
 @pytest.mark.parametrize("dim", [2, 3])
 def test_level_one_equals_the_uniform_fine_grid(dim):
     """An ellipse (3D: an ellipsoid) that starts at an angle with a spin, falls, drifts and turns."""

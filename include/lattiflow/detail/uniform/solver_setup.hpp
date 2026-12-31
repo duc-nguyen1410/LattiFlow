@@ -110,6 +110,8 @@ void KokkosSolver<S, Exec, Real>::set_geometry(const std::vector<CellId>& ids) {
   if (ids.size() != std::size_t(cells_))
     throw std::invalid_argument("lattiflow::set_geometry: got " + std::to_string(ids.size()) +
                                 " ids, expected nx*ny*nz = " + std::to_string(cells_));
+  if (ice_.on)  // the new ids would remove those of the ice cells, but not their share of ice
+    throw std::logic_error("lattiflow::set_geometry: give the ids of the cells before add_ice()");
   long long fluid = 0, special = 0;
   for (CellId id : ids) {
     if (id != kFluid) ++special;

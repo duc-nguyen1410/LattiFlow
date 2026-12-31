@@ -80,6 +80,10 @@ All notable changes to LattiFlow are listed here. The format follows
 - Two fluids on refined grids with TRT or MRT: runs at a small relaxation time ended in NaN although the regular grid of the
   finest cells runs, e.g. a dam break at a Reynolds number of 500 (known issue 65). The limit of Λ was too low. Results on refined grids with two
   fluids change slightly where τ is below 0.6.
+- A moving body that lies across a periodic side of the box when it is added: the fluid inside it was counted only up to the side, so
+  its force was wrong when its velocity changes, and a body on a spring moved wrongly (known issue 67).
+- `Simulation` on a refined grid: with a scalar source or the velocity of a face as a function of the position, its memory was never
+  freed (known issue 68).
 - Two fluids on refined grids: `run()` stops with an error when the flow is not finite any more. Before, the results were NaN
   without a message.
 - Bodies on springs (`spring=`), regular and refined grid: light bodies are stable, checked in 2D for mass ratios down to 0.5. Before,

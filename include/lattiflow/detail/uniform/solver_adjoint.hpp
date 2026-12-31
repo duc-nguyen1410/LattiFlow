@@ -62,6 +62,7 @@ auto KokkosSolver<S, Exec, Real>::adjoint_flow(bool with_scalars,
   else if (!ibm_.empty()) no = "immersed bodies (IBM)";
   else if (pm_.active()) no = "moving porous shapes";
   else if (tracers_.any()) no = "particles (add_particles)";
+  else if (ice_.on || !flat_ice_.empty()) no = "ice (add_ice)";
   else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
   else if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model";
   else if (cfg_.collision == Collision::MRT) no = "MRT (use BGK or TRT)";

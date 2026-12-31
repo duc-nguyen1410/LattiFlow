@@ -1,11 +1,15 @@
 """Ice that melts and freezes (Simulation.add_ice): exact fronts in 1D, heat kept, ice as a wall, restart, errors."""
+import gc
 import math
+import subprocess
 import sys
+import weakref
 
 import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow.adjoint import Objective
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 
@@ -189,6 +193,45 @@ def salty(device, dim=2, plate=2.0, seconds=6.0, precision="double", finer=1, sc
     sim.set_scalar(lambda *p: np.where(ice(*p), -0.5, np.where(p[-1] < 0.4 + 0.1 * np.cos(2 * np.pi * p[0]), plate, -0.1)), T)
     sim.add_ice(ice, temperature=T, salt=S, latent_heat=0.5, melting_point=lambda s: -0.1 * s, heat_capacity=0.5, conductivity=2.0)
     return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("options", [{}, dict(refine=[((0.0, 0.5), (1.0, 1.0), 1)])])
+def test_a_salinity_just_below_zero_makes_no_salt(options, device):
+    """The finite volumes leave such values beside a sharp front. The exchange with freezing ice once took their ratio for salt."""
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.05, lattice_velocity=0.05,
+                        periodic=(True, False), device=device, **options)
+    T = sim.add_scalar(0.05, name="T")
+    S = sim.add_scalar(0.005, name="S", scheme="weno5")
+    sim.set_boundary("y-", "wall")
+    sim.set_boundary("y+", "wall", scalar={"T": -1.0})
+    sim.set_scalar(-1e-12, S)
+    sim.set_scalar(0.1, T)
+    sim.add_ice(lambda x, y: y > 0.9, temperature=T, salt=S, latent_heat=2.0, melting_point=lambda s: -0.1 * s)
+    sim.run(steps=1)
+    water = sim.liquid_fraction().sum()
+    sim.run(steps=200)
+    assert sim.liquid_fraction().sum() < water - 32  # more than a layer froze
+    assert np.abs(sim.scalar(S)).max() < 1e-10 and abs(sim.solver.total_scalar(1)) < 1e-8
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_ice_that_grows_from_a_thin_start_without_walls(device):
+    """No cell is ice at the start (share 0.45) and the box is periodic: the cells that freeze must still stop the flow."""
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.05, lattice_velocity=0.05,
+                        periodic=(True, True), device=device)
+    T = sim.add_scalar(0.05, name="T")
+    S = sim.add_scalar(0.005, name="S", scheme="weno5")
+    sim.set_scalar(-0.5, T)
+    sim.set_scalar(1.0, S)
+    sim.add_ice(lambda x, y: 0.45 * ((abs(x - 0.5) < 0.13) & (abs(y - 0.5) < 0.13)), temperature=T, salt=S, latent_heat=2.0,
+                melting_point=lambda s: -0.1 * s)
+    sim.set_velocity(lambda x, y: (np.ones_like(x), np.zeros_like(x)))
+    salt = sim.solver.total_scalar(1)
+    sim.run(steps=400)
+    assert (np.asarray(sim.solver.geometry) != 0).sum() > 100
+    assert abs(sim.solver.total_scalar(1) / salt - 1) < 1e-12
+    assert np.nanmin(sim.scalar(S)) > 0 and np.abs(np.nanmean(sim.velocity()[..., 0])) < 0.05
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -577,7 +620,7 @@ def test_errors():
     for curve in (lambda s: 0.1 * s, lambda s: -s * s):
         with pytest.raises(ValueError, match="straight line"):
             sim.add_ice(ice, "T", salt="S", latent_heat=1.0, melting_point=curve)
-    sim = box()
+    sim = box(periodic=(True, False))
     sim.add_ice(ice, "T", latent_heat=1.0)
     with pytest.raises(ValueError, match="already"):
         sim.add_ice(ice, "T", latent_heat=1.0)
@@ -585,5 +628,53 @@ def test_errors():
         sim.set_scalar_source("T", rate=1.0)
     with pytest.raises(NotImplementedError, match="particles"):
         sim.add_particles([(0.5, 0.2)])
+    with pytest.raises(RuntimeError, match="before add_ice"):  # it would remove the ids of the ice cells
+        sim.set_boundary("y-", "wall")
+    with pytest.raises(RuntimeError, match="before add_ice"):
+        sim.solver.geometry = np.zeros(sim.solver.shape, dtype=np.uint8)
+    flat = box(periodic=(True, False))
+    flat.add_ice("y+", "T", latent_heat=1.0)
+    for one in (sim, flat):  # the adjoint once ran as if there was no ice
+        with pytest.raises(RuntimeError, match="ice"):
+            one.solver.adjoint(Objective(scalar=np.ones((1,) + one.solver.shape)))
     with pytest.raises(RuntimeError, match="add_ice"):
         box().liquid_fraction()
+
+
+def test_the_simulation_is_freed():
+    """The solver of a refined grid keeps the function of the ice. It once held the Simulation, which holds the solver."""
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.02, periodic=(True, False), device="cpu", refine="adaptive")
+    sim.add_scalar(0.02, name="T")
+    sim.set_scalar(lambda x, y: y < 0.7, "T")
+    sim.add_ice(lambda x, y: y > 0.7, "T", latent_heat=1.0)
+    sim.run(steps=1)
+    solver = weakref.ref(sim.solver)
+    del sim
+    gc.collect()
+    assert solver() is None
+
+
+def test_python_ends_with_a_function_that_holds_its_simulation(tmp_path):
+    """At the end of Python every solver is released. A function that holds the last hold on its own solver once broke the loop
+    over them: Python ended with a segmentation fault."""
+    code = """
+import lattiflow as lf
+def make():
+    sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=0.02, periodic=(True, False), device="cpu", refine="adaptive")
+    sim.add_scalar(0.02, name="T")
+    sim.set_scalar(lambda x, y: y < 0.7, "T")
+    sim.add_ice(lambda x, y: (y > 0.7) & (sim is not None), "T", latent_heat=1.0)
+    return sim
+def restart():
+    a = make()
+    a.run(steps=40)
+    a.save_checkpoint("state")
+    a.run(steps=40)
+    b = make()
+    b.load_checkpoint("state")
+    b.run(steps=40)
+restart()
+print("done", flush=True)
+"""
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300, cwd=tmp_path)
+    assert run.returncode == 0 and "done" in run.stdout, (run.returncode, run.stderr[-2000:])

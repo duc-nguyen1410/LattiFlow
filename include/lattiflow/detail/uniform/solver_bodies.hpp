@@ -143,10 +143,10 @@ auto KokkosSolver<S, Exec, Real>::add_geometry(const Mesh& mesh, const GeometryO
     throw std::invalid_argument("lattiflow::add_geometry: a Mesh needs a 3D lattice (use a "
                                 "Polygon in 2D)");
   check_vessel(o);
-  auto r = detail::rasterize(mesh, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs(), {0, 0, 0}, o.fluid_inside);
-  if (uses_ibm(o)) return add_ibm_body(make_markers(mesh, o.placement, kIbmSpacing, kIbmRetraction), r,
-                                          shape_mass(mesh, o.placement), o);
-  return add_body(r, o);
+  const std::array<int, 3> grid = {cfg_.nx, cfg_.ny, cfg_.nz};
+  if (uses_ibm(o)) return add_ibm_body(make_markers(mesh, o.placement, kIbmSpacing, kIbmRetraction),
+                                       cells_inside(mesh, o.placement, grid), shape_mass(mesh, o.placement), o);
+  return add_body(detail::rasterize(mesh, o.placement, grid, dirs(), {0, 0, 0}, o.fluid_inside), o);
 }
 
 template <class S, class Exec, class Real>
@@ -156,10 +156,10 @@ auto KokkosSolver<S, Exec, Real>::add_geometry(const Polygon& polygon,
     throw std::invalid_argument("lattiflow::add_geometry: a Polygon needs a 2D lattice (use a "
                                 "Mesh in 3D)");
   check_vessel(o);
-  auto r = detail::rasterize(polygon, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs(), {0, 0, 0}, o.fluid_inside);
-  if (uses_ibm(o)) return add_ibm_body(make_markers(polygon, o.placement, kIbmSpacing, kIbmRetraction), r,
-                                          shape_mass(polygon, o.placement), o);
-  return add_body(r, o);
+  const std::array<int, 3> grid = {cfg_.nx, cfg_.ny, cfg_.nz};
+  if (uses_ibm(o)) return add_ibm_body(make_markers(polygon, o.placement, kIbmSpacing, kIbmRetraction),
+                                       cells_inside(polygon, o.placement, grid), shape_mass(polygon, o.placement), o);
+  return add_body(detail::rasterize(polygon, o.placement, grid, dirs(), {0, 0, 0}, o.fluid_inside), o);
 }
 
 template <class S, class Exec, class Real>
@@ -289,7 +289,7 @@ void KokkosSolver<S, Exec, Real>::ids_changed() {
     if (!is_boundary(c)) ++fluid;
   }
   fluid_cells_ = fluid;
-  has_boundaries_ = special > 0;
+  has_boundaries_ = special > 0 || ice_.on;  // ice: cells freeze later, also where no cell is ice at the start
   upload_ids();
   upload_links();
 }
@@ -384,7 +384,7 @@ auto KokkosSolver<S, Exec, Real>::ibm_body(CellId id, const char* what) const ->
 }
 
 template <class S, class Exec, class Real>
-auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail::Raster& r,
+auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const std::vector<std::array<double, 3>>& cells,
     const ShapeMass& shape, const GeometryOptions& o) -> CellId {
   if (ms.pos.empty()) throw std::invalid_argument("lattiflow::add_geometry: the body has no surface");
   check_spring(o, S::dim);
@@ -417,12 +417,8 @@ auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail
     b.radius = std::max(b.radius, std::hypot(p[0] - b.s.c[0], p[1] - b.s.c[1],
                                              S::dim == 3 ? p[2] - b.s.c[2] : 0.0));
   set_motion(b.s, o.velocity, o.angular_velocity);
-  b.volume = double(r.inside.size());
+  b.volume = double(cells.size());
   if (o.moved_by_flow()) {  // the points of the fluid inside: spring_coupling.hpp
-    const std::int64_t nz = cfg_.nz, yz = cfg_.ny * nz;
-    std::vector<std::array<double, 3>> cells;
-    for (const std::int64_t i : r.inside)
-      cells.push_back({double(i / yz) + 0.5, double(i % yz / nz) + 0.5, double(i % nz) + 0.5});
     b.inside = MView("lattiflow::ibm_inside", cells.size());
     auto h = Kokkos::create_mirror_view(b.inside);
     for (std::size_t p = 0; p < cells.size(); ++p)

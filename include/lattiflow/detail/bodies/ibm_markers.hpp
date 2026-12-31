@@ -8,15 +8,18 @@
 //                                 shorter than kIbmSpacing, one marker per
 //                                 piece, moved kIbmRetraction inwards
 //   merge_markers()               one marker per bin of size h
+//   cells_inside()                centres of the cells inside the body
 //   BodyState, step_rotation()    velocity and rotation of a body over a step
 #pragma once
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "lattiflow/geometry.hpp"
@@ -59,6 +62,37 @@ inline MarkerSet merge_markers(const MarkerSet& in, double h) {
     out.weight.push_back(a.w);
   }
   return out;
+}
+
+inline const std::vector<std::array<double, 3>>& corners(const Mesh& m) { return m.vertices; }
+inline const std::vector<std::array<double, 2>>& corners(const Polygon& p) { return p.points; }
+
+// Centres of the cells inside a body, in cells of a lattice of `grid` cells. A body across a side of the box
+// keeps its cells beyond it, with coordinates outside the box as its markers have: the kernels wrap both. Only
+// a body longer than the box is cut there, because its cells would count twice.
+template <class Shape>
+std::vector<std::array<double, 3>> cells_inside(const Shape& shape, const Placement& place,
+                                                const std::array<int, 3>& grid) {
+  constexpr int dim = std::is_same_v<Shape, Mesh> ? 3 : 2;
+  const auto& points = corners(shape);
+  std::array<int, 3> lo{0, 0, 0}, n{1, 1, 1};
+  for (int a = 0; a < dim && !points.empty(); ++a) {  // rasterize() refuses a shape without points
+    double least = INFINITY, most = -INFINITY;
+    for (const auto& x : points) {
+      least = std::min(least, place.scale * x[a] + place.offset[a]);
+      most = std::max(most, place.scale * x[a] + place.offset[a]);
+    }
+    const bool cut = most - least > grid[a];
+    lo[a] = cut ? 0 : int(std::floor(least)) - 1;
+    n[a] = cut ? grid[a] : int(std::ceil(most)) + 1 - lo[a];
+  }
+  Directions rest;  // no links
+  rest.q = 1;
+  std::vector<std::array<double, 3>> cells;
+  for (const std::int64_t i : rasterize(shape, place, n, rest, lo, false, grid).inside)
+    cells.push_back({double(lo[0] + i / (std::int64_t(n[1]) * n[2])) + 0.5, double(lo[1] + i / n[2] % n[1]) + 0.5,
+                     double(lo[2] + i % n[2]) + 0.5});
+  return cells;
 }
 
 inline MarkerSet make_markers(const Mesh& mesh, const Placement& p, double max_spacing,

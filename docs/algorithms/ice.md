@@ -80,7 +80,7 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
 - **Force.** The momentum in step 3 has the constant force and the buoyancy. On a regular grid it can also have a force from
   `set_body_force_field`, also a formula that reads the temperature and the salinity (water that is densest near 4 °C); a cell
   that opens takes the last values of this force from the water beside it. On refined grids a force that differs from cell to
-  cell raises an error, and so do a sponge, a drag and a rotation on every grid.
+  cell raises an error, and so do a sponge, a drag and a rotation.
 - **Heat** is kept as well as any scalar on refined grids, not to round-off: it changes where levels meet.
 - **Salt** (`refined_ice_salt.hpp`). Room, exchange and corners as above, in every step of the finest level, which makes windows
   of one step. The coarser levels have no surface and move the salt as any finite-volume scalar. New blocks near the ice take over the salt that
