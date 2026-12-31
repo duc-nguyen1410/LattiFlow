@@ -2861,6 +2861,53 @@ def finer_scalar():
     say(x3, 0.74, "The mean also gives the buoyancy", ha="center", fs=11)
 
 
+@picture(4.95)
+def salt_cells():
+    """Three ways to small cells for the salt (user guide, grid refinement). The run times are those of the table on the page
+    (refinement_runs.py)."""
+    band(0.15, 4.80, "Three ways to small cells for the salt, with nearly the same result")
+    e, nx, ny, w, h, y = 0.08, 32, 24, 3.62, 3.92, 2.30          # the small cell, cells across the sketch, the frames
+    edge = lambda x: 12 + 2.6 * np.cos(2 * np.pi * (x - 4) / 16) + 0.8 * np.cos(2 * np.pi * (x - 4) / 8)
+    s = np.linspace(0, nx, 641)
+    level = np.zeros((nx // 4, ny // 4), int)                    # blocks of 4 x 4 small cells: 2 at the edge, 1 beside it
+    for i in range(nx // 4):
+        at = edge(np.linspace(4 * i, 4 * i + 4, 41))
+        for j in range(ny // 4):
+            level[i, j] = 2 * (at.max() > 4 * j and at.min() < 4 * j + 4)
+    near = np.pad(level, 1)
+    near = np.max([near[1 + a:near.shape[0] - 1 + a, 1 + b:near.shape[1] - 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)], axis=0)
+    level = np.maximum(level, near // 2)
+    ways = ((2.12, SLATE, "Small cells everywhere", "cells=256", 15.9),
+            (6.00, BLUE, "Blocks that follow the salt", 'scalars={"S": 0.1}', 13.3),
+            (9.88, GREEN, "Small cells for the salt alone", "cells=128, finer=2", 3.6))
+    for k, (x, colour, title, code, took) in enumerate(ways):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+        say(x, y + h / 2 - 0.50, code, colour, 11, ha="center", **MONO)
+        x0, y0 = x - nx * e / 2, 1.50                            # the box: salty water above, fresh water below
+        ax.add_patch(Rectangle((x0, y0), nx * e, ny * e, fc="white", ec="none", zorder=2))
+        ax.fill_between(x0 + e * s, y0 + e * edge(s), y0 + e * ny, color=tint(AMBER, 0.40), lw=0, zorder=3)
+        for i in range(nx // 4):
+            for j in range(ny // 4):
+                n = (4, 2 ** level[i, j], 2)[k]                  # cells of the flow along a block
+                for m in range(n):
+                    a, b, c = x0 + 4 * e * i, y0 + 4 * e * j, 4 * e * m / n
+                    ax.plot([a + c] * 2, [b, b + 4 * e], color=SLATE, lw=(0.6, 0.6, 1.2)[k], zorder=4)
+                    ax.plot([a, a + 4 * e], [b + c] * 2, color=SLATE, lw=(0.6, 0.6, 1.2)[k], zorder=4)
+        if k == 2:                                               # the cells of the salt between those of the flow
+            for i in range(1, nx, 2):
+                ax.plot([x0 + e * i] * 2, [y0, y0 + ny * e], color=AMBER, lw=0.7, zorder=4)
+            for j in range(1, ny, 2):
+                ax.plot([x0, x0 + nx * e], [y0 + e * j] * 2, color=AMBER, lw=0.7, zorder=4)
+        ax.plot(x0 + e * s, y0 + e * edge(s), color=AMBER, lw=2.4, zorder=5)
+        ax.add_patch(Rectangle((x0, y0), nx * e, ny * e, fc="none", ec=INK, lw=1.4, zorder=6))
+        say(x, 1.26, ("all fields on small cells", "small cells where the salt changes", "flow and heat keep large cells")[k], GREY, 11, ha="center")
+        ax.add_patch(Rectangle((x0, 0.66), 2.05 * took / 15.9, 0.26, fc=colour, ec="none", zorder=5))
+        say(x0 + 2.05 * took / 15.9 + 0.10, 0.79, f"{took:.1f} s", INK, 12.5, weight="bold", zorder=6)
+        say(x0, 0.50, "run time", GREY, 10.5)
+
+
 @picture(5.30)
 def warm_cylinder():
     """Box, levels and cell faces of examples/heated_cylinder.py with 32 cells (page of the example); regions as print(sim) gives them."""

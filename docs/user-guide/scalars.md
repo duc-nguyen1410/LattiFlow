@@ -199,6 +199,8 @@ everything 36.2 %:
 - **On a [refined grid](grid-refinement.md)** the salt is that many times finer than the flow on every level, with fixed
   boxes and with [adaptive refinement](grid-refinement.md#small-cells-where-a-scalar-changes-quickly). Ice of a
   region does not work with it there, [flat ice](ice.md#flat-ice-that-melts-slowly) does.
+- **Blocks that follow the salt** are the other way to small cells. They were slower in both cases that we measured
+  ([run times](grid-refinement.md#which-way-is-faster)), but they work with inlets and outlets too.
 - **Not with** inlets, outlets and `lattiflow.ecs`. A [checkpoint](checkpoint.md) works on a refined grid only.
 - **Memory in 3D**: a run with heat and salt needs 1.7 times as much with `finer=2`, and 7 times as much with `finer=4`.
   `print(lf.check(sim))` tells the amount for your run.

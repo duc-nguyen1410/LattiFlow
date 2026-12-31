@@ -403,7 +403,23 @@ uniform grid (a fixed box over its path: 31 %), with the mean drag within
 ### Small cells where a scalar changes quickly
 
 Salt and dye often have thin layers in water that hardly moves. The rule above looks at the velocity only, so it leaves
-these layers on large cells. Name the scalar, and say how much it may change from one cell to the next:
+these layers on large cells. Three ways give them small cells:
+
+```{image} ../pictures/salt_cells.png
+:alt: Three panels with salty water above fresh water and the cells of three grids. Small cells everywhere take 15.9 seconds. Blocks that follow the salt have small cells only where the salt changes and take 13.3 seconds. Small cells for the salt alone, with large cells for the flow and the heat, take 3.6 seconds
+:width: 100%
+:target: ../_images/salt_cells.png
+```
+
+*Three grids for the same run. The run times are those of [the table below](#which-way-is-faster). Click the picture to
+enlarge it.*
+
+- **Try [`finer=`](scalars.md#finer-cells-for-the-salt-alone) first.** It gives the salt alone smaller cells, everywhere in
+  the box. In our two tests it was about 3 to 4 times as fast as blocks.
+- **Blocks that follow the salt** give all fields small cells where the salt changes quickly. Take them where `finer=` does
+  not work, for example with an inlet, or where the flow needs small cells there too.
+
+For the blocks, name the scalar, and say how much it may change from one cell to the next:
 
 ```python
 sim.set_adaptive_refinement(max_level=2, scalars={"S": 0.1})
@@ -458,27 +474,42 @@ time 12.0: 19.9 % of the salt has sunk, 73728 cells
 *The salinity, salty water in yellow. Each square is a block of 16 × 16 cells. The small blocks go with the salt. Right:
 the same run without `scalars=` at time 12. The water moves slowly, so all cells stay large and the salt gets blurred.*
 
-| Grid | Salt in the lower half at time 12 | Cells at time 12 |
-|---|---|---|
-| 64 cells per unit length everywhere | 18.1 % | 8 320 |
-| adaptive, without `scalars=` | 18.1 % | 9 216 |
-| adaptive, `scalars={"S": 0.1}` | 19.9 % | 73 728 |
-| 256 cells per unit length everywhere | 19.8 % | 131 584 |
-
 - **The limit** has the unit of the scalar. A smaller one gives more small cells. Several scalars can have one each,
   `{"S": 0.1, "T": 0.2}`.
 - **The rule of the velocity** still holds beside it. `vorticity=1e9` turns that one off.
 - **Give it after `add_scalar`**, because it needs the name of the scalar. It works with every scheme of a scalar, in 2D and
   in 3D. Two fluids do not take it: there the finest level follows the interface.
-- **Together with [`finer=`](scalars.md#finer-cells-for-the-salt-alone)** the salt alone gets still smaller cells. With `max_level=1`
-  and `finer=2` this case gives 19.8 % with 24 576 cells for the flow and the heat.
-- **Fewer cells are not always a shorter run.** On a GPU a cell of a refined grid costs more than one of a regular grid
-  ([measurements](#with-simulation-in-your-own-units)).
+- **Together with `finer=`** the salt gets still smaller cells inside the blocks.
 - **The total of the salt** stays the same when the blocks change. In between it follows the mass of the water, which changes a
   little where cells of two sizes meet: here by less than one part in a million.
 
 How the blocks change is described in
 [docs/algorithms/refined_follow.md](../algorithms/refined_follow.md).
+
+#### Which way is faster?
+
+The case of the script above, with other grids:
+
+| Cells per unit length | Salt in the lower half | Difference | Run time |
+|---|---|---|---|
+| 256 everywhere | 19.8 % | | 15.9 s |
+| 128, the salt 2 times finer | 19.8 % | 0.008 | 3.6 s |
+| 64, the salt 4 times finer | 19.5 % | 0.039 | 1.8 s |
+| blocks from 64 to 256 | 19.9 % | 0.009 | 13.3 s |
+| blocks from 64 to 128, the salt 2 times finer | 19.8 % | 0.011 | 7.3 s |
+| blocks from 64 to 256, without `scalars=` | 18.1 % | 0.069 | 0.9 s |
+| 64 everywhere | 18.1 % | 0.069 | 0.5 s |
+
+*At time 12, in double precision on an NVIDIA RTX 2000 Ada. Difference: root mean square of the salinity beside the first
+row, on 64 × 128 cells. The salinity lies between 0 and 1.*
+
+- **Fewer cells are not always a shorter run.** The blocks have 23 % of the cells of the first row at the start and 56 % at
+  the end, but take about 85 % of its time. On a GPU a cell of a refined grid costs more than one of a regular grid
+  ([measurements](#with-simulation-in-your-own-units)).
+- **On small grids blocks do not pay.** From 32 to 128 cells they took twice as long as 128 cells everywhere.
+- **On a larger grid** the order is the same. Compared with 1024 cells everywhere, blocks took a third less time and 512
+  cells with `finer=2` took less than a quarter of the time ([second case](../algorithms/fine_scalar.md#accuracy)).
+- **In 3D** we have not measured it yet.
 
 ## Two fluids: small cells around the interface
 

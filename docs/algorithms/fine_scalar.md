@@ -141,7 +141,8 @@ beside the first row, on 256 cells across the height, the salinity between 0 and
 | 256, blocks up to 512, the salt 2 times finer | 8.7 s | 0.0004 |
 
 Here the blocks save a third of the time of fine cells everywhere, and finer cells for the salt alone save more than three quarters. Looking for new blocks 4 times
-less often gives 13.2 s in place of 14.4 s, so the default of `every` stays.
+less often gives 13.2 s in place of 14.4 s, so the default of `every` stays. The user guide compares the same ways for salt
+fingers on a smaller grid: [which way is faster?](../user-guide/grid-refinement.md#which-way-is-faster)
 
 ## Limits
 

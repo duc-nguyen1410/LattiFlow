@@ -59,8 +59,8 @@ All notable changes to LattiFlow are listed here. The format follows
   for contact: the run stops with a message within about two cells of a wall or three of another body. C++: `GeometryOptions::density`.
 - User guide: pages "Ice that melts and freezes" and "Dye and grains", and sections about warm shapes, finer cells for the salt and
   bodies that fall freely, with complete scripts, pictures drawn from the scripts as printed (`docs/pictures/*_runs.py`), accuracy and limits.
-- User guide, grid refinement: section "Small cells where a scalar changes quickly" with a script, a picture and a table; the pages about ice and
-  scalars say what works on refined grids, with a picture of the blocks around melting ice.
+- User guide, grid refinement: section "Small cells where a scalar changes quickly" with a script, two pictures and the run times of three ways to
+  small cells for salt; the pages about ice and scalars say what works on refined grids, with a picture of the blocks around melting ice.
 - User guide, ice: section "Flat ice that melts slowly" with two pictures, a script for sea water and the error in warm water.
 - Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py`, `dam_break.py`, `heated_cylinder.py` and `melting_ice.py`; the
   last one with both published cases of melting ice, which `docs/ice/two_papers.py` runs again.
