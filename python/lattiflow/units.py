@@ -1686,6 +1686,12 @@ class Simulation:
         most ``0.2 + 120 nu dt / dx²``). :meth:`run` warns once, and
         :func:`lattiflow.check` has it under ``drag``.
 
+        A constant part in a formula, such as the 10 in ``10 + T``, changes only
+        the pressure between two walls, but on the lattice pressure is density.
+        :meth:`run` warns once when this changes the density by more than 5 %
+        across the box, and says what to subtract (``constant_force`` in
+        :func:`lattiflow.check`).
+
         Replaces the field set before. The force that holds a curved
         ``background_velocity`` is separate and stays. Not stored in a
         checkpoint. Not with a phase field or the adjoint: the run raises an

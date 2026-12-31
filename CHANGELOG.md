@@ -40,6 +40,8 @@ All notable changes to LattiFlow are listed here. The format follows
   mass; the flow does not feel them. The time step can be much longer than their response time. They stay where they meet a wall.
   Regular and refined grids, adaptive refinement included; in checkpoints. A warning says when a grain is too large or too fast for the law. Not
   with two fluids, `set_viscosity`, `set_rotation` and `buoyancy=` of `add_scalar` (use `expansion=`). Example `settling_grains.py`.
+- A run and `lattiflow.check` warn when a force formula has a large constant part, which between walls changes only the pressure, but on the
+  lattice also the density (more than 5 % across the box). The warning says which number to subtract.
 - Example `dam_break.py`: water and air as two fluids, the front against measurements; up to Re 4000 with 128 cells across the column.
   `--width` runs it in 3D, in a channel with side walls: at Re 500 the front is 6.8 % behind the measurements on average (2D: 4.9 %).
 - Heat on shapes: `Simulation.add_geometry(shape, scalar={"T": 1.0})` holds a scalar at a value on the surface of a shape at rest, and

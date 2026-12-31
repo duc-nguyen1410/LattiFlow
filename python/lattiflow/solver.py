@@ -866,6 +866,7 @@ class Solver:
         self._viscosity_note = None
         self._force_formula = None  # the formula of set_body_force_field
         self._drag_seen = True      # its drag has been compared with the limit (reactions.py)
+        self._constant_seen = True  # its constant part too
         self._reaction_seen = True  # the speed of the reactions too
         self._buoyancy_fields = set()  # scalars with a buoyancy per cell
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
@@ -2412,8 +2413,9 @@ class Solver:
         self._c.set_body_force_field(_np.ascontiguousarray(f).ravel())
 
     def _check_formulas(self):
-        from .reactions import warn_fast_reaction, warn_strong_drag
+        from .reactions import warn_constant_force, warn_fast_reaction, warn_strong_drag
         warn_strong_drag(self)
+        warn_constant_force(self)
         warn_fast_reaction(self)
 
     def _set_force_formula(self, formula, index, names, axes, factor, dt, speed, largest=None):
@@ -2423,7 +2425,7 @@ class Solver:
         rates = {"t": ("Time", dt), **{n: ("Velocity" + a, speed) for n, a in zip("uvw"[:self.dim], "XYZ")}}
         op, value = record(formula, None, index, names, axes, factor, "force", rates, self.dim)
         self._keep_start(lambda: self._c.set_body_force_formula(op, value))
-        self._force_formula, self._drag_seen = formula, False
+        self._force_formula, self._drag_seen, self._constant_seen = formula, False, False
         self._force_inputs = index, names, axes, factor, dt, speed, largest
 
     def _set_source_formula(self, i, op, value):
