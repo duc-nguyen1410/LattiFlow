@@ -289,7 +289,7 @@ about 0.1. In C++: `set_gravity(gx, gy, gz)` and
 
 A density that is no straight line, such as that of water near 4 °C, enters as a formula in the force:
 `ocean.buoyancy` for seawater and fresh water ([ready formulas](ready-formulas.md#the-sea-surface-ocean)), or
-[a function of your own](own-terms.md).
+[a function of your own](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
 
 ![Rayleigh–Bénard convection and salt fingers](../convection.png)
 

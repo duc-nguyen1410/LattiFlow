@@ -1,9 +1,10 @@
 """Runs the scripts printed on docs/user-guide/own-terms.md and draws their results.
 
-    python docs/pictures/own_terms_runs.py      # needs lattiflow and matplotlib; less than a minute on a CPU
+    python docs/pictures/own_terms_runs.py [growth | viscosity | force | buoyancy]      # needs lattiflow and matplotlib; a minute on a GPU
 """
 import pathlib
 import re
+import sys
 import textwrap
 
 import matplotlib
@@ -104,6 +105,37 @@ def force():
     save(fig, "force")
 
 
-for draw in (growth, viscosity, force):
-    draw()
-run(3)
+def buoyancy():
+    n = run(3)
+    sim = n["sim"]
+    x, y = (100 * c for c in sim.coordinates())
+    fig, ax = plt.subplots(1, 3, figsize=(10, 3.3), layout="constrained", width_ratios=(1, 1.12, 1))
+    T = np.linspace(0, 8, 161)
+    ax[0].plot(T, 1000 * n["lift"](T)[1], color=BLUE, lw=2.2)
+    ax[0].plot(4, 0, "o", color=INK, ms=6, clip_on=False, zorder=3)
+    ax[0].annotate("heaviest", (4, 0), (0, 26), textcoords="offset points", ha="center")
+    ax[0].set(xlabel="temperature (°C)", ylabel="lift (mm/s²)", title="your term", xlim=(0, 8), ylim=(0, 1.4), xticks=range(0, 9, 2))
+    m = ax[1].pcolormesh(x, y, sim["T"].T, cmap="RdYlBu_r", vmin=0, vmax=8, rasterized=True)
+    ax[1].contour(x, y, sim["T"].T, [4], colors=INK, linewidths=1.4)
+    some = slice(4, None, 8)
+    ax[1].quiver(x[some], y[some], *1000 * sim["u"][:, some, some].transpose(0, 2, 1), color=INK, scale=9, width=0.007, alpha=0.8)
+    ax[1].set(title="after 10 minutes", aspect="equal", xticks=[], yticks=[])
+    ax[1].spines[:].set_visible(True)
+    fig.colorbar(m, ax=ax[1], label="temperature (°C)", ticks=range(0, 9, 2))
+    weight = run(3, **{"(T - 4)**2\n": "(T - 4)**2 - g / 2000\n"})["sim"]
+    for s, colour, name in ((sim, BLUE, "this script"), (weight, RED, "1/2000 of the\nweight left in")):
+        rho = s.density().mean(axis=0)
+        ax[2].plot(100 * (rho / rho.mean() - 1), y, color=colour, lw=2.2, label=name)
+        print(f"{name!r}: density {100 * np.ptp(s.density()) / rho.mean():.2f} %, colder than 4 deg C {100 * (s['T'] < 4).mean():.2f} %, "
+              f"fastest {1000 * np.hypot(*s['u']).max():.3f} mm/s")
+    ax[2].set(xlabel="density against the mean (%)", ylabel="height (cm)", title="density on the lattice", xlim=(-10, 10), ylim=(0, 4))
+    ax[2].legend(frameon=False, loc="upper right", handlelength=1.2)
+    fig.get_layout_engine().set(wspace=0.05)
+    save(fig, "buoyancy")
+
+
+for draw in (growth, viscosity, force, buoyancy):
+    if draw.__name__ in (sys.argv[1:] or ("growth", "viscosity", "force", "buoyancy")):
+        draw()
+if not sys.argv[1:]:
+    run(4)

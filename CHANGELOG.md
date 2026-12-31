@@ -64,6 +64,8 @@ All notable changes to LattiFlow are listed here. The format follows
   small cells for salt; the pages about ice and scalars say what works on refined grids, with a picture of the blocks around melting ice.
 - User guide, ice: section "Flat ice that melts slowly" with two pictures, a script for sea water and the error in warm water; section
   "Fresh water is heaviest at 4 °C" with a script and a picture of ice in water of 4, 6 and 10 °C.
+- User guide, own terms: section "A buoyancy: water that is heaviest at 4 °C" with a script, a picture, and the reason to leave the constant
+  part out of a force formula; the preflight page explains the check `constant_force`.
 - Page "Ice in a current": warm salty water flows over flat ice, `docs/ice/ice_current.py` against a separate solution of the same
   equations (`docs/ice/ice_current_reference.py`) and a formula for thin layers.
 - Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py`, `dam_break.py`, `heated_cylinder.py` and `melting_ice.py`; the

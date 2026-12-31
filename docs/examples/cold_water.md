@@ -111,7 +111,7 @@ CPU and 12 s on a GPU (NVIDIA RTX 2000 Ada), the run with 128 cells 35 s on that
 - [Ice that melts in water of 4, 6 and 10 °C](../user-guide/ice.md#fresh-water-is-heaviest-at-4-c), with the same density.
 - [Ready formulas](../user-guide/ready-formulas.md#the-sea-surface-ocean): the density of fresh water and of seawater, and
   the numbers of double diffusion.
-- [Write your own terms](../user-guide/own-terms.md): any other density law as a function in Python.
+- [A buoyancy of your own](../user-guide/own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c): any other density law as a function in Python.
 - API: {py:func}`ocean.buoyancy <lattiflow.ocean.buoyancy>`,
   {py:func}`ocean.freshwater_density <lattiflow.ocean.freshwater_density>`,
   {py:meth}`set_body_force_field <lattiflow.units.Simulation.set_body_force_field>`.

@@ -127,7 +127,7 @@ H, water = 0.08, 10.0            # height (m) and temperature (deg C)
 def bar(x, y):
     return (x - H / 2)**2 + (y - H / 2)**2 < 0.01**2
 
-sim = lf.Simulation((H, H), ref_length=H, cells=96, ref_velocity=0.003,
+sim = lf.Simulation((H, H), ref_length=H, cells=96, ref_velocity=0.005,
                     viscosity=1.57e-6, density=1000.0, periodic=(True, False))
 sim.set_boundary("y-", "wall")
 sim.set_boundary("y+", "wall")
@@ -143,7 +143,7 @@ left = (1 - sim.liquid_fraction()).sum() / start
 print(f"{100 * left:.0f} % of the ice is left")
 ```
 
-It prints `35 % of the ice is left`. With `water = 6.0` it is 72 %, and with `water = 4.0` it is 76 %.
+It prints `36 % of the ice is left`. With `water = 6.0` it is 72 %, and with `water = 4.0` it is 76 %.
 
 ```{image} ../pictures/ice_heaviest.png
 :alt: The same round ice after 10 minutes in water of 4, 6 and 10 degrees. In water of 4 degrees the cold water rises from the ice, in water of 10 degrees it sinks, in water of 6 degrees it does both
@@ -154,7 +154,10 @@ It prints `35 % of the ice is left`. With `water = 6.0` it is 72 %, and with `wa
 coldest water rises close to the ice, and water near 4 °C sinks around it. On larger ice, currents in both directions carve waves
 into the surface between 5 and 7 °C ([Weady et al. 2022](https://doi.org/10.1103/PhysRevLett.128.044502)).*
 
-- **In salt water** add `salinity=` to `ocean.buoyancy`. Another law for the density: [write your own terms](own-terms.md).
+- **`temperature=`** in `ocean.buoyancy`: water like this feels no buoyancy. Take about the mean of your water. Far from it the
+  force has a large constant part, which [changes the density on the lattice](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
+- **In salt water** add `salinity=` to `ocean.buoyancy`. Another law for the density: [write your own
+  buoyancy](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
 - **On which grids**: ice of a region takes such a force on a regular grid only, [flat ice](#flat-ice-that-melts-slowly) on every
   grid.
 

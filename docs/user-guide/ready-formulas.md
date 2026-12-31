@@ -252,7 +252,7 @@ the density itself into the force:
 # temperature in °C and salt in g/kg, both without expansion=
 sim.add_scalar(1.4e-7, name="T", reference=2.0)
 sim.add_scalar(1.0e-9, name="S", reference=34.0, scheme="weno5")
-# temperature=, salinity=: water like this feels no buoyancy
+# temperature=, salinity=: about the mean of your water; it feels no buoyancy
 sim.set_body_force_field(acceleration=ocean.buoyancy(
     (0.0, -9.81), temperature=2.0, salinity=34.0))
 ```
