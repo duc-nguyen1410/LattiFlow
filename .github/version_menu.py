@@ -14,6 +14,7 @@ SITE = "https://duc-nguyen1410.github.io/LattiFlow"
 VERSIONS = [   # name in the menu, key, folder under the site root
     ("stable (released)", "stable", ""),
     ("dev (unreleased)", "dev", "dev/"),
+    ("0.5.0", "0.5.0", "0.5.0/"),
     ("0.4.0", "0.4.0", "0.4.0/"),
     ("0.3.2", "0.3.2", "0.3.2/"),
     ("0.3.1", "0.3.1", "0.3.1/"),
@@ -23,6 +24,7 @@ VERSIONS = [   # name in the menu, key, folder under the site root
 LINE = {
     "stable": f"Documentation of the released version. The development version is <a href='{SITE}/dev/'>here</a>.",
     "dev": f"Documentation of the development version (unreleased). The released version is <a href='{SITE}/'>here</a>.",
+    "0.5.0": f"Documentation of version 0.5.0. The newest released version is <a href='{SITE}/'>here</a>.",
     "0.4.0": f"Documentation of version 0.4.0. The newest released version is <a href='{SITE}/'>here</a>.",
     "0.3.2": f"Documentation of version 0.3.2. The newest released version is <a href='{SITE}/'>here</a>.",
     "0.3.1": f"Documentation of version 0.3.1. The newest released version is <a href='{SITE}/'>here</a>.",
