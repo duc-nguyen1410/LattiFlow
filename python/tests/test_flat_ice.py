@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow import ocean
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 SLOPE = 0.057
@@ -23,12 +24,13 @@ def exact(water, salinity, latent, lewis, slope=SLOPE):
     return a, -slope * salt(a), salt(a)
 
 
-def box(n, water=2.0, salinity=35.0, latent=8.0, lewis=10.0, slope=SLOPE, face="y-", dim=2, finer=1, width=4, scheme="weno5", **options):
-    """Water beside flat ice, n cells high, at the time t0 of the exact solution; the far end is insulated."""
+def box(n, water=2.0, salinity=35.0, latent=8.0, lewis=10.0, slope=SLOPE, face="y-", dim=2, finer=1, width=4, scheme="weno5", per_step=0.1, **options):
+    """Water beside flat ice, n cells high, at the time t0 of the exact solution; the far end is insulated.
+    per_step: the diffusivity of the heat in cells^2 per step."""
     lam, tb, sb = exact(water, salinity, latent, lewis, slope)
     axis = "xyz".index(face[0])
     sim = lf.Simulation(tuple(1.0 if a == axis else width / n for a in range(dim)), ref_length=1.0, cells=n, ref_velocity=1.0,
-                        viscosity=1.0, lattice_velocity=0.1 / n, periodic=tuple(a != axis for a in range(dim)), **options)
+                        viscosity=1.0, lattice_velocity=per_step / n, periodic=tuple(a != axis for a in range(dim)), **options)
     t0 = 0.005
     from_ice = (lambda x: 1 - x[axis]) if face[1] == "+" else (lambda x: x[axis])
     near = np.vectorize(math.erfc, otypes=[float])
@@ -42,11 +44,11 @@ def box(n, water=2.0, salinity=35.0, latent=8.0, lewis=10.0, slope=SLOPE, face="
     return sim, lam, t0
 
 
-CASES = {  # limits: 1.5 times the errors on 32 and 64 cells, CPU, double: 4.1e-3, 5.8e-4; 2.3e-2, 2.5e-3; 1.7e-3, 4.2e-4; 1.8e-3, 1.4e-4
-    "melting": (dict(), 6.2e-3, 8.7e-4),
-    "freezing": (dict(water=-3.0), 3.4e-2, 3.8e-3),
-    "fresh": (dict(salinity=0.0), 2.5e-3, 6.3e-4),
-    "finer": (dict(latent=80.0, lewis=100.0, finer=4), 2.7e-3, 2.1e-4),
+CASES = {  # limits: 1.5 times the errors on 32 and 64 cells, CPU, double: 1.9e-3, 5.2e-4; 6.0e-3, 1.5e-3; 4.5e-4, 1.1e-4; 5.3e-4, 1.5e-4
+    "melting": (dict(), 2.9e-3, 7.8e-4),
+    "freezing": (dict(water=-3.0), 9.0e-3, 2.3e-3),
+    "fresh": (dict(salinity=0.0), 6.8e-4, 1.7e-4),
+    "finer": (dict(latent=80.0, lewis=100.0, finer=4), 8.0e-4, 2.3e-4),
 }
 
 
@@ -57,10 +59,13 @@ def test_the_exact_melting_rate(name, device):
     off = []
     for n in (32, 64):
         sim, lam, t0 = box(n, device=device, precision="double", **options)
+        if "salinity" not in options:
+            sim.solver.fv_window = 2
         sim.run(time=0.015)
+        sim.run(steps=2)
         rate = sim.melting_rate("y-")
         assert rate.shape == (4,) and np.ptp(rate) <= 1e-12 * abs(rate).max()
-        off.append(abs(rate[0] / (lam / math.sqrt(sim.time + t0)) - 1))
+        off.append(abs(rate[0] / (lam / math.sqrt(sim.time - sim.units.dt + t0)) - 1))  # the mean of these two steps
     print(f"{name} {device}: error of the melting rate {off[0]:.2e}, {off[1]:.2e}")
     assert off[0] < first and off[1] < second
 
@@ -85,9 +90,9 @@ def test_heat_and_salt_go_where_the_ice_melts(face, dim, finer, device):
     assert sim.scalar_flux(wall, "T") == pytest.approx(-8.0 * rate.mean(), rel=1e-12)
     sim.scalar_flux(wall, "S")
     given = np.zeros(2)
-    for _ in range(40):
+    for step in range(40):  # the flux of the heat is the mean of two steps
         sim.run(steps=1)
-        given += [sim.scalar_flux(wall, s) * sim.units.dt for s in "TS"]
+        given += [sim.scalar_flux(wall, "T") * sim.units.dt * 2 * (step % 2), sim.scalar_flux(wall, "S") * sim.units.dt]
     gained = [sim.solver.total_scalar(i) * cell - total[i] for i in (0, 1)]
     print(f"{face} {dim}D finer {finer} {device}: heat {gained[0]:.6e} off by {gained[0] / given[0] - 1:.1e}, "
           f"salt {gained[1]:.6e} off by {gained[1] / given[1] - 1:.1e}")
@@ -96,8 +101,73 @@ def test_heat_and_salt_go_where_the_ice_melts(face, dim, finer, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("refine", [None, [((0.0, 0.05), (1.0, 0.1), 1)]], ids=["regular", "refined"])
+@pytest.mark.parametrize("ice", [True, False], ids=["ice", "wall"])
+def test_the_rate_with_gravity(ice, refine, device):
+    """Sea water at rest, the same all along the ice. Gravity on the thin fresh layer starts a velocity that changes its
+    sign in every step, and with it the flux of one step jumps. melting_rate() and scalar_flux() give what the water loses,
+    also at their first call, and it is that of the exact solution."""
+    height, kappa, haline, melt = 0.1, 1.3e-7, 7e-10, 80.0
+    n, width = (64, 4) if refine is None else (32, 16)
+    lam, tb, sb = exact(1.0 - SLOPE * 35.0, 35.0, melt, kappa / haline)
+    expansion = ocean.seawater_expansion(-1.0, 35.0)
+    sim = lf.Simulation((width * height / n, height), ref_length=height, cells=n, ref_velocity=0.002, viscosity=1.8e-6, density=1027.0,
+                        periodic=(True, False), device=device, precision="double", refine=refine)
+    sim.set_gravity((0.0, -9.81))
+    warm = 1.0 - SLOPE * 35.0
+    sim.add_scalar(kappa, name="T", expansion=expansion[0], reference=warm)
+    sim.add_scalar(haline, name="S", expansion=expansion[1], reference=35.0, scheme="weno5", finer=4 if refine is None else 2)
+    sim.set_scalar(warm, "T")
+    sim.set_scalar(35.0, "S")
+    sim.set_boundary("y-", "wall")
+    wall = sim.set_boundary("y+", "wall", scalar=None if ice else {"T": tb, "S": sb})
+    if ice:
+        sim.add_ice("y+", temperature="T", salt="S", latent_heat=melt, melting_point=lambda s: -SLOPE * s)
+    sim.run(time=300.0)
+    area, cell = width * height / n, sim.units.dx**2
+    first = sim.scalar_flux(wall, "T")  # no run has kept it
+    rate = sim.melting_rate("y+").mean() if ice else 0.0
+    loss, read = [sim.solver.total_scalar(0)], []
+    for _ in range(4):
+        sim.run(steps=1)
+        loss.append(sim.solver.total_scalar(0))
+        read.append(sim.scalar_flux(wall, "T"))
+    loss = np.diff(loss) * cell / sim.units.dt
+    given = read[-1]
+    print(f"ice {ice} refine {refine} {device}: exact {lam * math.sqrt(kappa / sim.time) * melt * area:.4e}, lost in single steps {-loss}, "
+          f"read {-first:.4e} {-given:.4e}, from the rate {rate * melt * area:.4e}")
+    if refine is None:  # the case has the jumps; on level 1 they cancel in one step of level 0
+        assert abs(loss[0] - loss[1]) > 0.2 * abs(loss.mean())
+    assert given == pytest.approx(loss[2:].mean(), rel=1e-6 if refine is None else 0.01)  # known issue 66: where levels meet
+    assert first == pytest.approx(loss.mean(), rel=0.01) and read == pytest.approx([loss.mean()] * 4, rel=0.01)
+    if ice:
+        assert rate * melt * area == pytest.approx(-loss.mean(), rel=0.01)
+        assert rate == pytest.approx(lam * math.sqrt(kappa / sim.time), rel=0.05)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("window, options", [(1, dict()), (16, dict()), (128, dict()), (None, dict(width=32, refine=[((0.0, 0.0), (1.0, 0.5), 1)]))],
+                         ids=["1 step", "16 steps", "128 steps", "refined"])
+def test_small_steps_and_long_windows(window, options, device):
+    """A small time step, as every flow of sea water has it: the heat of a step then says little about the temperature of the
+    water, and the salinity on the ice must follow all the same, also when the salt moves once in many steps."""
+    sim, lam, t0 = box(32, latent=80.0, lewis=100.0, finer=2, per_step=2e-3, device=device, precision="double", **options)
+    if window:
+        sim.solver.fv_window = window
+    cell, area, off = sim.units.dx**2, options.get("width", 4) / 32, []
+    for _ in range(3):
+        start, heat = sim.time, sim.solver.total_scalar(0)
+        sim.run(time=0.005)
+        melted = (heat - sim.solver.total_scalar(0)) * cell / area / 80.0
+        off.append(melted / (2 * lam * (math.sqrt(sim.time + t0) - math.sqrt(start + t0))) - 1)
+    rate = sim.melting_rate("y-").mean() / (lam / math.sqrt(sim.time + t0)) - 1
+    print(f"window {window} {device}: melted beside the exact amount {[f'{o:+.1e}' for o in off]}, rate {rate:+.1e}")
+    assert max(map(abs, off)) < 0.02 and abs(rate) < 0.01
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_a_window_of_the_salt_keeps_the_budget(device):
-    """Several steps per step of the salt: the salt goes with the melting of all of them."""
+    """Several steps per step of the salt: the salt goes with the melting of all of them, and the readings are their mean."""
     sim, lam, t0 = box(32, lewis=100.0, device=device, precision="double")
     wall = sim._faces["y-"][0]
     before = [sim.solver.total_scalar(i) for i in (0, 1)]
@@ -108,10 +178,11 @@ def test_a_window_of_the_salt_keeps_the_budget(device):
     sim.solver.fv_window = m
     for _ in range(10):
         sim.run(steps=m)
-        given[1] += m * sim.scalar_flux(wall, "S")
-    gained = sim.solver.total_scalar(1) - before[1]
+        given += [m * sim.scalar_flux(wall, s) for s in "TS"]
+        assert -8.0 * sim.melting_rate("y-").mean() * 4 / 32 == pytest.approx(sim.scalar_flux(wall, "T"), rel=1e-10)
+    gained = [sim.solver.total_scalar(i) - before[i] for i in (0, 1)]
     given *= sim.units.dt / sim.units.dx**2
-    assert gained == pytest.approx(given[1], rel=1e-10)
+    assert gained == pytest.approx(given, rel=1e-10)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -149,10 +220,10 @@ def test_a_restart_gives_the_same_bits(options, tmp_path, device):
 
 
 REFINED = {  # the box beside the ice on level 1; limits: 1.5 times the errors on 32 and 64 cells of level 0, CPU, double:
-    # 3.6e-4, 9.4e-5; 8.4e-4, 2.1e-4; 1.0e-4, 2.6e-5
-    "level 1": (dict(), 5.5e-4, 1.5e-4),
-    "level 1, finer": (dict(latent=80.0, lewis=100.0, finer=2), 1.3e-3, 3.2e-4),
-    "fresh": (dict(salinity=0.0), 1.6e-4, 3.9e-5),
+    # 1.0e-3, 2.5e-4; 1.5e-3, 3.7e-4; 5.1e-4, 1.3e-4
+    "level 1": (dict(), 1.6e-3, 3.8e-4),
+    "level 1, finer": (dict(latent=80.0, lewis=100.0, finer=2), 2.3e-3, 5.5e-4),
+    "fresh": (dict(salinity=0.0), 7.7e-4, 1.9e-4),
 }
 
 
@@ -160,13 +231,14 @@ REFINED = {  # the box beside the ice on level 1; limits: 1.5 times the errors o
 @pytest.mark.parametrize("name", REFINED)
 def test_the_exact_melting_rate_on_a_refined_grid(name, device):
     options, first, second = REFINED[name]
+    back = 0.5 if "salinity" in options else 1.0  # the rate is the mean of two steps of level 1, with salt of a window of four
     off = []
     for n in (32, 64):
         sim, lam, t0 = box(n, device=device, precision="double", width=32, refine=[((0.0, 0.0), (32 / n, 0.5), 1)], **options)
         sim.run(time=0.015)
         rate = sim.melting_rate("y-")
         assert rate.shape == (64,) and np.ptp(rate) <= 1e-11 * abs(rate).max()
-        off.append(abs(rate[0] / (lam / math.sqrt(sim.time + t0)) - 1))
+        off.append(abs(rate[0] / (lam / math.sqrt(sim.time - back * sim.units.dt + t0)) - 1))
     print(f"{name} {device}: error of the melting rate {off[0]:.2e}, {off[1]:.2e}")
     assert off[0] < first and off[1] < second
 
@@ -185,17 +257,17 @@ def test_heat_and_salt_on_a_refined_grid(dim, finer, everywhere, device):
     def start(s):  # the layer beside the ice is not the same everywhere
         s.set_scalar(lambda *x: (2.0 + 0.5 * np.cos(2 * np.pi * x[0])) * np.vectorize(math.erf, otypes=[float])(x[-1] / math.sqrt(4 * t0)), "T")
     start(sim)
-    sim.run(steps=10)  # without the first steps, where the start does not yet know the wall
     wall = sim._faces[face][0]
+    assert sim.scalar_flux(wall, "T") == pytest.approx(-8.0 * sim.melting_rate(face).mean(), rel=1e-12)
+    sim.run(steps=10)  # without the first steps, where the start does not yet know the wall
     total = [sim.solver.total_scalar(i) * cell for i in (0, 1)]
     rate = sim.melting_rate(face)
     assert rate.shape == (2 * n,) * (dim - 1) and rate.min() > 0
-    assert sim.scalar_flux(wall, "T") == pytest.approx(-8.0 * rate.mean(), rel=1e-12)
     sim.scalar_flux(wall, "S")
     given = np.zeros(2)
-    for _ in range(40):
+    for step in range(40):  # the flux of the heat is the mean of two steps
         sim.run(steps=1)
-        given += [sim.scalar_flux(wall, s) * sim.units.dt for s in "TS"]
+        given += [sim.scalar_flux(wall, "T") * sim.units.dt * 2 * (step % 2), sim.scalar_flux(wall, "S") * sim.units.dt]
     gained = [sim.solver.total_scalar(i) * cell - total[i] for i in (0, 1)]
     print(f"refined {dim}D finer {finer} {everywhere} {device}: heat {gained[0]:.6e} off by {gained[0] / given[0] - 1:.1e}, "
           f"salt {gained[1]:.6e} off by {gained[1] / given[1] - 1:.1e}")
@@ -223,9 +295,9 @@ def test_where_levels_meet_the_ice_loses_what_a_wall_loses(dim, device):
         sim.run(steps=30)  # the values of the start do not know the ice
         sim.scalar_flux(wall)
         change = -sim.solver.total_scalar(0) / n**dim
-        for _ in range(40):
-            sim.run(steps=1)
-            change -= sim.scalar_flux(wall) * sim.units.dt
+        for _ in range(20):
+            sim.run(steps=2)
+            change -= sim.scalar_flux(wall) * 2 * sim.units.dt
         lost.append(change + sim.solver.total_scalar(0) / n**dim)
         fields.append(sim["T"])
     off = abs(fields[0] - fields[1]).max()

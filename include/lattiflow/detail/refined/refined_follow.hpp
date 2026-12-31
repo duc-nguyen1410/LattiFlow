@@ -476,6 +476,10 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_flow() {
   const double leaves = clock.seconds() - find;
   ibm_.at_next_change(time_step_ > 0 ? Change::Keep : Change::Place);
   const RebuildReport r = change_blocks(tree, false);
+  if (r.changed) {  // the arrays of the last step are not those of the new blocks
+    fluxes_.ran = -1;
+    for (Level& l : levels_) l.flat_ice.clear();
+  }
   ibm_.at_next_change(Change::Place);  // if the blocks were the same
   AdaptiveReport& sum = follow_.report;
   ++sum.checks;

@@ -896,8 +896,13 @@ class KokkosSolver final
       if constexpr (Scalars)
         for (int s = 0; area_flux_.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
           if (!scalars_[s].fv) add_area_flux(s, scalars_[s].h, CView());
-      if constexpr (Scalars)
-        if (!flat_ice_.empty()) flat_ice_heat();
+      if constexpr (Scalars) {
+        if (!any_fv()) {  // else advance_fv(): a window of the finite volumes
+          if (!ice_.on) start_fluxes(1);  // else advance_ice()
+          flat_ice_start();
+        }
+        flat_ice_heat();
+      }
       if constexpr (Sources && S::dim == 3) {
         if (rot_.data() != nullptr)  // a rotation per plane: its own kernels
           stream_collide<General, Scalars, Sources>(ForcingRotT(F, rot_), model);
@@ -915,7 +920,27 @@ class KokkosSolver final
         pm_.move();
       }
       if (tracers_.any()) step_tracers();
+      if constexpr (Scalars)
+        if (!ice_.on) record_fluxes();  // advance_ice() does it at the end of its step
     }
+  }
+
+  // scalar_flux() of the lattice scalars, in the last window of a run. h_next: the populations that the step started from.
+  void start_fluxes(int m) {
+    if (flow_step_ + m == run_end_)
+      fluxes_.start(m, run_end_, fluxes_.ran == flow_step_, [&](const FluxRecord::Entry& e) { return last_flux(e.id, e.s); });
+  }
+  void record_fluxes() {
+    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) { return last_flux(e.id, e.s); });
+    fluxes_.ran = flow_step_;
+  }
+  double last_flux(CellId id, int s) const {
+    return lattice_wall_flux(id, s, scalars_[s].h_next) + area_flux_sum(id, s) + flat_ice_flux(id, s, false);
+  }
+  // After new values of a scalar: no step has used them.
+  void forget_fluxes() {
+    fluxes_.forget();
+    for (auto& w : flat_ice_) w.steps = 0;
   }
 
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
@@ -944,18 +969,15 @@ class KokkosSolver final
   void advance(int steps) {
     if (steps > 0 && tracers_.any()) start_tracers();
     if (steps > 0) find_area_flux();
-    if (steps > 0 && !flat_ice_.empty()) check_flat_ice("run"), flat_ice_start();
+    if (steps > 0 && !flat_ice_.empty()) check_flat_ice("run"), find_flat_ice();
+    run_end_ = flow_step_ + steps;
     if (ice_.on)
       advance_ice(steps);
     else if (any_fv())
       advance_fv(steps);
     else
       advance_flow(steps);
-    if (steps == 0) return;
-    fluxes_.start(false, 1, flow_step_);  // h_next: the populations that the last step started from
-    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) {
-      return lattice_wall_flux(e.id, e.s, scalars_[e.s].h_next) + area_flux_sum(e.id, e.s) + flat_ice_flux(e.id, e.s, false);
-    });
+    fluxes_.on[0] = false;
   }
 
   bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
@@ -1497,6 +1519,7 @@ class KokkosSolver final
   std::array<BoundaryType, kMaxBoundaryIds> types_{};  // as given to add / update_boundary()
   std::set<CellId> interpolated_;  // bodies whose walls are interpolated
   FluxRecord fluxes_;              // scalar_flux()
+  long long run_end_ = 0;          // the time step after the run that goes on
   AreaFlux<Real, DeviceT> area_flux_;
   std::vector<FlatIce<DeviceT>> flat_ice_;
   bool flat_ice_known_ = false;    // their links

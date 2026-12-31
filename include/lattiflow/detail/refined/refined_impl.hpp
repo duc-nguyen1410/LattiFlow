@@ -879,6 +879,25 @@ class RefinedKokkosSolver final : public RefinedSolver {
   auto flat_ice_cell(int L, const FlatIce<DeviceT>& w) const;
   void flat_ice_salt(int L, int s, const CView& q) const;
   double flat_ice_flux(int L, CellId id, int s, bool now) const;
+  double last_flux(int L, CellId id, int s) const {  // of a lattice scalar, in the last step of the level
+    return lattice_wall_flux(L, id, s, levels_[L].sc[s].h_old) + area_flux_sum(L, id, s) + flat_ice_flux(L, id, s, false);
+  }
+  double mean_flux(int L, CellId id, int s) const {  // of the last and the next step of the level
+    return 0.5 * (last_flux(L, id, s) + lattice_wall_flux(L, id, s, levels_[L].sc[s].h) + area_flux_sum(L, id, s) + flat_ice_flux(L, id, s, true));
+  }
+  // The last window of a run, m steps of level 0. The step before it, if no run has kept it: on a finer level about its mean.
+  void start_fluxes(int m) {
+    fluxes_.start(m, time_step_ + m, fluxes_.ran == time_step_, [&](const FluxRecord::Entry& e) {
+      double sum = last_flux(0, e.id, e.s);
+      for (int L = 1; L < num_levels(); ++L) sum += std::ldexp(mean_flux(L, e.id, e.s), -(D - 1) * L);
+      return sum;
+    });
+  }
+  void forget_fluxes() {  // after new values of a scalar: no step has used them
+    fluxes_.forget();
+    for (Level& l : levels_)
+      for (auto& w : l.flat_ice) w.steps = 0;
+  }
   void melting_values(int L, CellId id, const ValuesView& d) const;
   // The viscosity of the interior cells of level L now, in units of level 0.
   void viscosity_values(int L, const ValuesView& d) const;
@@ -1302,11 +1321,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (const ScalarInfo& s : scalars_) lattice = lattice || !s.fv;
     find_area_flux();
     if (steps > 0) find_flat_ice();
+    bool kept = false;  // the last window: scalar_flux()
     for (int s = 0; s < steps; ++s) {
       if (ibm_.active()) ibm_.begin_step(gravity_);
       if (any_fv() && fv_.levels[0].done == 0) {
         fv_windows(steps - s);
         const int m = fv_.levels[0].m;
+        if (m == steps - s) start_fluxes(m), kept = true;
         fluxes_.start(true, m, time_step_ + m);
         fluxes_.on[1] = fluxes_.on[1] && m == steps - s;  // the last window
         fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) {
@@ -1315,7 +1336,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
           return sum;
         });
       }
-      if (s == steps - 1) fluxes_.start(false, 1, time_step_ + 1);
+      if (!any_fv() && s == steps - 1) start_fluxes(1), kept = true;
+      fluxes_.on[0] = false;  // but for the last window and the step before it, which an odd number of steps needs
+      if (kept || (any_fv() ? fv_.levels[0].done == fv_.levels[0].m - 1 : s == steps - 2)) fluxes_.step(time_step_ + 1);
       if constexpr (kIsEddy<Model> || kIsViscosity<Model>)  // one kernel for all cases
         step_level<true, true>(0, Real(0), double(time_step_), model);
       else if (lattice)
@@ -1324,7 +1347,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         step_level<true, false>(0, Real(0), double(time_step_), model);
       else
         step_level<false, false>(0, Real(0), double(time_step_), model);
-      ++time_step_;
+      fluxes_.ran = ++time_step_;
       if (tracers_.any()) step_tracers();
     }
     fluxes_.on[0] = fluxes_.on[1] = false;
@@ -1356,21 +1379,21 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (any_fv() && fv_.levels[L].done == 0) {
       fv_.start_eddy(L);
       fv_react(L);
-      for (const auto& w : l.flat_ice) flat_ice_start<Exec>(w, flat_ice_cell(L, w));
     }
+    if (!any_fv() || fv_.levels[L].done == 0)
+      for (auto& w : l.flat_ice) flat_ice_start<Exec>(w, flat_ice_cell(L, w));
     if (ibm_.on(L)) ibm_forcing(L);
     porous_jump(L, l.cur, scalars_for(L, true));
     if constexpr (Scalars)
       for (int s = 0; l.area_flux.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
         if (!scalars_[s].fv) add_area_flux(L, s, l.sc[s].h, CView());
     if constexpr (Scalars)
-      for (const auto& w : l.flat_ice) flat_ice_heat<Exec>(w, flat_ice_cell(L, w));
+      for (auto& w : l.flat_ice) flat_ice_heat<Exec>(w, flat_ice_cell(L, w));
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
     fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) {
-      return std::ldexp(lattice_wall_flux(L, e.id, e.s, l.sc[e.s].h_old) + area_flux_sum(L, e.id, e.s) +
-                            flat_ice_flux(L, e.id, e.s, false), -D * L);
+      return std::ldexp(last_flux(L, e.id, e.s), -D * L);
     });
     if (ibm_.on(L)) {
       ibm_.advect(L, l.cur, 1.0 / (3.0 * state_viscosity(L) + 0.5));

@@ -4,12 +4,14 @@
 //
 // The melting rate m (cells per step, < 0: water freezes) in every face between a fluid cell and the wall:
 //   T_b = Tm - G S_b,   heat into the water a_T (T_b - theta) = -L m,   salt into the water a_S (S_b - sigma) = -S_b m.
-// a and theta or sigma are those of a wall with a fixed value: 2 w_i and h*_opp(i) / w_i for a lattice scalar
-// (scalar_boundary()), 2 D and the value of the cell for finite volumes. So S_b solves B S_b^2 + b S_b = a_S sigma.
+// S_b solves B S_b^2 + b S_b = a_S sigma, with a = 2 D and the value of the cell for heat and salt. The heat of a step is
+// that of a lattice wall with the value T_b (scalar_boundary()): a_T = 2 w_i, theta = h*_opp(i) / w_i. S_b must not use
+// these: for a small D per step this theta is nearly the T_b of before, and S_b would follow much too late.
 //
 // For the scalars the wall is insulated, and these fluxes are added beside it, as those of AreaFlux (wall_flux.hpp).
 // S_b is found at the start of a window of the salt and stays; the heat flux is that of every step, and at the end of
-// the window the salt gets -S_b times what melted in it.
+// the window the salt gets -S_b times what melted in it. theta can jump from step to step, so melting_rate() is the mean
+// over the last window, as FluxRecord (wall_flux.hpp).
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -43,12 +45,17 @@ struct FlatIce {
   Ice ice;
   Kokkos::View<index_t*, Device> links;
   Kokkos::View<double*, Device> salt, melted, rate;  // S_b; since the start of the window; in the last step
+  Kokkos::View<double*, Device> before;              // rate of the step before the window
+  int steps = 0;                                     // in `melted`; 0: no step yet with the present values
+  bool more = false;                                 // `before` is known
   FlatIceLaw law() const { return {ice.melting_point, ice.latent_heat, ice.melting_slope}; }
   void resize() {
     const auto n = links.extent(0);
     salt = decltype(salt)("lattiflow::flat_ice_salt", n);
     melted = decltype(melted)("lattiflow::flat_ice_melted", n);
     rate = decltype(rate)("lattiflow::flat_ice_rate", n);
+    before = decltype(before)("lattiflow::flat_ice_before", n);
+    steps = 0;
   }
 };
 
@@ -117,17 +124,46 @@ void add_flat_ice(std::vector<FlatIce<Device>>& all, const Ice& p, CellId wall, 
   }
 }
 
+// The same links in the same order?
+template <class Exec, class List>
+bool same_links(const List& a, const List& b) {
+  if (a.extent(0) != b.extent(0)) return false;
+  index_t other = 0;
+  Kokkos::parallel_reduce(
+      "lattiflow::same_links", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, index_t(a.extent(0))),
+      KOKKOS_LAMBDA(const index_t j, index_t& n) { n += a(j) != b(j); }, other);
+  return other == 0;
+}
+
 // The loops over the links of one wall. Cell knows the grid: at(j): the place of link j, with its direction i;
-// a_t, theta, sigma, a_s as above (salt: false in fresh water); out(at): the population that goes into the wall;
+// a_t, theta, sigma, a_s as above, d_t = 2 D and warm(at) of the heat for S_b (salt: false in fresh water);
+// out(at): the population that goes into the wall;
 // side(q, at, f): f(value) for the values of q in the cells of the salt at the face, r per side of a cell of the flow.
 template <class Cell, class At>
 KOKKOS_FUNCTION double flat_ice_salinity(const Cell& cell, const FlatIceLaw& law, const At& at) {
-  return cell.salt ? law.salinity(cell.a_t(at), cell.theta(at), cell.a_s, cell.sigma(at)) : 0.0;
+  return cell.salt ? law.salinity(cell.d_t, cell.warm(at), cell.a_s, cell.sigma(at)) : 0.0;
 }
-template <class Cell, class At>
-KOKKOS_FUNCTION double flat_ice_rate(const Cell& cell, const FlatIceLaw& law, const At& at) {
-  return law.rate(cell.a_t(at), cell.theta(at), flat_ice_salinity(cell, law, at));
-}
+
+// Between two runs: S_b and the mean melting rate of the last window; before the first step those of the next step.
+template <class Device, class Cell>
+struct FlatIceNow {
+  Cell cell;
+  FlatIceLaw law;
+  Kokkos::View<double*, Device> salt, melted, before;
+  int steps;
+  bool more;  // an odd number of steps, and the one before is known
+  FlatIceNow(const FlatIce<Device>& w, const Cell& c)
+      : cell(c), law(w.law()), salt(w.salt), melted(w.melted), before(w.before), steps(w.steps), more(w.more && w.steps % 2 == 1) {}
+  template <class At>
+  KOKKOS_FUNCTION double salinity(index_t j, const At& at) const {
+    return steps > 0 ? salt(j) : flat_ice_salinity(cell, law, at);
+  }
+  template <class At>
+  KOKKOS_FUNCTION double rate(index_t j, const At& at) const {
+    if (steps == 0) return law.rate(cell.a_t(at), cell.theta(at), salinity(j, at));
+    return more ? (melted(j) + before(j)) / (steps + 1) : melted(j) / steps;
+  }
+};
 
 template <class Exec, class Device>
 Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> flat_ice_links(const FlatIce<Device>& w) {
@@ -136,19 +172,22 @@ Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> flat_ice_links(const FlatI
 
 // A window of the salt: S_b.
 template <class Exec, class Device, class Cell>
-void flat_ice_start(const FlatIce<Device>& w, const Cell& cell) {
+void flat_ice_start(FlatIce<Device>& w, const Cell& cell) {
   const auto law = w.law();
-  const auto salt = w.salt, melted = w.melted;
+  const auto salt = w.salt, melted = w.melted, rate = w.rate, before = w.before;
   Kokkos::parallel_for(
       "lattiflow::flat_ice_start", flat_ice_links<Exec>(w), KOKKOS_LAMBDA(const index_t j) {
         salt(j) = flat_ice_salinity(cell, law, cell.at(j));
         melted(j) = 0;
+        before(j) = rate(j);
       });
+  w.more = w.steps > 0;
+  w.steps = 0;
 }
 
 // Before every step: the heat, into the temperature.
 template <class Exec, class Device, class Cell>
-void flat_ice_heat(const FlatIce<Device>& w, const Cell& cell) {
+void flat_ice_heat(FlatIce<Device>& w, const Cell& cell) {
   const auto law = w.law();
   const auto salt = w.salt, melted = w.melted, rate = w.rate;
   Kokkos::parallel_for(
@@ -158,6 +197,7 @@ void flat_ice_heat(const FlatIce<Device>& w, const Cell& cell) {
         melted(j) += rate(j);
         cell.out(at) -= law.latent * rate(j);
       });
+  ++w.steps;
 }
 
 // After a window of m steps: into the source q of the salt, per step.
@@ -177,13 +217,15 @@ template <class Exec, class Device, class Cell>
 double flat_ice_flux(const FlatIce<Device>& w, const Cell& cell, bool heat, bool now) {
   const auto law = w.law();
   const auto salt = w.salt, melted = w.melted, rate = w.rate;
+  const FlatIceNow<Device, Cell> next(w, cell);
   double sum = 0;
   Kokkos::parallel_reduce(
       "lattiflow::flat_ice_flux", flat_ice_links<Exec>(w),
       KOKKOS_LAMBDA(const index_t j, double& acc) {
         if (now) {
           const auto at = cell.at(j);
-          acc -= (heat ? law.latent : flat_ice_salinity(cell, law, at)) * flat_ice_rate(cell, law, at);
+          const double s_b = next.salinity(j, at);
+          acc -= heat ? law.latent * law.rate(cell.a_t(at), cell.theta(at), s_b) : s_b * next.rate(j, at);
         } else {
           acc -= heat ? law.latent * rate(j) : salt(j) * melted(j);
         }

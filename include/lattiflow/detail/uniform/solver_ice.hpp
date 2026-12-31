@@ -419,12 +419,14 @@ void KokkosSolver<S, Exec, Real>::advance_ice(int steps) {
       advance_fv(1);
       ice_exchange();
     } else {
+      start_fluxes(1);
       advance_flow(1);
     }
     long long changed = 0;
     with_output_forcing([&](const auto& F) { changed = ice_step(F); });
     std::swap(sc.h, sc.h_next);
     if (changed > 0) ice_change();
+    record_fluxes();
   }
   if (!ice_.moved) return;
   ids_host_ = geometry();

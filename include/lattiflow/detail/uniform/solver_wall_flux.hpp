@@ -190,10 +190,11 @@ double KokkosSolver<S, Exec, Real>::scalar_flux(CellId id, int s) {
   const ScalarField& sc = scalars_[s];
   for (const FluxRecord::Entry& r : fluxes_.entries)
     if (r.id == id && r.s == s) {
-      if (r.end == time_step_) return r.sum / r.steps;
+      if (r.end == time_step_) return r.mean();
       find_flat_ice();
-      return area_flux_sum(id, s) + flat_ice_flux(id, s, true) +
+      const double next = area_flux_sum(id, s) + flat_ice_flux(id, s, true) +
              (sc.fv ? fv_wall_flux(id, s, sc.fine.data() ? sc.fine : sc.c, 1.0, fv_eddy_share(s)) : lattice_wall_flux(id, s, sc.h));
+      return !sc.fv && fluxes_.ran == time_step_ ? 0.5 * (last_flux(id, s) + next) : next;  // two steps: FluxRecord
     }
   fluxes_.entries.push_back({id, s, sc.fv});
   return scalar_flux(id, s);

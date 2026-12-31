@@ -92,7 +92,7 @@ def test_flux_between_two_circles(cells, refine, limit, scheme):
 
 def _balance(sim, walls, runs):
     """Largest difference between what the walls gave and the change of the total, over the total exchange;
-    runs: the numbers of steps, each at most one window of the finite volumes; 0: the next window."""
+    runs: the numbers of steps, 2 for a lattice scalar, else at most one window of the finite volumes; 0: the next window."""
     s, cells = sim.solver, sim.units.dx**sim.dim
     for w in walls:
         sim.scalar_flux(w, "T")
@@ -117,7 +117,7 @@ def test_flux_is_the_change_of_the_total(scheme, bc, refine, device):
     """In the first steps after the start, in a closed space: to rounding. At a level face the grid
     itself loses a little of a lattice scalar, 4e-4 of all in one step at the start; finite volumes lose nothing."""
     sim, *walls = _between_circles(48, refine, scheme, 1.0 if bc == "value" else 0.4, bc, device)
-    assert _balance(sim, walls, [1] * 12) < (1e-3 if refine is LEVEL and scheme == "lattice" else 1e-12)
+    assert _balance(sim, walls, [2] * 6 if scheme == "lattice" else [1] * 12) < (1e-3 if refine is LEVEL and scheme == "lattice" else 1e-12)
 
 
 @every_device
@@ -135,7 +135,7 @@ def test_total_with_a_flow_past_the_body(scheme, refine, device):
                             scalar={"T": 1.0})
     if not refine:                                       # the mass of a flow is not exact at a level face
         sim.set_velocity((0.5, 0.0))
-    windows = [1] * 5 + ([0] * 5 if refine is None and scheme != "lattice" else [])
+    windows = [2] * 3 if scheme == "lattice" else [1] * 5 + ([0] * 5 if refine is None else [])
     assert _balance(sim, [body], windows) < 1e-12
 
 

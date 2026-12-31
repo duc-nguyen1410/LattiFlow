@@ -1343,10 +1343,12 @@ class Solver:
         """What the wall at rest ``id`` (a boundary, or a body of
         :meth:`add_geometry` that is not "ibm") gives to scalar ``i`` per time
         step, value times cells, positive into the fluid: the exact exchange
-        with the cells beside the wall, summed over it. The first call takes it
-        from the present values; from then on every :meth:`run` keeps that of
-        its last step (for a finite-volume scalar the mean over its last window
-        of steps), and later calls return this."""
+        with the cells beside the wall, summed over it, as the mean of two
+        steps, because that of one step can jump up and down. The first call
+        takes the last and the next step; from then on every :meth:`run` keeps
+        its last two (with a finite-volume scalar in the run its last window of
+        steps, and one more if their number is odd), and later calls return
+        this."""
         return self._c.scalar_flux(int(id), int(i))
 
     def add_porous(self, porosity: float, permeability: float,
@@ -1554,8 +1556,8 @@ class Solver:
         self._in_use.add("flat_ice")
 
     def melting_rate(self, id: int) -> _np.ndarray:
-        """How fast the flat ice at wall ``id`` (:meth:`add_flat_ice`) melts now, in cells per step, negative
-        where water freezes: shape ``shape``, 0 in the cells that are not beside it."""
+        """How fast the flat ice at wall ``id`` (:meth:`add_flat_ice`) melts now (mean over the last steps, as
+        :meth:`scalar_flux`), in cells per step, negative where water freezes: shape ``shape``, 0 in the cells that are not beside it."""
         return self._c.melting_rate(int(id)).reshape(self.shape)
 
     def liquid_fraction(self) -> _np.ndarray:

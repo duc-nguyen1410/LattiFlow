@@ -3794,12 +3794,14 @@ class Simulation:
             nusselt = q / (np.pi * diffusivity * (T_body - T_stream))   # cylinder, 2D
 
         It is what the time step itself gives to the cells beside the shape,
-        not a slope from the output: in a closed box the sum over the steps is
-        the change of the scalar, to rounding. The first call takes it from
-        the present values. It also makes every later :meth:`run` keep the
-        exact amount of its last time step (of its last window of steps, for a
-        finite-volume scalar), and later calls return this. A run without this
-        call has no extra cost.
+        not a slope from the output: the mean over the last two time steps, in a
+        closed box the change of the scalar in them, to rounding. The flux of
+        one step alone can jump up and down, most of all with gravity and a
+        small diffusivity. With a finite-volume scalar in the run it is the
+        mean over the last window of its steps (``sim.solver.fv_window``). The
+        first call takes the last and the next step; from then on every
+        :meth:`run` keeps its last ones, so call it once before the run. A run
+        without this call has no extra cost.
 
         Also for the id of a wall at rest of :meth:`set_boundary` or
         :meth:`add_boundary`. Not for a shape that moves, a porous one or

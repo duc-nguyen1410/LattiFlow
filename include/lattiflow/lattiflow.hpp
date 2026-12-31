@@ -737,8 +737,9 @@ class Solver {
   virtual double boundary_flow(CellId id) const = 0;
   // What the wall at rest `id` (a boundary, or a body of add_geometry() that is not an IBM body) gives to scalar s
   // per time step, value times cells, > 0 into the fluid: what the step itself brings through the faces to the cells
-  // beside it. The first call for a wall and scalar takes it from the present values; from then on the last step of
-  // every run() is kept (finite-volume scalars: the mean over its last window), and this is returned.
+  // beside it, as the mean of two steps, because that of one step can jump up and down. The first call for a wall and
+  // scalar takes the last and the next step; from then on the last two steps of every run() are kept (with a
+  // finite-volume scalar its last window, and one step more if it has an odd number), and this is returned.
   virtual double scalar_flux(CellId id, int s) = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
   // moves by `velocity` every time step and turns about its centre. The free
@@ -848,7 +849,7 @@ class Solver {
   virtual void add_ice(const Ice& /*ice*/, CellId /*wall*/) {
     throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
   }
-  // How fast it melts now, in cells per step, < 0 where water freezes: nx*ny*nz values, 0 in the cells not beside it.
+  // How fast it melts now (mean over the last steps, as scalar_flux()), in cells per step, < 0 where water freezes: nx*ny*nz values, 0 in the cells not beside it.
   virtual std::vector<double> melting_rate(CellId /*wall*/) {
     throw std::logic_error("lattiflow::melting_rate: call add_ice() with a wall first");
   }
