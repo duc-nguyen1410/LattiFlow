@@ -1554,7 +1554,7 @@ class RefinedSolver:
         size of each level.
 
         ``finer``: 2 or 4, cells that many times finer than those of the flow on
-        every level, as :meth:`Solver.add_scalar`; not together with ice."""
+        every level, as :meth:`Solver.add_scalar`; not together with ice of a region."""
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         _check_finer(finer, scheme, bounds, turbulent_prandtl)
         _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"), *["finer"] * (finer != 1))

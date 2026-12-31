@@ -1421,8 +1421,8 @@ class KokkosSolver final
   }
   const IbmBody& ibm_body(CellId id, const char* what) const;
 
-  CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const ShapeMass& shape,
-                      const GeometryOptions& o);
+  CellId add_ibm_body(const MarkerSet& ms, const std::vector<std::array<double, 3>>& cells,
+                      const ShapeMass& shape, const GeometryOptions& o);
 
   // Spring mount (spring.hpp).
   void set_spring(IbmBody& b, const SpringMount& sp);

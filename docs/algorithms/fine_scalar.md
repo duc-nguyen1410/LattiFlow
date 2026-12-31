@@ -148,5 +148,5 @@ fingers on a smaller grid: [which way is faster?](../user-guide/grid-refinement.
 
 Walls, free-slip, partial-slip and periodic sides; no inlet and no outlet. `weno5` without `bounds` and without
 `turbulent_prandtl`. All scalars on finer cells have the same $r$. No restart file, as for every finite-volume scalar, and not in
-`lattiflow.ecs`. On refined grids not together with ice; there `save_checkpoint()` works. Memory: $2 r^d$ values per cell of the
+`lattiflow.ecs`. On refined grids not together with ice of a region; there `save_checkpoint()` works. Memory: $2 r^d$ values per cell of the
 flow for each such scalar, $r^d$ more if a shape gives it off as a flux, and $(1 + d)\,r^d$ once.

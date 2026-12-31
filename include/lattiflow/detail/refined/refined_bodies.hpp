@@ -440,17 +440,11 @@ template <class S, class Exec, class Real, int B>
 template <class Body>
 auto RefinedKokkosSolver<S, Exec, Real, B>::inside_cells(const Body& body,
     const Placement& place) const -> typename RefinedIbm<S, Exec, Real, B>::InsideFn {
-  return [this, w = make_wall_body(kFluid, body, place)](int L) {
-    Directions rest;
-    rest.q = 1;
-    const WallRaster r = rasterize_body(w, L, grid(L), D, rest);
-    std::vector<std::array<double, 3>> cells;
-    std::size_t c = 0;
-    for (int x = 0; x < r.n[0]; ++x)
-      for (int y = 0; y < r.n[1]; ++y)
-        for (int z = 0; z < r.n[2]; ++z)
-          if (r.inside[c++]) cells.push_back({r.lo[0] + x + 0.5, r.lo[1] + y + 0.5, r.lo[2] + z + 0.5});
-    return cells;
+  return [this, body, place](int L) {
+    Placement p = place;
+    p.scale = std::ldexp(p.scale, L);
+    for (double& v : p.offset) v = std::ldexp(v, L);
+    return cells_inside(body, p, grid(L));
   };
 }
 

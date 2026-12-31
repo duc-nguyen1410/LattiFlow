@@ -1318,7 +1318,8 @@ class Solver:
         boundary ``id`` (e.g. a body from :meth:`add_geometry`), lattice units
         per step. A wall, velocity or pressure boundary: momentum exchange (a
         slip, outflow or extrapolated pressure boundary raises an error). An IBM body:
-        minus the marker forces plus the inertia of the enclosed fluid. A
+        minus the marker forces plus the inertia of the enclosed fluid (in the force
+        only: the torque that turns a body is in :meth:`body_history`). A
         porous shape or zone (the id of :meth:`add_geometry` with
         ``porosity=``, or of :meth:`add_porous`): the drag that the medium
         took from the fluid in the last step, the sum over its cells of

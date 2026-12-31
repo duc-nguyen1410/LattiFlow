@@ -233,7 +233,9 @@ void KokkosSolver<S, Exec, Real>::ice_exchange() {
         give(x, y, z) = 0;
         if (n == 0) return;
         const Real mean = Kokkos::max(sum / n, Real(0));
-        const Real e = Real(kIceSalt) * (held(x, y, z) - law.share(H, mean) * mean);
+        // The ice never takes more than this share of the salt beside it. mean is 0 where the finite volumes left a salinity
+        // just below 0: then it takes nothing, and the division below is safe.
+        const Real e = Kokkos::max(Real(kIceSalt) * (held(x, y, z) - law.share(H, mean) * mean), -Real(kIceSalt) * mean);
         held(x, y, z) -= e;
         give(x, y, z) = e < Real(0) ? e / sum : e / n;  // per salinity of the other cell, or per cell
       });

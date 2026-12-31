@@ -453,7 +453,12 @@ class PyRefined : public Releasable {
 };
 
 void finalize() {
-  for (Releasable* p : live_solvers()) p->release();
+  // A solver can hold a Python function that holds another solver, whose destructor then changes the set during release().
+  while (!live_solvers().empty()) {
+    Releasable* p = *live_solvers().begin();
+    live_solvers().erase(live_solvers().begin());
+    p->release();
+  }
   if (lattiflow::is_initialized()) lattiflow::finalize();
   g_shut_down = true;
 }
