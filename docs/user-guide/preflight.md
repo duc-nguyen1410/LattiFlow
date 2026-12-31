@@ -4,7 +4,7 @@
 list of findings, each with a suggested fix. It reads values the solver
 already has: it changes nothing, runs no step and prints nothing unless
 asked. It is never called automatically. A run makes only the checks `drag`,
-`constant_force` and `reaction` itself, once, when it starts.
+`constant_force` and `reaction` itself, once for each formula, when it starts.
 
 ```python
 import numpy as np
