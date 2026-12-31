@@ -84,8 +84,9 @@ to 28.8 g/kg in the reference. So the surface of the ice has −1.6 °C.
 
 **Take the mean of two neighbouring cells**, as the table does. Close to the inlet the values of single cells jump up and
 down around it. With 64 cells they are up to 7.5 % off in the range of the table, with 128 cells 0.4 %. The jumps come from the
-lattice scheme of the temperature when its diffusivity is small, and fade with the number of cells from the inlet. The script
-takes `lattice_velocity=0.1`, which makes them smaller: with the default 0.05 single cells were up to 42 % off with 64 cells.
+lattice scheme of the temperature: when the diffusivity is small, it hardly damps [patterns from cell to
+cell](../scalar-porous-guide.md#7-pitfalls-and-debugging). They fade with the number of cells from the inlet. The script takes
+`lattice_velocity=0.1`, which makes them smaller: with the default 0.05 single cells were up to 42 % off with 64 cells.
 
 ## Run it
 

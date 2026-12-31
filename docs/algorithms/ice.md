@@ -132,8 +132,9 @@ is right while the ice moves slowly beside the diffusion of the salt, up to abou
 
 Water that flows along the ice, warm and salty: with 128 cells across the water the melting rate is 0.11 % off a separate
 solution on average ([ice in a current](../ice/ice_current.md)). Beside an inlet it jumps from cell to cell: at a small diffusivity
-per step the temperature has a small steady zigzag along a wall there, and the flux from the populations makes it larger. The jumps
-nearly cancel in the mean of two neighbouring cells.
+per step the temperature has a small steady zigzag along a wall there ([pitfalls of the
+scheme](../scalar-porous-guide.md#7-pitfalls-and-debugging)), and the flux from the populations makes it larger. The jumps nearly
+cancel in the mean of two neighbouring cells.
 
 Against the exact solution in 1D (`test_flat_ice.py`: water at rest beside the ice, $T_m = 0$, $G$ = 0.057, a salinity of 35),
 error of the melting rate at the end, in double precision:
