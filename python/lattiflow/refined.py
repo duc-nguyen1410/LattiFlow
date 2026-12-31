@@ -131,6 +131,7 @@ class RefinedSolver:
         self._in_use, self._moving_bodies, self._timed_sources = set(), set(), set()  # as Solver
         self._force_formula = None  # the formula of set_body_force_field
         self._drag_seen = True  # its drag has been compared with the limit (reactions.py)
+        self._constant_seen = True  # its constant part too
         self._reaction_seen = True  # the speed of the reactions too
         self._buoyancy_fields = set()  # scalars with a buoyancy per cell
         self._reactions = {}  # scalar index -> its reaction (set_reaction)
@@ -1272,7 +1273,7 @@ class RefinedSolver:
         from .reactions import record
         rates = {"t": ("Time", dt), **{n: ("Velocity" + a, speed) for n, a in zip("uvw"[:self.dim], "XYZ")}}
         self._c.set_body_force_formula(*record(formula, None, index, names, axes, factor, "force", rates, self.dim))
-        self._force_formula, self._drag_seen = formula, False
+        self._force_formula, self._drag_seen, self._constant_seen = formula, False, False
         self._force_inputs = index, names, axes, factor, dt, speed, largest
 
     @_setup(state=True)
