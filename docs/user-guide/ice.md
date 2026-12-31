@@ -193,7 +193,7 @@ from lattiflow import ocean
 H, warm, salty = 0.10, -1.0, 35.0              # m, deg C, g/kg
 a, b = ocean.seawater_expansion(warm, salty)
 
-sim = lf.Simulation((H, H), ref_length=H, cells=64, ref_velocity=0.01,
+sim = lf.Simulation((H, H), ref_length=H, cells=64, ref_velocity=0.002,
                     viscosity=1.8e-6, density=1027.0, periodic=(True, False))
 sim.set_gravity((0.0, -9.81))
 sim.set_boundary("y-", "wall")
@@ -213,18 +213,39 @@ for _ in range(4):
     print(f"{sim.time / 60:2.0f} min: {rate * 86.4e6:4.1f} mm of ice per day")
 ```
 
-The water at the ice gets cold and fresh. Fresh water is light, so it stays there as a thin layer. Heat passes this layer
-faster than salt does. So the salty water below it gets cold and heavy, and sinks in plumes.
+It prints
 
-- **How fast it melts**: `sim.melting_rate("y+")` has one value for each cell along the ice, in m/s. It is below 0 where water
-  freezes.
+```text
+ 5 min: 15.2 mm of ice per day
+10 min: 11.6 mm of ice per day
+15 min:  9.6 mm of ice per day
+20 min:  8.3 mm of ice per day
+```
+
+In these 20 minutes 0.19 mm of ice melt. That is an eighth of a cell, so the surface can stay where it is.
+
+The water at the ice gets cold and fresh. Fresh water is light, so it stays there as a thin layer. Heat passes this layer
+faster than salt does. So the salty water below it gets cold and heavy, and sinks in plumes. Warm water takes its place, and
+after 20 minutes the ice melts 1.7 times as fast as it would in water at rest:
+
+```{image} ../pictures/ice_sea.png
+:alt: Three columns for the times 2, 5 and 20 minutes. Above, the melting rate along the ice: even at first, then with deep dips, then lower. Below, the temperature of the water: a cold layer under the ice at first, then cold plumes that sink from it. Each dip of the melting rate is above a plume
+:width: 100%
+```
+
+*How fast the ice melts along its surface, with the mean dashed, and the temperature of the water below it. Above a plume the
+ice melts more slowly.*
+
+- **How fast it melts**: `sim.melting_rate("y+")` has one value for each cell along the ice, in m/s. It is the mean over the
+  last steps, and below 0 where water freezes.
 - **The temperature and the salinity on the ice** are results. In every cell the surface is at its melting point, the heat
   from the water melts the ice, and the meltwater has no salt.
 - **Heat**: `sim.scalar_flux(wall, "T")` is the heat that the ice gives to the water, so it is below 0 while the ice melts. Get
   `wall` from `wall = sim.set_boundary("y+", "wall")` before `add_ice`.
 - **In fresh water** leave out `salt` and give the melting point as a number, or take the default 0.
 - **Every face** can be ice, in 2D and 3D, also on [refined grids](grid-refinement.md).
-- **The fresh layer is thin.** Take `finer=4` or a finer grid, and compare two grids.
+- **The fresh layer is thin.** Take `finer=4` or a finer grid, and compare two grids. Here 128 cells melt 2 % more ice in the
+  20 minutes, and the same amount in an hour.
 
 **Up to about 1 K above the melting point.** The surface stays, and the volume of the meltwater is not added. So the ice
 melts a little too fast. For water at rest the exact solutions give this error:
@@ -245,7 +266,7 @@ In warmer water give a region.
 | The same in salt water | up to 0.06 cells |
 | Heat of water and ice together | kept to round-off on a regular grid |
 | Heat that convecting water brings to the ice, against a [published simulation](../examples/melting_ice.md#against-two-papers) | 2.5 % lower with 160 cells across the box, 1.1 % with 320 |
-| How fast flat ice melts, against the exact solution for water at rest, 64 cells | 0.06 % off in salt water, 0.04 % in fresh water; 0.25 % when water freezes |
+| How fast flat ice melts, against the exact solution for water at rest, 64 cells | 0.05 % off in salt water, 0.01 % in fresh water; 0.15 % when water freezes |
 | All salt | kept to round-off on a regular grid. On a refined grid it changes with the mass of the water where cells of two sizes meet, by 0.0001 % to 0.01 % in the tests |
 
 Details and the method: [ice that melts and freezes](../algorithms/ice.md). There is no comparison with an experiment

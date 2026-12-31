@@ -88,8 +88,8 @@ warmer than the front.*
 
 - **Which shapes**: solid ones at rest. Not shapes that move, porous ones and `method="ibm"`; a flux needs
   `method="auto"`, the default. A scalar that you do not name does not pass the surface.
-- **`scalar_flux`** takes the id of a shape or of a wall, also of [flat ice](ice.md#flat-ice-that-melts-slowly). In 2D it is per metre
-  of depth.
+- **`scalar_flux`** takes the id of a shape or of a wall, also of [flat ice](ice.md#flat-ice-that-melts-slowly). It is the mean
+  over the last steps, because the flux of a single step can jump. In 2D it is per metre of depth.
 - **Accuracy.** For the scalars the surface follows the faces of the cells. Between a warm and a cold circle the
   temperature was off by up to 1.4 % of their difference with 7 cells per inner radius and by 0.8 % with 15; the heat was
   right to 0.7 %. The heat of a given flux was up to 3 % too large for circles with 7 to 10 cells per radius, and up to 1.2 %

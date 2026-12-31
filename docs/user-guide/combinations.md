@@ -14,6 +14,8 @@ the two work together.
 What holds for scalars holds for everything that needs a scalar, such as a reaction. One rule is
 not in the table: all scalars of one reaction are lattice scalars, or all are finite-volume scalars.
 
+Not tested yet: [flat ice](ice.md#flat-ice-that-melts-slowly) with `lattiflow.ecs`.
+
 Point at a mark to read the reason. The full text is [below](#reasons-and-ways-out).
 
 ```{include} ../api/generated/combinations-matrix.md
