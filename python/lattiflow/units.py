@@ -3073,6 +3073,7 @@ class Simulation:
                                  "e.g. lambda S: -0.057 * S")
         if isinstance(region, str):
             self._face(region)
+            _combinations.adding(self.solver, "flat_ice")
             if region not in self._faces:
                 self.set_boundary(region, "wall")  # its own id: the walls that nobody set share one
             self.solver.add_flat_ice(self._faces[region][0], self._scalar_index(temperature), latent_heat=latent_heat,
