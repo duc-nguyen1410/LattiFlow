@@ -95,10 +95,9 @@ With the melting rate $m$ (cells per step, below 0 where water freezes) every fa
 
 $$T_b = T_m - G S_b, \qquad a_T (T_b - \theta) = -L m, \qquad a_S (S_b - \sigma) = -S_b\, m .$$
 
-The left sides of the last two are the fluxes into the water of a wall with a fixed value: $a_T = 2 w_i$ and $\theta = h_{\bar i}^* / w_i$
-with the population that goes into the wall ([scalars](scalar.md)); $a_S = 2 D_S$ and $\sigma$ the salinity of the cell beside
-the wall ([finite volumes](weno_scalar.md)), with `finer = r` $a_S = 2 D_S r$ and the mean of the finer cells at the face. The
-melt water has no salt, so the water loses $S_b m$ of it. Without $m$ and $T_b$ this is a quadratic equation,
+The left sides of the last two are the fluxes into the water of a wall with a fixed value. For $S_b$ they are those between the wall and
+the middle of the cell: $a_T = 2 D_T$ with the temperature $\theta$ of the cell, $a_S = 2 D_S$ with its salinity $\sigma$ (with `finer = r`
+$a_S = 2 D_S r$ and the mean of the finer cells at the face). The melt water has no salt, so the water loses $S_b m$ of it. Without $m$ and $T_b$ this is a quadratic equation,
 
 $$\frac{a_T G}{L} S_b^2 + \Big( \frac{a_T (\theta - T_m)}{L} + a_S \Big) S_b - a_S\, \sigma = 0 ,$$
 
@@ -107,9 +106,21 @@ and its one root above 0 is taken in the form without cancellation. In fresh wat
 For both scalars the wall is insulated, and the fluxes are added beside it, as those of a shape with a flux by area:
 
 1. At the start of a window of the salt: $S_b$ in every face. It stays for the window.
-2. Before every step of the flow: $m$ from $\theta$ now, $-L m$ added to $h_{\bar i}^*$; the bounce-back at the wall
+2. Before every step of the flow: $m = (a_T / L) (\theta - T_b)$ of a lattice wall with the value $T_b$, $a_T = 2 w_i$ and $\theta = h_{\bar i}^* / w_i$
+   with the population that goes into the wall ([scalars](scalar.md)). $-L m$ is added to $h_{\bar i}^*$; the bounce-back at the wall
    brings it into the cell. $m$ is summed.
 3. At the end of the window: the salt gets $-S_b \sum m$ as a source in the cells at the wall.
+
+Step 1 must not use the $\theta$ of step 2. With a small time step $D_T$ per step is small, and this $\theta$ is nearly the $T_b$ of before: $S_b$ would
+move by a small part of its way in every window. With sea water, 0.0014 cells² per step and windows of 128 steps the melting was then 40 % too low and
+later 24 % too high; with the values of the cells it is right to 0.5 % (a copy of the scheme in 1D).
+
+`melting_rate` is the mean of $m$ over the last window of the salt, what heat and salt have really used; with an odd number of steps the
+step before it counts too, and in fresh water it is the mean of two steps. In water that is the same all along the
+ice, with gravity, a small velocity changes its sign in every step and never fades: neither collision nor streaming nor a wall changes
+$\sum (-1)^{y+t} j_y$. It carries heat in and out of the cell at the wall, so the flux of a single step jumps (sea water at rest 1 K above
+its melting point: 14.8 and 4.4 mm of ice per day in turn, exact 9.7); in two steps this cancels. With plumes the flux also has a pattern as long as the window, because the salt, and
+with it the weight of the water at the ice, moves once per window. `scalar_flux` takes the same steps for the same reason.
 
 So heat and salt belong to the same melting to round-off. On a refined grid each level does this with its own
 diffusivity; $m$ is a velocity and has the same value on all levels.
@@ -122,11 +133,11 @@ error of the melting rate at the end, in double precision:
 
 | Case | 32 cells | 64 cells |
 |---|---|---|
-| melting, water at 2, $L$ = 8, heat 10 times as fast as salt | 0.41 % | 0.058 % |
-| freezing, water at -3, the same | 2.3 % | 0.25 % |
-| melting, $L$ = 80, 100 times as fast, `finer=4` | 0.18 % | 0.014 % |
-| fresh water | 0.17 % | 0.042 % |
-| the first case, lower half on level 1 | 0.036 % | 0.0094 % |
+| melting, water at 2, $L$ = 8, heat 10 times as fast as salt | 0.19 % | 0.052 % |
+| freezing, water at -3, the same | 0.60 % | 0.15 % |
+| melting, $L$ = 80, 100 times as fast, `finer=4` | 0.053 % | 0.015 % |
+| fresh water | 0.045 % | 0.011 % |
+| the first case, lower half on level 1 | 0.10 % | 0.025 % |
 
 What heat and salt lose is what the wall takes, to $10^{-13}$ of it on one grid. On a refined grid this holds for the salt;
 where levels meet, a lattice scalar keeps its total only nearly. In fresh water the difference is that of a wall of a fixed

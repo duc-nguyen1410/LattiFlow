@@ -23,7 +23,12 @@
 
 namespace lattiflow::detail {
 
-// The fluxes that were asked for, each kept over the last step of a run (finite volumes: the last window).
+// The fluxes that were asked for, each kept over the last window of a run (without finite volumes: its last step).
+//
+// Lattice scalars: with an odd number of steps in the window, one step before it counts too. The flux of one step holds u T
+// of the cell at the wall, and a layer that is the same all along the wall keeps, with a force, a velocity that changes its
+// sign in every step and never fades: sum (-1)^(y + t) j_y does not change, neither by collision nor by streaming nor at
+// a wall. In two steps it cancels. A finite-volume scalar with buoyancy moves once per window and makes a pattern as long as it.
 struct FluxRecord {
   struct Entry {
     CellId id;
@@ -32,24 +37,46 @@ struct FluxRecord {
     double sum = 0;      // level-0 units
     int steps = 0;       // that the sum covers
     long long end = -1;  // the time step after them
+    double last = 0;     // lattice scalar: of the last step that was kept
+    long long at = -1;   // the time step after it
+    double mean() const { return sum / steps; }
   };
   std::vector<Entry> entries;
   bool on[2] = {false, false};  // the steps that run now are kept: lattice scalars, finite volumes
+  long long ran = -1;           // the time step after the last run(), -1 if the scalars were set after it
 
   void start(bool fv, int steps, long long end) {
     on[fv] = !entries.empty();
     for (Entry& e : entries)
-      if (e.fv == fv) e.sum = 0, e.steps = steps, e.end = end;
+      if (e.fv == fv) {
+        e.sum = 0, e.steps = steps, e.end = end;
+      }
+  }
+  // Lattice scalars: a window of m steps begins. The step before it, for an odd m: kept, or before(e) if `known`.
+  template <class Before>
+  void start(int m, long long end, bool known, const Before& before) {
+    start(false, m, end);
+    for (Entry& e : entries)
+      if (!e.fv && m % 2 == 1 && (known || e.at == end - m)) e.sum = e.at == end - m ? e.last : before(e), ++e.steps;
+  }
+  // Lattice scalars: a step (of level 0) begins that is kept.
+  void step(long long end) {
+    on[0] = !entries.empty();
+    for (Entry& e : entries) e.last = 0, e.at = end;
   }
   void forget() {
-    for (Entry& e : entries) e.end = -1;
+    ran = -1;
+    for (Entry& e : entries) e.end = e.at = -1;
   }
   // more(e) = what the sum of entry e gets, for every flux of this kind (of scalar s, or all: -1).
   template <class Add>
   void add(bool fv, int s, const Add& more) {
     if (!on[fv]) return;
     for (Entry& e : entries)
-      if (e.fv == fv && (s < 0 || e.s == s)) e.sum += more(e);
+      if (e.fv == fv && (s < 0 || e.s == s)) {
+        const double flux = more(e);
+        e.sum += flux, e.last += flux;
+      }
   }
 };
 

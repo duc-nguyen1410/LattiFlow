@@ -69,6 +69,7 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
     for (int s = 0; s < int(scalars_.size()); ++s)
       if (scalars_[s].fv) fv_midpoint(s, m);
     fv_react(m);
+    start_fluxes(m);
     fluxes_.start(true, m, flow_step_ + m);
     fluxes_.on[1] = fluxes_.on[1] && steps == m;  // the last window
     fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) { return m * area_flux_sum(e.id, e.s); });

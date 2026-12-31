@@ -139,7 +139,8 @@ double RefinedKokkosSolver<S, Exec, Real, B>::scalar_flux(CellId id, int s) {
     fluxes_.entries.push_back({id, s, fv});
     r = std::prev(fluxes_.entries.end());
   }
-  if (r->end == time_step_) return r->sum / r->steps;
+  if (r->end == time_step_) return r->mean();
+  const bool two = !fv && fluxes_.ran == time_step_;  // the last and the next step of every level: FluxRecord
   double sum = 0;
   for (int L = 0; L < num_levels(); ++L) {
     double now = area_flux_sum(L, id, s) + flat_ice_flux(L, id, s, true);
@@ -155,6 +156,7 @@ double RefinedKokkosSolver<S, Exec, Real, B>::scalar_flux(CellId id, int s) {
                            scalars_[s].prandtl > 0 ? 1.0 / (l.eddy_steps() * scalars_[s].prandtl) : 0.0, table_);
     } else {
       now += lattice_wall_flux(L, id, s, levels_[L].sc[s].h);
+      if (two) now = mean_flux(L, id, s);
     }
     sum += std::ldexp(now, -(D - 1) * L);
   }

@@ -111,6 +111,7 @@ void KokkosSolver<S, Exec, Real>::set_scalar_bounds(int s, double lower, double 
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_scalar_uniform(double value, int s) {
   ScalarField& sc = field(s, "set_scalar_uniform");
+  forget_fluxes();
   if (is_ice(s)) {
     Kokkos::deep_copy(sc.c, Real(value));
     fill_heat();
@@ -138,6 +139,7 @@ void KokkosSolver<S, Exec, Real>::set_scalar_uniform(double value, int s) {
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_scalar(const std::vector<double>& values, int s) {
   ScalarField& sc = field(s, "set_scalar");
+  forget_fluxes();
   if (sc.fine.data() && values.size() == sc.fine.size()) {
     set_fine_scalar(values, sc);
     if (is_ice_salt(s)) fill_heat(true);

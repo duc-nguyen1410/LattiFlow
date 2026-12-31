@@ -152,6 +152,7 @@ void KokkosSolver<S, Exec, Real>::upload_ids() {
   auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);  // C order on the device
   copy_cells<Exec>(flags_, d);                             // -> device layout
   flat_ice_known_ = false;
+  fluxes_.ran = -1;
   near_known_ = fine_.rules_known = fv_rules_known_ = jump_known_ = ph_wall_known_ = tracer_walls_known_ = false;
   Kokkos::fence();
 }

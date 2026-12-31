@@ -257,7 +257,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
   if (ice_.on) r.expect("ice", salty() ? "in salt water" : "on");
   r.expect("immersed bodies", ibm_.summary());
   time_step_ = r.value<std::int64_t>();
-  fluxes_.forget();
+  forget_fluxes();
   mark_state();
   state_force_ = r.value<Buoyancy<Real>>();
   for (std::size_t L = 0; L < levels_.size(); ++L) {

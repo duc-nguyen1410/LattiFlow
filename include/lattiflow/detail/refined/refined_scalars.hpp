@@ -61,6 +61,7 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_uniform(double value, int s) {
   info(s, "set_scalar_uniform");
   require_built("set_scalar_uniform");
+  forget_fluxes();
   with_reactions(s, [&] {
     for (int L = 0; L < num_levels(); ++L) fill_scalar(L, s, CView(), value);
   });
@@ -106,6 +107,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s
   info(s, "set_scalar");
   require_built("set_scalar");
   if (!fn) throw std::invalid_argument("lattiflow::set_scalar: empty function");
+  forget_fluxes();
   std::vector<std::vector<double>> vals, fine;
   if (scalars_[s].finer > 1) fine = finer_values(fn, vals);
   else vals = padded_values(fn);

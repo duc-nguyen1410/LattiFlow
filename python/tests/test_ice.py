@@ -212,7 +212,7 @@ def test_heat_and_salt_are_kept_in_a_flow(plate, dim, finer, scheme, device):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("salt", [False, True])
 def test_a_wall_gives_what_the_total_gains(salt, device):
-    """scalar_flux() at a warm plate below water and at a cold one above ice: together the change of the heat in every step."""
+    """scalar_flux() at a warm plate below water and at a cold one above ice: together the change of the heat in two steps."""
     sim = salty(device) if salt else convection(device)
     low = sim.set_boundary("y-", "wall", scalar={0: 2.0}, scalar_bc={0: "value"})
     top = sim.set_boundary("y+", "wall", scalar={0: -1.0}, scalar_bc={0: "value"})
@@ -221,8 +221,8 @@ def test_a_wall_gives_what_the_total_gains(salt, device):
     unit, steps = sim.units.dx**2 / sim.units.dt, []
     for _ in range(3):
         before = sim.solver.total_scalar(0)
-        sim.run(steps=1)
-        warm, cold = sim.scalar_flux(low, 0) / unit, sim.scalar_flux(top, 0) / unit
+        sim.run(steps=2)
+        warm, cold = 2 * sim.scalar_flux(low, 0) / unit, 2 * sim.scalar_flux(top, 0) / unit
         print("warm plate", warm, "cold plate", cold, "change", sim.solver.total_scalar(0) - before)
         steps.append((warm, cold))
         assert warm > 0 > cold

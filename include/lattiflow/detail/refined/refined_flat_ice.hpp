@@ -18,7 +18,7 @@ struct RefinedFlatIceCell {
   FView h, c;                // populations of the temperature; salinity
   CutBlock<SS::dim, B> cut;  // the cells of the salinity
   bool salt = false;
-  double a_s = 0;
+  double a_s = 0, d_t = 0;
   KOKKOS_FUNCTION At at(index_t j) const {
     At p;
     const index_t k = links(j) / SS::Q;
@@ -49,6 +49,11 @@ struct RefinedFlatIceCell {
   KOKKOS_FUNCTION double a_t(const At& p) const { return 2 * SS::w(p.i); }
   KOKKOS_FUNCTION auto& out(const At& p) const { return h(Shape::index(p.x[0], p.x[1], p.x[2]), SS::opp(p.i), p.b); }
   KOKKOS_FUNCTION double theta(const At& p) const { return double(out(p)) / SS::w(p.i); }
+  KOKKOS_FUNCTION double warm(const At& p) const {
+    double sum = 0;
+    for (int i = 0; i < SS::Q; ++i) sum += double(h(Shape::index(p.x[0], p.x[1], p.x[2]), i, p.b));
+    return sum;
+  }
   KOKKOS_FUNCTION double sigma(const At& p) const {
     double sum = 0;
     int n = 0;
@@ -76,9 +81,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::check_flat_ice(const char* call) con
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::find_flat_ice() {
   for (Level& l : levels_) {
-    l.flat_ice = flat_ice_;
+    auto found = flat_ice_;
     const FlagView flags = l.flags;
-    for (auto& w : l.flat_ice) {
+    for (auto& w : found) {
       const CellId id = w.id;
       w.links = list_cells<Exec, IndexList>(
           "lattiflow::refined_flat_ice_links", Shape::interior * index_t(l.nblocks) * SS::Q,
@@ -90,8 +95,15 @@ void RefinedKokkosSolver<S, Exec, Real, B>::find_flat_ice() {
             const int p = Shape::index(x, y, z);
             return !is_boundary(flags(p, b)) && flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b) == id;
           });
-      w.resize();
+      const auto* known = flat_ice_at(l.flat_ice, id);
+      if (!known || !same_links<Exec>(known->links, w.links)) {
+        w.resize();
+        continue;
+      }
+      w = *known;  // with the last step
+      w.ice = flat_ice_at(flat_ice_, id)->ice;
     }
+    l.flat_ice = std::move(found);
   }
 }
 
@@ -105,6 +117,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::flat_ice_cell(int L, const FlatIce<D
     cell.cut.r = c.finer;
     cell.salt = true;
     cell.a_s = 2 * std::ldexp(c.diffusivity, L) * c.finer;
+    cell.d_t = 2 * std::ldexp(scalars_[w.ice.temperature].diffusivity, L);
   }
   return cell;
 }
@@ -125,12 +138,11 @@ double RefinedKokkosSolver<S, Exec, Real, B>::flat_ice_flux(int L, CellId id, in
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::melting_values(int L, CellId id, const ValuesView& d) const {
   const auto* w = flat_ice_at(levels_[L].flat_ice, id);
-  const auto cell = flat_ice_cell(L, *w);
-  const auto law = w->law();
+  const FlatIceNow next(*w, flat_ice_cell(L, *w));
   Kokkos::parallel_for(
       "lattiflow::refined_melting_rate", flat_ice_links<Exec>(*w), KOKKOS_LAMBDA(const index_t j) {
-        const auto p = cell.at(j);
-        Kokkos::atomic_add(&d(p.b, p.cell, 0), flat_ice_rate(cell, law, p));
+        const auto p = next.cell.at(j);
+        Kokkos::atomic_add(&d(p.b, p.cell, 0), next.rate(j, p));
       });
 }
 
