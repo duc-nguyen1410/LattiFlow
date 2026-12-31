@@ -350,6 +350,6 @@ yet.
   current](../ice/ice_current.md).
 - [Scalars and buoyancy](scalars.md) for the temperature and the salinity, and
   [ready formulas for the sea](ready-formulas.md#the-sea-surface-ocean).
-- API: {py:meth}`add_ice <lattiflow.units.Simulation.add_ice>`,
-  {py:meth}`liquid_fraction <lattiflow.units.Simulation.liquid_fraction>`,
-  {py:meth}`melting_rate <lattiflow.units.Simulation.melting_rate>`.
+- API: [`add_ice`](#lattiflow.units.Simulation.add_ice),
+  [`liquid_fraction`](#lattiflow.units.Simulation.liquid_fraction),
+  [`melting_rate`](#lattiflow.units.Simulation.melting_rate).

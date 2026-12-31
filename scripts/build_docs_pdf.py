@@ -43,6 +43,8 @@ DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"] + GUIDES
         + [f"docs/algorithms/{n}.md" for n in ALG])
 OUT_HTML = ROOT / "build" / "docs_pdf" / "lattiflow_docs.html"
 OUT_PDF = ROOT / "docs" / "Lattiflow_documentation.pdf"
+SITE = "https://duc-nguyen1410.github.io/LattiFlow/"
+CODE = "https://github.com/duc-nguyen1410/LattiFlow/"
 
 
 def doc_id(path):
@@ -50,6 +52,14 @@ def doc_id(path):
 
 
 IDS = {(ROOT / d).resolve(): doc_id(ROOT / d) for d in DOCS}
+
+
+def online(file, target):
+    """Address of a page or a file that is not in the PDF: on the site, or on GitHub."""
+    path = file.relative_to(ROOT).as_posix()
+    if path.startswith("docs/") and path.endswith(".md"):
+        return SITE + path[len("docs/"):-len(".md")] + ".html" + target[len(target.split("#")[0]):]
+    return f"{CODE}{'tree' if file.is_dir() else 'blob'}/main/{path}"
 
 
 def prepare(path):
@@ -62,17 +72,20 @@ def prepare(path):
 
     text = re.sub(r"```\{image\} *(\S+)\n(.*?)```", picture, text, flags=re.S)
     text = text.replace(" Click the picture to enlarge it.", "")
+    # Badges of the readme (they change with time) and label lines of the site.
+    text = re.sub(r'<a href="[^"]*"><img alt="[^"]*" src="[^"]*(?:shields\.io|badge\.svg)[^"]*"></a>\n?', "", text)
+    text = re.sub(r"^\([\w-]+\)=\n", "", text, flags=re.M)
 
-    def link(m):
-        bang, label, target = m.group(1), m.group(2), m.group(3)
+    def image(m):  # absolute file URL
+        alt, target = m.groups()
+        return m.group(0) if re.match(r"[a-z]+:", target) else f"![{alt}]({(path.parent / target).resolve().as_uri()})"
+
+    def link(m):  # only the target: the label can hold code or a formula, which are not in this part
+        target = m.group(1)
         if re.match(r"[a-z]+:", target) or target.startswith("#"):
             return m.group(0)
         file = (path.parent / target.split("#")[0]).resolve()
-        if bang:  # image: absolute file URL
-            return f"![{label}]({file.as_uri()})"
-        if file in IDS:
-            return f"[{label}](#{IDS[file]})"
-        return m.group(0)
+        return f"](#{IDS[file]})" if file in IDS else f"]({online(file, target)})"
 
     # A box of the site: its title in bold, its text as a quotation.
     text = re.sub(r"^:::\{admonition\} (.+)\n(?::class:.*\n)?(.*?)^:::$",
@@ -87,10 +100,10 @@ def prepare(path):
         return f"MATHPH{len(math) - 1}X"
 
     for k in range(0, len(parts), 2):
-        s = re.sub(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)", link, parts[k])
+        s = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", image, parts[k])
         s = re.sub(r"\$\$(.+?)\$\$", stash, s, flags=re.S)
         s = re.sub(r"(?<![\\$])\$((?:[^$\n]|\n(?!\s*\n))+?)\$", stash, s)
-        parts[k] = s
+        parts[k] = re.sub(r"\]\(([^)\s]+)\)", link, s)
     return "".join(parts), math
 
 

@@ -149,5 +149,5 @@ hundred thousand take a little more than the step itself.
 - Examples: [dye in convection rolls](../examples/dye_in_convection.md),
   [sand and silt in convection rolls](../examples/settling_grains.md), which checks the grains against a known result.
 - [Particles in the flow](../algorithms/particles.md): the equation of a grain, term by term, and the scheme.
-- API: {py:meth}`add_particles <lattiflow.units.Simulation.add_particles>`,
-  {py:class}`Particles <lattiflow.particles.Particles>`.
+- API: [`add_particles`](#lattiflow.units.Simulation.add_particles),
+  [`Particles`](#lattiflow.particles.Particles).
