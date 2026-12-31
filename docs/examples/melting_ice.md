@@ -42,8 +42,8 @@ $$
 | Length of the run | 60 free-fall times $H / U$ (`--time`) |
 | Salt | none ($R$ = 0, `--salinity`) |
 
-The density is a straight line in the temperature here. Real fresh water is heaviest at 4 °C; the example [cold water
-under ice](cold_water.md) has that.
+The density is a straight line in the temperature here. Real fresh water is heaviest at 4 °C: see [a bar of ice in such
+water](../user-guide/ice.md#fresh-water-is-heaviest-at-4-c) and the example [cold water under ice](cold_water.md).
 
 The script says with a function where the ice is at the start, and sets the temperature with it:
 

@@ -111,6 +111,53 @@ It prints `after 12 hours the ice is 7.4 cm thick`. Without a flow `ref_velocity
 *The ice grows fast at first and slowly later, because the heat must go through the ice. Lines: the exact solution. The
 dots of the runs lie 1.1 mm below, less than half a cell.*
 
+## Fresh water is heaviest at 4 °C
+
+Water that gets colder than 4 °C gets lighter again. So in a cold lake the water at the ice rises, and in a warmer one it
+sinks. `buoyancy=` and `expansion=` make the density a straight line and miss this. Use the density of the water itself, with
+[`ocean.buoyancy`](ready-formulas.md#the-sea-surface-ocean). Here a round bar of ice, 2 cm thick, lies in 8 cm of water:
+
+```python
+import lattiflow as lf
+import numpy as np
+from lattiflow import ocean
+
+H, water = 0.08, 10.0            # height (m) and temperature (deg C)
+
+def bar(x, y):
+    return (x - H / 2)**2 + (y - H / 2)**2 < 0.01**2
+
+sim = lf.Simulation((H, H), ref_length=H, cells=96, ref_velocity=0.003,
+                    viscosity=1.57e-6, density=1000.0, periodic=(True, False))
+sim.set_boundary("y-", "wall")
+sim.set_boundary("y+", "wall")
+sim.add_scalar(1.36e-7, name="T")              # without expansion=
+sim.set_scalar(lambda x, y: np.where(bar(x, y), 0.0, water), "T")
+sim.set_body_force_field(acceleration=ocean.buoyancy(
+    (0.0, -9.81), temperature=water))          # fresh water as it is
+sim.add_ice(bar, temperature="T", latent_heat=80.0)
+
+start = (1 - sim.liquid_fraction()).sum()
+sim.run(time=600.0)                            # 10 minutes
+left = (1 - sim.liquid_fraction()).sum() / start
+print(f"{100 * left:.0f} % of the ice is left")
+```
+
+It prints `35 % of the ice is left`. With `water = 6.0` it is 72 %, and with `water = 4.0` it is 76 %.
+
+```{image} ../pictures/ice_heaviest.png
+:alt: The same round ice after 10 minutes in water of 4, 6 and 10 degrees. In water of 4 degrees the cold water rises from the ice, in water of 10 degrees it sinks, in water of 6 degrees it does both
+:width: 100%
+```
+
+*The same ice after 10 minutes in three waters. The black line is at 4 °C, where the water is heaviest. In water of 6 °C the
+coldest water rises close to the ice, and water near 4 °C sinks around it. On larger ice, currents in both directions carve waves
+into the surface between 5 and 7 °C ([Weady et al. 2022](https://doi.org/10.1103/PhysRevLett.128.044502)).*
+
+- **In salt water** add `salinity=` to `ocean.buoyancy`. Another law for the density: [write your own terms](own-terms.md).
+- **On which grids**: ice of a region takes such a force on a regular grid only, [flat ice](#flat-ice-that-melts-slowly) on every
+  grid.
+
 ## Ice in salt water
 
 Salt lowers the melting point. When water freezes, its salt stays in the water beside the ice, and meltwater is fresh.
@@ -237,13 +284,15 @@ after 20 minutes the ice melts 1.7 times as fast as it would in water at rest:
 ice melts more slowly.*
 
 - **How fast it melts**: `sim.melting_rate("y+")` has one value for each cell along the ice, in m/s. It is the mean over the
-  last steps, and below 0 where water freezes.
+  last steps, and below 0 where water freezes. Near an inlet take the mean of two neighbouring cells, because single cells
+  [jump up and down](../ice/ice_current.md#result) there.
 - **The temperature and the salinity on the ice** are results. In every cell the surface is at its melting point, the heat
   from the water melts the ice, and the meltwater has no salt.
 - **Heat**: `sim.scalar_flux(wall, "T")` is the heat that the ice gives to the water, so it is below 0 while the ice melts. Get
   `wall` from `wall = sim.set_boundary("y+", "wall")` before `add_ice`.
 - **In fresh water** leave out `salt` and give the melting point as a number, or take the default 0.
 - **Every face** can be ice, in 2D and 3D, also on [refined grids](grid-refinement.md).
+- **In a current** the ice melts fastest where the water arrives: [script and check](../ice/ice_current.md).
 - **The fresh layer is thin.** Take `finer=4` or a finer grid, and compare two grids. Here 128 cells melt 2 % more ice in the
   20 minutes, and the same amount in an hour.
 
@@ -267,6 +316,7 @@ In warmer water give a region.
 | Heat of water and ice together | kept to round-off on a regular grid |
 | Heat that convecting water brings to the ice, against a [published simulation](../examples/melting_ice.md#against-two-papers) | 2.5 % lower with 160 cells across the box, 1.1 % with 320 |
 | How fast flat ice melts, against the exact solution for water at rest, 64 cells | 0.05 % off in salt water, 0.01 % in fresh water; 0.15 % when water freezes |
+| How fast flat ice melts in a [current of warm salty water](../ice/ice_current.md), against a separate solution, 128 cells across the water | 0.11 % off on average, as the mean of two neighbouring cells |
 | All salt | kept to round-off on a regular grid. On a refined grid it changes with the mass of the water where cells of two sizes meet, by 0.0001 % to 0.01 % in the tests |
 
 Details and the method: [ice that melts and freezes](../algorithms/ice.md). There is no comparison with an experiment
@@ -282,7 +332,8 @@ yet.
 - **Slow and steady runs** need double precision, the default. In single precision 1.5 % of the heat was missing between
   two plates.
 - **A run with salt** cannot be saved and restarted on a regular grid. On a refined grid it can.
-- **Ice of a region on a refined grid** does not work with `finer=` for the salt, a sponge layer, a drag, a rotation, and a force that differs from cell to cell.
+- **Ice of a region on a refined grid** does not work with `finer=` for the salt, a sponge layer, a drag, a rotation, and a force
+  that differs from cell to cell, such as that of [water that is heaviest at 4 °C](#fresh-water-is-heaviest-at-4-c).
 - **Ice of a region** does not work in one run with other scalars, two fluids, bodies with interpolated walls (take `method="staircase"`), bodies
   that move, porous zones, particles, a source of the temperature, the adjoint and `lattiflow.ecs`. All pairs:
   [what works together](combinations.md).
@@ -291,7 +342,8 @@ yet.
 
 ## See also
 
-- Example: [melting ice](../examples/melting_ice.md) above warm water, fresh or salty.
+- Examples: [melting ice](../examples/melting_ice.md) above warm water, fresh or salty, and [ice in a
+  current](../ice/ice_current.md).
 - [Scalars and buoyancy](scalars.md) for the temperature and the salinity, and
   [ready formulas for the sea](ready-formulas.md#the-sea-surface-ocean).
 - API: {py:meth}`add_ice <lattiflow.units.Simulation.add_ice>`,

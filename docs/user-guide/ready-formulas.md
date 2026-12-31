@@ -232,7 +232,8 @@ sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0,
 | `freshwater_density(temperature)` | density of fresh water from 0 to 10 °C, largest at 4 °C | plots and checks |
 | `density_ratio(...)`, `turner_angle(...)`, `flux_ratio(...)` | the numbers of double diffusion from differences or fluxes of heat and salt | your results |
 
-Ice on the sea: [flat ice that melts slowly](ice.md#flat-ice-that-melts-slowly).
+Ice on the sea: [flat ice that melts slowly](ice.md#flat-ice-that-melts-slowly). Ice in a lake: [fresh water is heaviest at 4
+°C](ice.md#fresh-water-is-heaviest-at-4-c).
 
 ```{image} ../ocean_surface.png
 :alt: Left: vertical speed near the surface, in bands along the wind

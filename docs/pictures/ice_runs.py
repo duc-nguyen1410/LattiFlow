@@ -1,6 +1,6 @@
 """Runs the scripts printed on docs/user-guide/ice.md and draws their results.
 
-    python docs/pictures/ice_runs.py [ball | blocks | lake | sea]      # needs lattiflow and matplotlib; a minute or two each on a GPU
+    python docs/pictures/ice_runs.py [ball | blocks | lake | heaviest | sea]      # needs lattiflow and matplotlib; a minute or two each on a GPU
 """
 import math
 import pathlib
@@ -16,7 +16,7 @@ from matplotlib.patches import Rectangle
 HERE = pathlib.Path(__file__).parent
 PAGE = (HERE.parent / "user-guide" / "ice.md").read_text(encoding="utf-8")
 BLOCKS = re.findall(r"```python\n(.*?)```", PAGE, flags=re.S)
-BALL, LAKE, SALT, SALTY_ICE, ADAPTIVE, SEA = BLOCKS
+BALL, LAKE, COLD, SALT, SALTY_ICE, ADAPTIVE, SEA = BLOCKS
 INK, GREY, BLUE, AMBER, RED = "#1f2933", "#5f6b76", "#3b6ea5", "#b7791f", "#c2410c"
 plt.rcParams.update({"font.size": 11, "axes.edgecolor": GREY, "axes.labelcolor": INK, "text.color": INK, "axes.titlesize": 12,
                      "xtick.color": GREY, "ytick.color": GREY})
@@ -111,6 +111,27 @@ def lake():
     save(fig, "lake")
 
 
+def heaviest():
+    fig, ax = plt.subplots(1, 3, figsize=(9.2, 3.5), layout="constrained")
+    for a, water, what in zip(ax, (4, 6, 10), ("cold water rises", "it rises and sinks", "it sinks")):
+        n = run(COLD, **{"water = 0.08, 10.0": f"water = 0.08, {water}.0"})
+        sim = n["sim"]
+        x, y = (100 * c for c in sim.coordinates())
+        u, wet = sim.velocity(), sim.liquid_fraction()
+        print(f"water of {water} deg C: {100 * n['left']:.1f} % of the ice is left, fastest {1e3 * np.hypot(*u).max():.2f} mm/s")
+        m = a.pcolormesh(x, y, np.where(wet > 0.5, sim["T"], np.nan).T, cmap="RdYlBu_r", vmin=0, vmax=10, rasterized=True)
+        a.contour(x, y, wet.T, [0.5], colors=GREY, linewidths=1.0)
+        if water > 4:
+            a.contour(x, y, np.where(wet > 0.5, sim["T"], 0).T, [4], colors=INK, linewidths=1.4)
+        some = slice(3, None, 7)
+        u = 1e3 * u[:, some, some]                       # mm/s; no arrows where the water is nearly at rest
+        a.quiver(x[some], y[some], *np.where(np.hypot(*u) > 0.08, u, np.nan).transpose(0, 2, 1), color=INK, scale=11, width=0.0075, alpha=0.8)
+        a.set(aspect="equal", xticks=[], yticks=[])
+        a.set_title(f"water of {water} °C: {what}", fontsize=11.5)
+    fig.colorbar(m, ax=ax, label="temperature (°C)", ticks=(0, 2, 4, 6, 8, 10), shrink=0.86)
+    save(fig, "heaviest")
+
+
 def sea():
     fig, ax = plt.subplots(2, 3, figsize=(9.2, 4.5), layout="constrained", sharex=True, sharey="row", height_ratios=(1, 2.7))
     sim = run(SEA, **{"for _ in range(4)": "for _ in range(0)"})["sim"]
@@ -132,6 +153,6 @@ def sea():
     save(fig, "sea")
 
 
-for draw in (ball, blocks, lake, sea):
-    if draw.__name__ in (sys.argv[1:] or ("ball", "blocks", "lake", "sea")):
+for draw in (ball, blocks, lake, heaviest, sea):
+    if draw.__name__ in (sys.argv[1:] or ("ball", "blocks", "lake", "heaviest", "sea")):
         draw()

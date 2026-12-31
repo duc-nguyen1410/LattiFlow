@@ -108,6 +108,7 @@ CPU and 12 s on a GPU (NVIDIA RTX 2000 Ada), the run with 128 cells 35 s on that
 
 ## See also
 
+- [Ice that melts in water of 4, 6 and 10 °C](../user-guide/ice.md#fresh-water-is-heaviest-at-4-c), with the same density.
 - [Ready formulas](../user-guide/ready-formulas.md#the-sea-surface-ocean): the density of fresh water and of seawater, and
   the numbers of double diffusion.
 - [Write your own terms](../user-guide/own-terms.md): any other density law as a function in Python.
