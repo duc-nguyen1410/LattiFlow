@@ -49,6 +49,8 @@ This is the CPU version, for Linux and Windows. For an NVIDIA GPU,
 | surface waves | `sim.set_stokes_drift(my_profile)` |
 | drag, or a strong magnetic field | `sim.set_drag((rx, ry))` |
 | a body | `sim.add_geometry(lf.circle((0, 0), 0.5))` |
+| ice that melts or freezes | `sim.add_ice(region, latent_heat=80)` |
+| dye that goes with it | `sim.add_particles(points)` |
 | details that need smaller cells | `refine=[(lower, upper, level)]` |
 
 Each call takes the coefficient that stands in your equation. All of them are on the page
