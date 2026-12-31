@@ -765,7 +765,7 @@ convection (salt fingers).
 
 A density that is not a straight line enters through a formula for the body force, $\mathbf F = \mathbf g\,(\rho(T, S) - \rho_0)$,
 which each cell evaluates itself: `lattiflow.ocean.buoyancy` for seawater and for fresh water with its largest density
-at 4 °C ([example](examples/cold_water.md)). Take $\rho_0$ near the mean: what is left of the constant part changes the
+at 4 °C ([example](examples/cold_water.md)). Take $\rho_0$ near the mean density: what is left of the constant part changes the
 density on the lattice ([own terms](user-guide/own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c)).
 
 In the code the reference values are folded into the uniform part:

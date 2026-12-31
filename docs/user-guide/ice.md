@@ -154,8 +154,8 @@ It prints `36 % of the ice is left`. With `water = 6.0` it is 72 %, and with `wa
 coldest water rises close to the ice, and water near 4 °C sinks around it. On larger ice, currents in both directions carve waves
 into the surface between 5 and 7 °C ([Weady et al. 2022](https://doi.org/10.1103/PhysRevLett.128.044502)).*
 
-- **`temperature=`** in `ocean.buoyancy`: water like this feels no buoyancy. Take about the mean of your water. Far from it the
-  force has a large constant part, which [changes the density on the lattice](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
+- **`temperature=`** in `ocean.buoyancy`: water like this feels no buoyancy. Its density should be about the mean density of
+  your water. If not, the force has a large constant part, which [changes the density on the lattice](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
 - **In salt water** add `salinity=` to `ocean.buoyancy`. Another law for the density: [write your own
   buoyancy](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
 - **On which grids**: ice of a region takes such a force on a regular grid only, [flat ice](#flat-ice-that-melts-slowly) on every

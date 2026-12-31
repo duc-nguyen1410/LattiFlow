@@ -41,6 +41,11 @@ water itself to the force, with `ocean.buoyancy`:
 :end-at: sim.set_scalar(
 ```
 
+`temperature=` is the water that feels no force. The script takes 6 °C (`4.0 + dT / 4`), not 4 °C as in the equation. This adds
+a constant weight, which changes only the pressure in a closed box. But on the lattice pressure is density: with 4 °C the
+density would change by 7 % over the height at the start, with 6 °C it changes by 1.6 %
+([why this matters](../user-guide/own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c)).
+
 ## Reference
 
 Q. Wang et al. (2019) computed this box by finite differences, with 128 × 128 points that lie closer together at the walls,
@@ -51,20 +56,20 @@ of that in water at rest), the Reynolds number and the temperature at the centre
 
 | | 64 cells (default) | 128 cells | Published |
 |---|---|---|---|
-| Nusselt number at the bottom | 6.87 | 7.03 | 7.05 |
-| at the top | 6.92 | 7.05 | |
-| mean over the box | 6.83 | 7.05 | |
-| Reynolds number, from the rms speed and $H$ | 28.0 | 27.9 | 27.1 |
-| Temperature at the centre, as a part of $\Delta T$ | 0.651 | 0.653 | 0.649 |
+| Nusselt number at the bottom | 6.96 | 7.10 | 7.05 |
+| at the top | 6.88 | 7.10 | |
+| mean over the box | 6.83 | 7.13 | |
+| Reynolds number, from the rms speed and $H$ | 27.3 | 28.1 | 27.1 |
+| Temperature at the centre, as a part of $\Delta T$ | 0.654 | 0.647 | 0.649 |
 
-The heat that enters at the bottom must leave at the top. The three Nusselt numbers of a run agree within 1.5 %, so it is
+The heat that enters at the bottom must leave at the top. The three Nusselt numbers of a run agree within 2 %, so it is
 long enough.
 
 The centre of the box has 5.2 °C. With a density that is a straight line it would have 4 °C, the mean of both plates.
 Here the convecting water fills most of the box, and most of the water below 4 °C lies in the thin layer at the top.
 
 With the bottom at 10 °C (`--bottom 10`) the box is 6.7 cm wide and more heat passes through it. 64 cells give a Nusselt
-number of 9.04 at the bottom, a Reynolds number of 34.1 and 0.583 $\Delta T$ at the centre. Published are 9.21, 34.8 and 0.588.
+number of 9.02 at the bottom, a Reynolds number of 34.5 and 0.586 $\Delta T$ at the centre. Published are 9.21, 34.8 and 0.588.
 
 ## Run it
 
@@ -91,12 +96,13 @@ The default command prints, after its progress lines:
 
 ```text
 box of 7.7 cm, 8 degrees below and 0 above, largest density at 0.500 dT
-Nu = 6.87 (bottom), 6.92 (top), 6.83 (volume average), Re = 28.0, middle at 0.651 dT; published: Nu = 7.05, Re = 27.1, 0.649 dT
+Nu = 6.96 (bottom), 6.88 (top), 6.83 (volume average), Re = 27.3, middle at 0.654 dT; published: Nu = 7.05, Re = 27.1, 0.649 dT
 saved build/cold_water.png
 ```
 
-The flow is chaotic, so the last digits differ from computer to computer. The default takes about 20 s on a
-CPU and 12 s on a GPU (NVIDIA RTX 2000 Ada), the run with 128 cells 35 s on that GPU.
+These numbers are from a GPU. The flow is chaotic, so the last digits differ from computer to computer: a CPU gave
+Nu = 6.93, 6.87 and 6.81 with Re = 27.5. The default takes about 20 s on a CPU and 12 s on a GPU (NVIDIA RTX 2000 Ada),
+the run with 128 cells 35 s on that GPU.
 
 ## References
 
