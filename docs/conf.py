@@ -22,8 +22,8 @@ DOCS = Path(__file__).resolve().parent
 ROOT = DOCS.parent
 
 project = "LattiFlow"
-author = "ducnguyen"
-copyright = "2026, ducnguyen"
+author = "Van Duc Nguyen"
+copyright = "2026, Van Duc Nguyen"
 release = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 version = release
 
