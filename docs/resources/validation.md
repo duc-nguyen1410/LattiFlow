@@ -2,6 +2,93 @@
 
 Every validation case with its reference and result.
 
+Eight of them as figures (click a card for its page); the table has all.
+
+:::::{grid} 1 2 2 2
+:gutter: 3
+
+::::{grid-item-card} Lid-driven cavity
+:link: ../examples/cavity
+:link-type: doc
+:img-top: ../cavity.png
+:img-alt: Speed and streamlines in a lid-driven cavity at Re = 100, and the centre-line velocity against Ghia, Ghia and Shin
+:class-card: lf-plot
+
+Velocity on the centre line, Re = 100. Circles: Ghia, Ghia and Shin (1982).
+::::
+
+::::{grid-item-card} Turbulent channel
+:link: ../turbulence/channel_re180
+:link-type: doc
+:img-top: ../turbulence/channel_re180.png
+:img-alt: Mean velocity, root-mean-square velocities and Reynolds shear stress in wall units for 48 and 64 cells across half the channel, with the spectral simulation
+:class-card: lf-plot
+
+Mean and fluctuations of the velocity. Black: the spectral simulation of Moser, Kim and Mansour (1999).
+::::
+
+::::{grid-item-card} Taylor–Green vortex, Re = 1600
+:link: ../turbulence/taylor_green_re1600
+:link-type: doc
+:img-top: ../turbulence/taylor_green_re1600.png
+:img-alt: Loss of kinetic energy and resolved dissipation against time for 128, 256 and 384 cells along each side, with the spectral solution
+:class-card: lf-plot
+
+Loss of energy on three grids. Dashed: a spectral solution (van Rees et al. 2011).
+::::
+
+::::{grid-item-card} Cylinder on springs
+:link: ../examples/viv_cylinder
+:link-type: doc
+:img-top: ../viv/viv.png
+:img-alt: Amplitude and frequency of the motion against the reduced velocity, with published amplitudes, and the motion in time inside and outside lock-in
+:class-card: lf-plot
+
+Amplitude and frequency of the motion against published values.
+::::
+
+::::{grid-item-card} Steady states of plane Couette flow
+:link: ../examples/ecs_couette
+:link-type: doc
+:img-top: ../ecs/couette_bifurcation.png
+:img-alt: Dissipation against Reynolds number for all branches
+:class-card: lf-plot
+
+Eleven unstable solutions. Dashed lines and squares: Gibson, Halcrow and Cvitanović (2009).
+::::
+
+::::{grid-item-card} Rising bubble
+:link: ../examples/rising_bubble
+:link-type: doc
+:img-top: ../rising_bubble.png
+:img-alt: Surface of the bubble at four times and the three benchmark quantities in time
+:class-card: lf-plot
+
+Height, speed and shape. Black marks: the benchmark of Hysing et al. (2009).
+::::
+
+::::{grid-item-card} Ice over convecting water
+:link: ../examples/melting_ice
+:link-type: doc
+:img-top: ../ice/ice_two_papers.png
+:img-alt: Three long boxes with rolls in the water and a wavy surface of the ice above them, and two charts: the height of the water rises and stays near the line of the paper; from melting and from freezing it ends at nearly the same height
+:class-card: lf-plot
+
+Height of the water under the ice. Dashed: Toppaladoddi (2021) and Purseed et al. (2020).
+::::
+
+::::{grid-item-card} Dam break
+:link: ../examples/dam_break
+:link-type: doc
+:img-top: ../dam_break.png
+:img-alt: The water at three times, and the position of its front beside the measured points
+:class-card: lf-plot
+
+Position of the front. Circles: measured by Martin and Moyce (1952).
+::::
+
+:::::
+
 `ctest` runs the C++ suites and the Python tests. The suites of the refined grid take most of the time. The VTK
 tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
 ParaView uses) and compare it value by value with the solver's arrays.

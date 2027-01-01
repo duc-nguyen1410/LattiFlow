@@ -10,7 +10,10 @@ All notable changes to LattiFlow are listed here. The format follows
 
 - Pictures on pages that had only text: the words of the method at their places on the grid (glossary); the first run of the quick start for
   students with its computed profile (`docs/pictures/first_channel_run.py`); and on the Methods pages one step of the ice, of a grain, of two
-  fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid.
+  fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid;
+  the window of a finite-volume scalar, and what a block gets when the grid changes during a run.
+- The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical
+  units has the picture of its topic in five sections.
 
 ## 0.6.0 (2027-01-01)
 

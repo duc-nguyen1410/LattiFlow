@@ -15,3 +15,7 @@
 .bd-content .lf-tile .sd-card-title { font-size: .95rem; margin-bottom: 0; }
 .bd-content .lf-short .sd-card-img-top { height: 150px; }
 .bd-content .lf-short .sd-card-title { font-size: 1rem; }
+
+/* The validation page: a card with a whole figure on white. */
+.bd-content .lf-plot .sd-card-img-top { height: 200px; object-fit: contain; background: #fff; padding: .5rem; }
+.bd-content .lf-plot .sd-card-title { font-size: 1rem; }

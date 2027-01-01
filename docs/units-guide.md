@@ -131,6 +131,14 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 ## 4. What is wrapped
 
+```{image} user-guide/equations_map.png
+:alt: The momentum equation and the scalar equation, with a box at each term that names the call of Simulation that sets it
+:width: 100%
+:target: _images/equations_map.png
+```
+
+*Every term of the equations with the call that sets it. The table below has all the methods. Click the picture to enlarge it.*
+
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
 | `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total, contact_angle)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s, degrees | `add_boundary` and `geometry` |
@@ -236,6 +244,14 @@ returns newtons per metre of depth. In 3D it returns newtons.
 `(dim, *sim.shape)` and `coordinates()` gives the matching cell centres.
 
 ### Moving and spring-mounted bodies
+
+```{image} pictures/body_kinds.png
+:alt: Five small pictures, each with the argument of add_geometry. A ball at rest in a stream. A ball that moves along a given path, velocity. A ball on a spring that the stream shakes, spring. A flap that the stream turns about its centre, spring with inertia. A leaf that falls and swings from side to side, density
+:width: 100%
+:target: _images/body_kinds.png
+```
+
+*One call, five kinds of bodies. Click the picture to enlarge it.*
 
 `add_geometry(shape, velocity=..., angular_velocity=...)` adds a body that
 moves with a velocity in m/s and turns about its centre in rad/s;
@@ -457,6 +473,14 @@ profile in time is computed by NumPy each time. `set_body_motion` or
 spring takes no function: the fluid moves it.
 
 ### Scalars
+
+```{image} pictures/scalar_coupling.png
+:alt: A cell of the flow with nine populations and a cell of a scalar with five. An arrow from the flow to the scalar: the mass flux of the flow carries the scalar. An arrow back: buoyancy pushes the flow. Below, the diffusivity from the relaxation time, seven populations in 3D, and up to four scalars
+:width: 100%
+:target: _images/scalar_coupling.png
+```
+
+*What `add_scalar` adds to every cell. Click the picture to enlarge it.*
 
 A scalar is a field carried by the flow that also diffuses: temperature, a
 concentration, dye. `add_scalar` takes the diffusivity in m²/s and returns
@@ -798,6 +822,14 @@ print("largest speed", np.abs(sim.velocity()).max())
   the fine levels get it by linear interpolation.
 
 ### Refined grids
+
+```{image} pictures/refined_blocks.png
+:alt: The domain with the cylinder, the two boxes of refine= as dashed lines, and the blocks of the three levels that the program makes from them
+:width: 100%
+:target: _images/refined_blocks.png
+```
+
+*Two boxes of `refine=` (dashed) and the blocks that the program makes from them. Click the picture to enlarge it.*
 
 `refine=` is the one extra input of a refined run: a list of boxes
 `(lower corner, upper corner, level)` in the coordinates of the domain.

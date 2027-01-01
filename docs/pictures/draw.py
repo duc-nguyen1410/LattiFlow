@@ -3534,6 +3534,95 @@ def newton_step():
     say(*(m + x + (r * np.cos(1.35) - 0.02, r * np.sin(1.35) + 0.15)), "radius r", GREY, 10.8, ha="center")
 
 
+@picture(5.75)
+def scalar_window():
+    """A window of a finite-volume scalar: many steps of the flow, one of the scalar (algorithms/weno_scalar)."""
+    band(1.95, 5.60, "One window: the flow takes many steps, the scalar takes one")
+    x0, e, n = 2.45, 0.70, 10                              # start of the window, width of a flow step, steps in it
+    x1 = x0 + n * e
+    for k in range(n + 3):
+        a = 1.0 if k < n else 0.35
+        ax.add_patch(FancyBboxPatch((x0 + k * e + 0.04, 4.02), e - 0.08, 0.40, zorder=3, fc=tint(BLUE, 0.16 * a), ec=tint(BLUE, a), lw=1.3, boxstyle="round,pad=0,rounding_size=0.05"))
+        say(x0 + (k + 0.5) * e, 4.22, str(k % n + 1), tint(BLUE, a), 11, ha="center", zorder=5)
+        if k < n:
+            arrow((x0 + (k + 0.5) * e, 3.98), (x0 + (k + 0.5) * e, 3.66), GREEN, lw=1.2, mutation_scale=8)
+    say(0.40, 4.22, "steps of the flow", BLUE, 11.5, weight="bold")
+    ax.add_patch(Rectangle((x0 + 0.04, 3.24), n * e - 0.08, 0.40, fc=tint(GREEN, 0.16), ec=GREEN, lw=1.3, zorder=3))
+    say((x0 + x1) / 2, 3.44, "the mass that crossed each face, added up over the steps", fs=11.5, ha="center", zorder=5)
+    say(0.40, 3.44, "mass flux J", GREEN, 11.5, weight="bold")
+    arrow((x1 - 0.5 * e, 3.20), (x1 - 0.5 * e, 2.86), AMBER, lw=1.8)
+    ax.add_patch(Rectangle((x0 + 0.04, 2.42), n * e - 0.08, 0.40, fc=tint(AMBER, 0.18), ec=AMBER, lw=1.3, zorder=3))
+    say((x0 + x1) / 2, 2.62, "one Runge\u2013Kutta step over the whole window, in 2 or 3 stages", fs=11.5, ha="center", zorder=5)
+    say(0.40, 2.62, "step of the scalar", AMBER, 11.5, weight="bold")
+    for x, text in ((x0, "density \u03c1\u2080"), (x1, "density \u03c1\u2081")):
+        ax.plot([x, x], [2.30, 4.62], color=INK, lw=1.6, zorder=6)
+        say(x, 4.76, text, INK, 11, ha="center")
+    say(x1 + 0.12, 3.44, "next window", GREY, 11)
+    m = (x0 + x1) / 2
+    say(m, 4.98, "buoyancy in the flow: the scalar at the middle of the window,", RED, 10.8, ha="center")
+    say(m, 4.76, "extrapolated from now and one window ago", RED, 10.8, ha="center")
+    arrow((m, 4.64), (m, 4.44), RED, lw=1.8, mutation_scale=10)
+    band(0.15, 1.80, "How many steps a window has: the smallest of these")
+    for x, w, head, line in ((0.40, 1.45, "16", "never more"), (2.00, 4.35, "the flow: 0.5 / s", "fastest cell s = 0.05 per step: 10 steps, as above"), (6.50, 2.55, "diffusion: 1 / (4 d D)", "d = dimension"),
+                             (9.20, 2.40, "the steps left", "in this call of run()")):
+        ax.add_patch(FancyBboxPatch((x, 0.38), w, 0.84, zorder=1, fc="white", ec=tint(GREY, 0.7), lw=1.3, boxstyle="round,pad=0,rounding_size=0.08"))
+        say(x + w / 2, 0.97, head, INK, 12, weight="bold", ha="center")
+        say(x + w / 2, 0.63, line, GREY, 10.8, ha="center")
+
+
+@picture(5.45)
+def follow_blocks():
+    """What a block gets when the grid changes during a run: copied, interpolated or averaged (algorithms/refined_follow)."""
+    band(0.15, 5.30, "The blocks change during a run: what each new block gets")
+    y, w, h = 2.62, 3.62, 3.92
+    parts = ((SLATE, "The block stays", ("copied, bit for bit",)),
+             (AMBER, "A finer block", ("each value plus its slope times", "a quarter of a coarse cell")),
+             (BLUE, "A coarser block", ("the mean of the fine cells:", "four in 2D, eight in 3D")))
+    field = lambda x, y: 0.48 + 0.30 * np.sin(1.3 * x - 0.4) + 0.20 * np.cos(1.7 * y)
+    shade = matplotlib.colors.LinearSegmentedColormap.from_list("", [tint(BLUE, 0.08), tint(BLUE, 0.95)])
+
+    def patch(x, y, e, n, size_=2.0):
+        """n x n cells of edge e with its lower left corner at (x, y); they cover size_ coarse cells."""
+        d = size_ / n
+        for i in range(n):
+            for j in range(n):
+                ax.add_patch(Rectangle((x + i * e, y + j * e), e, e, fc=shade(np.clip(field((i + 0.5) * d, (j + 0.5) * d), 0, 1)), ec="white", lw=1.0, zorder=3))
+
+    for k, (colour, title, lines) in enumerate(parts):
+        x = 2.12 + 3.88 * k
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, 4.32, title, fs=12.5, weight="bold", ha="center")
+        for n, (a, b) in enumerate([((0.28, 4), (0.28, 4)), ((0.56, 2), (0.28, 4)), ((0.28, 4), (0.56, 2))][k:k + 1]):
+            patch(x - 1.42, 2.86, *a)
+            patch(x + 0.30, 2.86, *b)
+            arrow((x - 0.20, 3.42), (x + 0.22, 3.42), INK, lw=1.8)
+        for n, line in enumerate(lines):
+            say(x, 1.16 - 0.24 * n + (-0.12 if len(lines) == 1 else 0), line, fs=11.2, ha="center")
+
+    v = np.array([0.30, 0.52, 1.02])                                                   # the values in three coarse cells along a line
+    for x in (6.00, 9.88):
+        for s in (-1.5, -0.5, 0.5, 1.5):
+            ax.plot([x + 0.92 * s] * 2, [1.38, 2.62], color=tint(GREY, 0.35), lw=0.9, zorder=2)
+        say(x - 1.62, 2.50, "along a line", GREY, 10)
+    fine = np.array([0.20, 0.40, 0.44, 0.60, 0.92, 1.12])                              # two fine cells in each of them, with the same means
+    for i in range(3):
+        ax.plot([9.88 + 0.92 * (i - 1.5), 9.88 + 0.92 * (i - 0.5)], [1.38 + v[i]] * 2, color=BLUE, lw=2.0, zorder=4)
+        ax.plot(9.88 + 0.92 * (i - 1 + np.array([-0.25, 0.25])), 1.38 + fine[2 * i:2 * i + 2], "s", color=GREY, ms=6, zorder=6)
+        ax.plot(9.88 + 0.92 * (i - 1), 1.38 + v[i], "o", color=BLUE, ms=7, zorder=7)
+    x = 6.00
+    at = lambda s: x + 0.92 * s
+    for i in range(3):
+        ax.plot([at(i - 1.5), at(i - 0.5)], [1.38 + v[i]] * 2, color=tint(GREY, 0.6), lw=1.6, zorder=4)
+        ax.plot(at(i - 1), 1.38 + v[i], "o", color=GREY, ms=6, zorder=6)
+    slope = (v[2] - v[0]) / 2
+    ax.plot([at(-0.5), at(0.5)], [1.38 + v[1] - slope / 2, 1.38 + v[1] + slope / 2], color=AMBER, lw=1.8, zorder=5)
+    for s in (-0.25, 0.25):
+        ax.plot(at(s), 1.38 + v[1] + s * slope, "s", color=AMBER, ms=7, zorder=7)
+    say(2.12, 2.20, "its values only go to their", GREY, 10.8, ha="center")
+    say(2.12, 1.96, "new place in the arrays", GREY, 10.8, ha="center")
+    say(6.00, 0.40, "Moments are passed on, so density and momentum add up to the same before and after, to round-off.", GREY, 11, ha="center")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

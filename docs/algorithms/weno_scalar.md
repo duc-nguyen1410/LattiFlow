@@ -189,6 +189,14 @@ diagonally between them.
 
 ## Time: one Runge-Kutta step per window of flow steps
 
+```{image} ../pictures/scalar_window.png
+:alt: A time line: ten steps of the flow, the mass that crossed each face added up over them, and one Runge-Kutta step of the scalar over the whole window, with the density at its start and at its end. Below, the four numbers of which the smallest is the length of a window: 16, half of the mass of the fastest cell, the limit of the diffusion, the steps left
+:width: 100%
+:target: ../_images/scalar_window.png
+```
+
+*A window of ten steps, and what sets its length (a sponge layer adds [one more limit](#sponge-layers)). Click the picture to enlarge it.*
+
 `advance_fv(steps)` replaces the flow loop when a solver has a finite-volume
 scalar:
 

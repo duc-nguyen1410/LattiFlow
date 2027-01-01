@@ -68,6 +68,14 @@ interior cells, and the moment records of the cells beside another level
 ([level_coupling.md](level_coupling.md)). Both follow from the moments *before*
 that collision, so these moments are what a new block receives.
 
+```{image} ../pictures/follow_blocks.png
+:alt: Three panels. A block that stays is copied. A finer block gets each value plus its slope times a quarter of a coarse cell. A coarser block gets the mean of the fine cells
+:width: 100%
+:target: ../_images/follow_blocks.png
+```
+
+*The three things that can happen to a block. Click the picture to enlarge it.*
+
 | Step | Where | What |
 |---|---|---|
 | 1 | host | `BlockTree`: the new blocks; `TransferPlan`: which old blocks each new one is made from; `make_tables()`: halo entries, neighbours, records, stencils |
