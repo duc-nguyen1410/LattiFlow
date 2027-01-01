@@ -168,7 +168,7 @@ you used:
 
 ```bibtex
 @software{lattiflow,
-  author    = {Nguyen, Duc},
+  author    = {Nguyen, Van Duc},
   title     = {{LattiFlow}: fluid flow simulation from {Python} with the
                lattice {Boltzmann} method, on {CPUs} and {GPUs}},
   year      = {2027},
