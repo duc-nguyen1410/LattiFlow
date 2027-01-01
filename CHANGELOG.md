@@ -14,7 +14,8 @@ All notable changes to LattiFlow are listed here. The format follows
   the window of a finite-volume scalar, and what a block gets when the grid changes during a run; in the longer tutorials TRT and its wall, the
   eddy viscosity of a cell, and the bytes that a cell update moves; the adjoint of a time step; a scalar about a background gradient; the
   balance of a finite-volume scalar at the edge between two levels; wind and waves on a flat surface; a pulse of pressure that meets
-  an outlet; what the collision HRR keeps and drops; and why the interface between two fluids keeps its width.
+  an outlet; what the collision HRR keeps and drops; why the interface between two fluids keeps its
+  width, what the viscosity does inside it, and why the pressure in a drop is higher.
   The way from molecules to nine numbers in a cell opens the longer tutorial on the method, and `docs/methods.md`
   shows the force on a cell, a Newton step and two fluids beside their equations. The tutorial on the adjoint shows
   why one run backward replaces one run for each cell. The tutorial on exact coherent structures shows states as points and runs as

@@ -4243,6 +4243,121 @@ def steps_of_map():
         say((x0 + x1) / 2, y, text, colour, 11.5, weight="bold", ha="center", zorder=9, bbox=dict(fc=PANEL, ec="none", pad=2.5))
 
 
+@picture(5.35)
+def layer_viscosity():
+    """The dynamic viscosity across the interface, and why it is the one that is interpolated (two-phase guide)."""
+    band(0.15, 5.20, "Across the interface the dynamic viscosity stays between those of the two fluids")
+    rho_l, rho_h, nu_l, nu_h, Wd = 1.0, 1000.0, 10.0, 1.0, 4.0      # density ratio 1000, light fluid 10 times the kinematic viscosity
+    px, py, pw, ph, top = 1.05, 1.85, 5.35, 2.45, 3.0
+    H = lambda q: px + (q + 6) / 12 * pw
+    V = lambda f: py + f / top * ph
+    ax.add_patch(matplotlib.patches.Rectangle((H(-Wd / 2), py), Wd / 12 * pw, ph, color=tint(BLUE, 0.10), lw=0, zorder=2))
+    ax.plot([px, px + pw], [py, py], color=INK, lw=1.0, zorder=4)
+    ax.plot([px, px], [py, py + ph], color=INK, lw=1.0, zorder=4)
+    for q in range(-6, 7, 2):
+        ax.plot([H(q), H(q)], [py - 0.06, py], color=INK, lw=1.0)
+        say(H(q), py - 0.21, str(q).replace("-", "−"), GREY, 10, ha="center")
+    say(px + pw / 2, py - 0.47, "distance from the middle of the interface, in cells", GREY, 10.5, ha="center")
+    for f in range(4):
+        ax.plot([px - 0.06, px], [V(f), V(f)], color=INK, lw=1.0)
+        say(px - 0.12, V(f), str(f), GREY, 10, ha="right")
+    say(px - 0.12, V(top) + 0.28, r"$\mu\,/\,\mu_H$", fs=13, ha="center")
+    q = np.linspace(-6, 6, 601)
+    phi = 0.5 + 0.5 * np.tanh(2 * q / Wd)
+    rho, mu_h = rho_l + phi * (rho_h - rho_l), rho_h * nu_h
+    straight = (rho_l * nu_l + phi * (mu_h - rho_l * nu_l)) / mu_h
+    shell = rho * (nu_l + phi * (nu_h - nu_l)) / mu_h
+    ax.plot([px, px + pw], [V(1), V(1)], color=GREY, lw=0.9, ls=(0, (4, 3)), zorder=3)
+    ax.plot(H(q), V(shell), color=RED, lw=2.0, ls=(0, (5, 2)), zorder=5)
+    ax.plot(H(q), V(straight), color=BLUE, lw=2.6, zorder=6)
+    say(H(-5.8), V(0.52), "light fluid", GREY, 10.5)
+    say(H(5.8), V(1) - 0.19, "heavy fluid", GREY, 10.5, ha="right")
+    k = shell.argmax()
+    say(H(q[k]) + 0.62, V(shell[k]) - 0.06, f"{shell[k]:.1f} times the heavy fluid", RED, 10.5)
+    length(H(-Wd / 2), H(Wd / 2), py + ph + 0.16, "interface", INK)
+
+    for xc, ring, up, name, note in ((8.05, False, 1.00, "used here", "μ linear in φ"),
+                                     (10.25, True, 0.50, "not used", "ν linear in φ")):
+        yc = 2.75                                            # a light bubble that rises, without and with a viscous shell
+        ax.add_patch(matplotlib.patches.Circle((xc, yc), 0.98, color=tint(BLUE, 0.30), lw=0, zorder=2))
+        if ring:
+            ax.add_patch(matplotlib.patches.Circle((xc, yc), 0.66, color=tint(RED, 0.62), lw=0, zorder=3))
+        ax.add_patch(matplotlib.patches.Circle((xc, yc), 0.50, color="white", lw=0, zorder=4))
+        ax.annotate("", (xc, yc - 0.30 + up * 0.78), (xc, yc - 0.30), zorder=6,
+                    arrowprops=dict(arrowstyle="-|>,head_width=0.24,head_length=0.36", color=INK, lw=2.2, shrinkA=0, shrinkB=0))
+        say(xc, 4.28, name, RED if ring else BLUE, 11.5, ha="center", weight="bold")
+        say(xc, 4.02, note, INK, 10.5, ha="center")
+        say(xc, 1.42, "a viscous shell:\nthe bubble rises half as fast" if ring else "the bubble rises\nas in the benchmark", INK, 10.5,
+            ha="center", linespacing=1.35)
+    t = say(0.50, 0.92, "Used here:", fs=11, weight="bold")
+    say(0.50 + size(t)[0] + 0.14, 0.92, r"$\mu = \mu_L + \phi\,(\mu_H - \mu_L)$,   $\nu = \mu\,/\,\rho$", fs=13)
+    say(0.50, 0.50, "Fluids of this picture: the heavy one has 1000 times the density, the light one 10 times the kinematic viscosity ν.", GREY, 10.5)
+
+
+@picture(5.95)
+def drop_pressure():
+    """Why the pressure in a drop at rest is higher: the force of surface tension in the interface (two-phase guide)."""
+    band(0.15, 5.80, "Surface tension is a force in the interface, and it holds a higher pressure inside the drop")
+    n, R, Wd, d = 36, 12.0, 4.0, 0.110                  # cells, radius and width W in cells, inches per cell
+    x0, y0 = 0.50, 1.02
+    i, j = np.indices((n, n)) + 0.5
+    X, Y = i - n / 2, j - n / 2
+    r = np.hypot(X, Y)
+    shade = matplotlib.colors.LinearSegmentedColormap.from_list("phase", [tint(BLUE, 0.07), tint(BLUE, 0.62)])
+    ax.imshow((0.5 - 0.5 * np.tanh(2 * (r - R) / Wd)).T, extent=(x0, x0 + n * d, y0, y0 + n * d), origin="lower",
+              aspect="auto", cmap=shade, vmin=0, vmax=1, zorder=3)
+    for k in range(n + 1):
+        ax.plot([x0 + k * d, x0 + k * d], [y0, y0 + n * d], color="white", lw=0.4, zorder=4)
+        ax.plot([x0, x0 + n * d], [y0 + k * d, y0 + k * d], color="white", lw=0.4, zorder=4)
+    # mu_phi grad(phi) of this profile, kappa = 3 sigma W / 2: along r, towards the centre, in units of sigma / R per cell
+    pull = lambda q: 1.5 * Wd * R * (np.cosh(2 * (q - R) / Wd) ** -2 / Wd) ** 2 / q
+    F = pull(r)
+    for a, b in zip(*np.nonzero((F > 0.12 * F.max()) & ((i.astype(int) + j.astype(int)) % 2 == 0))):
+        q, s = r[a, b], 0.23 * F[a, b] / F.max()
+        xc, yc = x0 + (a + 0.5) * d, y0 + (b + 0.5) * d
+        ax.annotate("", (xc - s * X[a, b] / q, yc - s * Y[a, b] / q), (xc, yc), zorder=6,
+                    arrowprops=dict(arrowstyle="-|>,head_width=0.13,head_length=0.20", color=RED, lw=1.1, shrinkA=0, shrinkB=0))
+    xm, ym = x0 + n * d / 2, y0 + n * d / 2
+    say(xm, ym + 0.17, "heavy drop", INK, 11.5, ha="center", weight="bold", zorder=7)
+    say(xm, ym - 0.13, "higher pressure", INK, 10.5, ha="center", zorder=7)
+    say(x0 + 0.10, y0 + n * d - 0.19, "light fluid", INK, 11.5, weight="bold", zorder=7)
+    say(x0, 0.76, "arrows: the force in each second cell of the layer.", GREY, 10.5)
+    say(x0, 0.52, "It points to the centre, also in a light bubble; elsewhere it is zero.", GREY, 10.5)
+
+    px, py, pw, ph, rmax = 5.55, 2.75, 5.70, 2.10, 20.0    # the pressure from the centre outwards
+    H = lambda q: px + q / rmax * pw
+    V = lambda f: py + f / 1.1 * ph
+    ax.add_patch(matplotlib.patches.Rectangle((H(R - Wd / 2), py), Wd / rmax * pw, ph + 0.05, color=tint(RED, 0.10), lw=0, zorder=2))
+    ax.plot([px, px + pw], [py, py], color=INK, lw=1.0, zorder=4)
+    ax.plot([px, px], [py, py + ph + 0.05], color=INK, lw=1.0, zorder=4)
+    for q in range(0, 21, 4):
+        ax.plot([H(q), H(q)], [py - 0.06, py], color=INK, lw=1.0)
+        say(H(q), py - 0.21, str(q), GREY, 10, ha="center")
+    say(px + pw / 2, py - 0.47, "distance from the centre of the drop, in cells", GREY, 10.5, ha="center")
+    for f, t in ((0, "0"), (1, r"$\sigma/R$")):
+        ax.plot([px - 0.06, px], [V(f), V(f)], color=INK, lw=1.0)
+        say(px - 0.12, V(f), t, GREY, 10 if f == 0 else 12, ha="right")
+    q = np.linspace(0.01, 34, 6801)
+    f = pull(q)
+    P = np.concatenate([[0], np.cumsum((f[1:] + f[:-1]) / 2 * np.diff(q))])
+    P = P[-1] - P                                          # dp/dr = - force towards the centre
+    keep = q <= rmax
+    ax.plot(H(q[keep]), V(P[keep]), color=RED, lw=2.4, zorder=5)
+    say(H(0.5), V(0.86), "pressure inside", INK, 11)
+    say(H(19.8), V(0.14), "pressure outside", INK, 11, ha="right")
+    say(H(R + Wd / 2 + 0.3), V(0.72), "in the layer the force\nholds the slope:", INK, 10.5, linespacing=1.35)
+    say(H(R + Wd / 2 + 0.3), V(0.47), r"$\nabla p = \mathbf{F}_s$", fs=14)
+    length(H(R - Wd / 2), H(R + Wd / 2), py + ph + 0.20, "interface, W = 4 cells", INK)
+    t = say(px, 1.74, "Laplace law:", fs=11, weight="bold")
+    xt = px + size(t)[0] + 0.14
+    for text, fs in ((r"$p_\mathrm{in} - p_\mathrm{out} = \sigma/R$", 13.5), ("in 2D,", 11), (r"$2\,\sigma/R$", 13.5), ("in 3D", 11)):
+        xt += size(say(xt, 1.74, text, fs=fs))[0] + 0.13
+    say(px, 1.34, "Half the radius, twice the pressure.", fs=11)
+    say(px, 1.00, "A water drop in air, 2 mm across:  2 × 0.072 N/m / 1 mm = 144 Pa.", fs=11)
+    t = say(px, 0.52, "sigma", SLATE, 10.5, **MONO)
+    say(px + size(t)[0] + 0.12, 0.52, "is the input σ; the solver computes the force in the layer from it.", GREY, 10.5)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]
