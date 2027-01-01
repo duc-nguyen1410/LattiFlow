@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(LattiFlow
-        VERSION 0.6.0
+        VERSION 0.7.0
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 
