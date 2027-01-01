@@ -195,10 +195,9 @@ Drop the bars. The result is the **lattice Boltzmann equation** with the BGK
 collision, exactly what LattiFlow computes:
 
 $$
-\boxed{\;
 f_i(\mathbf x + \mathbf c_i, t + 1) = f_i(\mathbf x, t)
 - \frac{1}{\tau}\big(f_i - f_i^{eq}\big)(\mathbf x, t)
-+ \Big(1 - \frac{1}{2\tau}\Big) S_i(\mathbf x, t) \;}
++ \Big(1 - \frac{1}{2\tau}\Big) S_i(\mathbf x, t)
 \tag{1.2}
 $$
 
@@ -410,11 +409,10 @@ in place of ω. With $\mathbf u\mathbf u : (\mathbf c\mathbf c - c_s^2\mathbf I)
 = (\mathbf c\cdot\mathbf u)^2 - c_s^2 |\mathbf u|^2$:
 
 $$
-\boxed{\;
 f_i^{eq} = w_i\,\rho\left[1 + \frac{\mathbf c_i\cdot\mathbf u}{c_s^2}
 + \frac{(\mathbf c_i\cdot\mathbf u)^2}{2c_s^4} - \frac{|\mathbf u|^2}{2c_s^2}\right]
 = w_i\,\rho\left[1 + 3\,\mathbf c_i\cdot\mathbf u
-+ \tfrac92(\mathbf c_i\cdot\mathbf u)^2 - \tfrac32|\mathbf u|^2\right] \;}
++ \tfrac92(\mathbf c_i\cdot\mathbf u)^2 - \tfrac32|\mathbf u|^2\right]
 \tag{3.1}
 $$
 

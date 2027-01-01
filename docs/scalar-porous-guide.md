@@ -212,7 +212,7 @@ $\partial_t(C\mathbf j) = \mathbf j\,\partial_t C \approx -\mathbf j(\mathbf j\c
 so the scheme diffuses with the tensor
 
 $$
-\mathbf D_{eff} = \left(\tau_s - \tfrac12\right)\left(c_s^2\,\mathbf I - \mathbf j\mathbf j\right):
+\mathbf D_{eff} = \left(\tau_s - \tfrac12\right)\left(c_s^2\,\mathbf I - \mathbf j\mathbf j\right),
 \qquad D_\parallel = D\left(1 - \frac{U^2}{c_s^2}\right),\quad D_\perp = D \tag{S7}
 $$
 

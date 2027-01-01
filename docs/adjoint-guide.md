@@ -211,9 +211,9 @@ $$
 with $\mathbf{u} = \mathbf{M}/\rho$. Applying the transpose to $\mu = \mathcal{S}^T\lambda$:
 
 $$
-\boxed{\;\Big(\big(\tfrac{\partial\mathcal{C}}{\partial f}\big)^T\mu\Big)_j
+\Big(\big(\tfrac{\partial\mathcal{C}}{\partial f}\big)^T\mu\Big)_j
 = (1-\omega)\,\mu_j + \omega\Big(a + \mathbf{b}\cdot\frac{\partial \mathbf{M}}{\partial f_j}\Big),
-\qquad a = \sum_i \mu_i A_i,\;\; \mathbf{b} = \sum_i \mu_i \mathbf{B}_i\;}
+\qquad a = \sum_i \mu_i A_i,\;\; \mathbf{b} = \sum_i \mu_i \mathbf{B}_i
 $$
 
 For plain BGK, $\partial\mathbf{M}/\partial f_j = \mathbf{c}_j$, and this reads
