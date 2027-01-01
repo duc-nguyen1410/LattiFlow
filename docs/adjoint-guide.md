@@ -50,6 +50,16 @@ porosity of every cell, the shape of a body, a wall velocity profile. We want
 the gradient $dJ/dp$ of one scalar result $J$, such as drag, pressure drop,
 flow rate or mixing.
 
+```{image} pictures/adjoint_cost.png
+:alt: Left, finite differences: in each run one cell of a channel is changed, and the run gives the number of this cell only. Right, the adjoint: one run forward through the flow to the result J, one run backward, and every cell has its number
+:width: 100%
+:target: _images/adjoint_cost.png
+```
+
+*An example: $J$ is the flow rate of a channel, and the parameters are the drag of each cell. A dark cell changes
+$J$ much, a light one little. Both ways lead to the same numbers, and §6 uses that as a check. Click the picture
+to enlarge it.*
+
 | Method | Cost of the full gradient |
 |---|---|
 | Finite differences | $P + 1$ (or $2P$) simulations |
@@ -589,6 +599,15 @@ $p$ the boundary values. The last one is the sensitivity to the initial state.
 With no objective and only $w_T$, $\lambda_0 = (\partial f^*_N/\partial f^*_0)^{\mathsf T} w_T$:
 the **vector-Jacobian product** of the $N$-step map, the transpose of the
 $N$-step tangent `tangent_steps` (the step run $N$ times with `Dual` numbers).
+
+```{image} pictures/adjoint_order.png
+:alt: Two rows: a time step runs stream and then collide; its adjoint step runs the transpose of collide and then the transpose of stream, from right to left
+:width: 100%
+:target: _images/adjoint_order.png
+```
+
+*One step as the code computes it, and its adjoint. §4 writes the same step from the other side, with the
+collision first. Click the picture to enlarge it.*
 
 Unlike the steady adjoint there is no fixed point to converge and no mass mode
 (§8): the recursion is a finite sum, exact to round-off.

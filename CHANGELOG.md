@@ -16,7 +16,8 @@ All notable changes to LattiFlow are listed here. The format follows
   balance of a finite-volume scalar at the edge between two levels; wind and waves on a flat surface; a pulse of pressure that meets
   an outlet; what the collision HRR keeps and drops; and why the interface between two fluids keeps its width.
   The way from molecules to nine numbers in a cell opens the longer tutorial on the method, and `docs/methods.md`
-  shows the force on a cell, a Newton step and two fluids beside their equations.
+  shows the force on a cell, a Newton step and two fluids beside their equations. The tutorial on the adjoint shows
+  why one run backward replaces one run for each cell.
 - How to cite LattiFlow: the readme and the page "How to cite" (`docs/resources/citing.md`) give its DOI on Zenodo, 10.5281/zenodo.25783574, and an
   entry for BibTeX.
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical

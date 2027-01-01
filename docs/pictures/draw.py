@@ -4078,6 +4078,54 @@ def molecules_to_nine():
     say(6.0, 0.34, r"The speed $\mathbf{u}$ is drawn larger than in a real run.", GREY, 10, ha="center")
 
 
+@picture(4.75)
+def adjoint_cost():
+    """Why adjoints (section 1 of adjoint-guide.md): one result J and a parameter in every cell. The shades are exact for a channel:
+    the flow rate falls with the drag of a cell like the square of the velocity there."""
+    band(0.15, 4.60, "How does one result J change with a parameter in every cell?")
+    nx, ny = 7, 5
+    u = lambda j: 4 * (j + 0.5) / ny * (1 - (j + 0.5) / ny)
+
+    def channel(x0, y0, e, shown=(), changed=None):
+        """Cells between two walls. shown: cells whose number is known; changed: the cell with more drag."""
+        for i in range(nx):
+            for j in range(ny):
+                ax.add_patch(Rectangle((x0 + i * e, y0 + j * e), e, e, fc="white", ec="#c9d2dc", lw=0.6, zorder=2))
+                if (i, j) in shown:
+                    ax.add_patch(Rectangle((x0 + i * e, y0 + j * e), e, e, fc=GREEN, ec="#c9d2dc", lw=0.6, alpha=0.95 * u(j) ** 2, zorder=3))
+                if (i, j) == changed:
+                    ax.add_patch(Rectangle((x0 + i * e, y0 + j * e), e, e, fc=RED, ec=RED, lw=0.6, zorder=3))
+        for y in (y0, y0 + ny * e):
+            ax.plot((x0, x0 + nx * e), (y, y), color=INK, lw=2.2, zorder=4)
+
+    say(3.15, 3.90, "Finite differences: change one cell, run again", RED, 12.3, ha="center", weight="bold")
+    e = 0.165
+    for x0, name, cell in ((0.45, "run 1", (0, 4)), (1.79, "run 2", (0, 3)), (3.13, "run 3", (0, 2)), (4.70, "run P", (6, 0))):
+        say(x0 + nx * e / 2, 3.53, name, INK, 11, ha="center")
+        channel(x0, 2.52, e, changed=cell)
+        arrow((x0 + nx * e / 2, 2.44), (x0 + nx * e / 2, 2.12), RED, lw=1.8)
+        channel(x0, 1.22, e, shown=[cell])
+    for y in (2.52 + ny * e / 2, 1.22 + ny * e / 2):
+        say(4.49, y, "…", INK, 15, ha="center")
+    say(3.15, 0.84, "P + 1 runs, one number from each", RED, 12, ha="center", weight="bold")
+
+    say(9.02, 3.90, "Adjoint: one run forward, one run backward", GREEN, 12.3, ha="center", weight="bold")
+    e, y0 = 0.27, 1.72
+    for x0, name in ((6.50, "the flow"), (9.65, "the numbers of all cells")):
+        say(x0 + nx * e / 2, y0 + ny * e + 0.22, name, INK, 11, ha="center")
+    channel(6.50, y0, e)
+    for j in range(ny):
+        arrow((6.62, y0 + (j + 0.5) * e), (6.62 + 1.55 * u(j), y0 + (j + 0.5) * e), BLUE, lw=1.8)
+    channel(9.65, y0, e, shown=[(i, j) for i in range(nx) for j in range(ny)])
+    yc = y0 + ny * e / 2
+    ax.add_patch(Circle((9.02, yc), 0.19, fc="white", ec=INK, lw=1.8, zorder=4))
+    say(9.02, yc, r"$J$", INK, 14, ha="center", zorder=6)
+    arrow((8.44, yc), (8.79, yc), BLUE, lw=2.2)
+    arrow((9.25, yc), (9.60, yc), GREEN, lw=2.2)
+    say(9.02, 0.84, "the work of 2 to 3 runs, whatever P is", GREEN, 12, ha="center", weight="bold")
+    say(6.0, 0.42, "One parameter in each of 256 x 256 x 256 cells: 16 777 217 runs against 2 to 3.", GREY, 11, ha="center")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]
