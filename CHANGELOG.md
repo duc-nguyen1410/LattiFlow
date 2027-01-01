@@ -14,7 +14,7 @@ All notable changes to LattiFlow are listed here. The format follows
   the window of a finite-volume scalar, and what a block gets when the grid changes during a run; in the longer tutorials TRT and its wall, the
   eddy viscosity of a cell, and the bytes that a cell update moves; the adjoint of a time step; a scalar about a background gradient; the
   balance of a finite-volume scalar at the edge between two levels; wind and waves on a flat surface; a pulse of pressure that meets
-  an outlet; and what the collision HRR keeps and drops.
+  an outlet; what the collision HRR keeps and drops; and why the interface between two fluids keeps its width.
 - How to cite LattiFlow: the readme and the page "How to cite" (`docs/resources/citing.md`) give its DOI on Zenodo, 10.5281/zenodo.25783574, and an
   entry for BibTeX.
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical

@@ -3969,6 +3969,51 @@ def hrr_rebuild():
     say(0.50, 0.42, "The rest carries no flow. It is what lets a run blow up when the relaxation time is close to ½.", GREY, 11)
 
 
+@picture(4.00)
+def interface_balance():
+    """Why the layer between two fluids keeps its width: the two fluxes of the phase field, alone and together (section 2.2 of
+    multiphase-guide.md). The curves are solutions of equation (2.2) in one dimension, with the width and W^2/M as units."""
+    band(0.15, 3.85, "Why the interface keeps its width")
+    e = 0.01
+    at = np.arange(-3 + e / 2, 3, e)                             # the distance from the middle of the layer
+
+    def later(spread, sharpen, times=(0.05, 0.25)):
+        phi, now, lines = 0.5 + 0.5 * np.tanh(2 * at), 0, []
+        for time in times:
+            for _ in range(round((time - now) / (0.2 * e * e))):
+                f = 4 * phi * (1 - phi)
+                flux = -spread * np.diff(phi) / e + sharpen * np.minimum(f[1:], f[:-1])
+                phi[1:-1] -= 0.2 * e * np.diff(flux)
+            now = time
+            lines.append(phi.copy())
+        return lines
+
+    w, h, y0 = 2.95, 1.45, 1.18
+    for x0, colour, title, formula, text, spread, sharpen, sign in (
+            (0.45, RED, "Diffusion spreads it", r"$-M\,\nabla\phi$", "the flux of diffusion", 1, 0, "+"),
+            (4.53, BLUE, "A second flux pulls it together", r"$+M\,\frac{4\phi(1-\phi)}{W}\,\mathbf{n}$", "strongest in the middle", 0, 1, "="),
+            (8.61, GREEN, "Both: it keeps the width W", r"$0$", "they cancel in every point", 1, 1, "")):
+        say(x0 + w / 2, y0 + h + 0.50, title, INK, 12.3, ha="center", weight="bold")
+        ax.add_patch(Rectangle((x0, y0), w, h, fc="white", ec="none", zorder=1))
+        sx, sy = (lambda d: x0 + w * (d + 1.6) / 3.2), (lambda p: y0 + 0.12 + (h - 0.24) * p)
+        show = np.abs(at) < 1.6
+        ax.plot(sx(at[show]), sy(0.5 + 0.5 * np.tanh(2 * at[show])), color=GREY, lw=1.6, ls=(0, (4, 3)), zorder=5)
+        for phi, a in zip(later(spread, sharpen), (0.45, 1)):
+            ax.plot(sx(at[show]), sy(phi[show]), color=colour, lw=2.4, alpha=a, zorder=4)
+        for s in (-1, 1):                                        # the layer gets wider, thinner, or stays
+            ends = {(1, 0): (0.55, 1.05), (0, 1): (1.05, 0.55)}.get((spread, sharpen))
+            if ends:
+                arrow((sx(s * ends[0]), y0 + h + 0.18), (sx(s * ends[1]), y0 + h + 0.18), colour, lw=2.2)
+        if spread and sharpen:
+            length(sx(-0.5), sx(0.5), y0 + h + 0.12, "", colour)
+            say(sx(0.62), y0 + h + 0.14, "W", colour, 12, weight="bold")
+        say(x0 + w / 2, 0.80, formula, colour, 17, ha="center")
+        say(x0 + w / 2, 0.42, text, GREY, 11, ha="center")
+        say(x0 + w + 0.56, y0 + h / 2, sign, INK, 22, ha="center")
+    say(0.53, y0 + 0.42, r"$\phi=0$", GREY, 12)
+    say(0.45 + w - 0.08, y0 + h - 0.42, r"$\phi=1$", GREY, 12, ha="right")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

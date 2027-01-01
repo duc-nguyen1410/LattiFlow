@@ -177,6 +177,15 @@ $$
 \partial_t\phi + \nabla\cdot(\phi\mathbf u) = \nabla\cdot\left[M\left(\nabla\phi - \frac{4\phi(1-\phi)}{W}\,\mathbf n\right)\right]. \tag{2.2}
 $$
 
+```{image} pictures/interface_balance.png
+:alt: Three plots of the phase across the interface, from 0 to 1. With diffusion alone the layer gets wider. With the second flux alone it becomes a sharp step. With both it stays as it was, with the width W
+:width: 100%
+:target: _images/interface_balance.png
+```
+
+*Solutions of (2.2) in one dimension, without a flow: the start (dashed), and the layer after 0.05 and 0.25 of the time
+$W^2/M$. Click the picture to enlarge it.*
+
 Three properties follow directly:
 
 1. **The tanh profile is steady.** Across a flat interface
@@ -324,6 +333,14 @@ same stencil. In place of a neighbour that is a wall, the sums take the value
 behind the wall that belongs to its contact angle.
 
 ### 2.6 Walls: the contact angle
+
+```{image} pictures/contact_angle.png
+:alt: Three drops of the heavy fluid on a wall. With a contact angle of 60 degrees the drop spreads, with 90 degrees it is half a disc, with 120 degrees it draws together
+:width: 100%
+:target: _images/contact_angle.png
+```
+
+*The same amount of the heavy fluid at rest on three walls. Click the picture to enlarge it.*
 
 At a wall the interface stands at the contact angle $\theta_c$, measured in the heavy fluid. Let
 $\mathbf e$ be the normal of the wall that points into the fluid. In the layer $\nabla\phi$ points
@@ -710,6 +727,14 @@ in `solver_advance.hpp`, which launches two kernels of
 buffers ([algorithms/phase_step.md](algorithms/phase_step.md)). The buffers
 `f_` / `f_next_` hold $g_i$; `ph_h_` / `ph_h_next_` hold $h_i$, both as
 post-collision values.
+
+```{image} pictures/phase_order.png
+:alt: Three steps on the same cells above a wall. PhaseSum: the phase of every fluid cell is the sum of its populations h after streaming. wall_phase: the phase behind the wall from the contact angle, only for cells beside a wall. PhaseStreamCollide: the gradients of the phase from the eight neighbours, surface tension, and the collision of g and h
+:width: 100%
+:target: _images/phase_order.png
+```
+
+*The kernels of one step. The one in the middle runs only if there are walls. Click the picture to enlarge it.*
 
 1. **`PhaseSum`.** For every fluid cell, pull $h_i$ from $\mathbf x - \mathbf c_i$
    (or bounce back from a wall) and store $\phi = \sum_i h_i$. This is a
