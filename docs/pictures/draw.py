@@ -4126,6 +4126,123 @@ def adjoint_cost():
     say(6.0, 0.42, "One parameter in each of 256 x 256 x 256 cells: 16 777 217 runs against 2 to 3.", GREY, 11, ha="center")
 
 
+@picture(5.35)
+def state_space():
+    """States as points: a run in the model of convection by Lorenz (1963), and the three kinds of exact coherent
+    structures (section 1 of ecs-guide.md)."""
+    def rate(v):
+        x, y, z = v                                      # Lorenz's model with his numbers 10, 28 and 8/3
+        return np.array([10 * (y - x), x * (28 - z) - y, x * y - 8 / 3 * z])
+
+    def run(v, time, n):
+        """n steps of the classical Runge-Kutta method."""
+        h, states = time / n, [np.array(v)]
+        for _ in range(n):
+            v = states[-1]
+            a = rate(v)
+            b = rate(v + h / 2 * a)
+            c = rate(v + h / 2 * b)
+            states.append(v + h / 6 * (a + 2 * b + 2 * c + rate(v + h * c)))
+        return np.array(states)
+
+    def place(states):
+        return 3.60 + 0.140 * states[..., 0], 1.10 + 0.0735 * states[..., 2]
+
+    band(0.15, 5.20, "A state of the flow is a point, a run is a line")
+    path = run((-5.8194591989, 0.7249185723, 31.5768262120), 7.0, 1400)[60:]
+    x, z = place(path)
+    ax.plot(x, z, color=BLUE, lw=1.0, alpha=0.75, zorder=3)
+    ax.plot(x[::10], z[::10], "o", color=BLUE, ms=2.6, zorder=4)                    # one dot every 0.05 time units
+    for n in (150, 192, 226):
+        arrow((x[n - 1], z[n - 1]), (x[n], z[n]), BLUE, lw=1.4, mutation_scale=14)
+    orbit = run((-13.763610681833, -19.578751942154, 27.0), 1.558652210882, 400)    # found with Newton's method
+    u, w = place(orbit)
+    ax.plot(u, w, color=AMBER, lw=2.6, zorder=5)
+    arrow((u[30], w[30]), (u[31], w[31]), AMBER, lw=2.0, mutation_scale=18)
+    for state in ((0, 0, 0), (72 ** 0.5, 72 ** 0.5, 27), (-72 ** 0.5, -72 ** 0.5, 27)):
+        ax.plot(*place(np.array(state)), "*", color=GREEN, ms=17, zorder=8)
+    say(3.82, 1.08, "at rest", GREEN, 11.5, weight="bold")
+    say(2.68, 2.68, "rolls that turn\none way", GREEN, 10.8, weight="bold", ha="center")
+    say(5.72, 1.98, "rolls that turn\nthe other way", GREEN, 10.8, weight="bold")
+    ax.plot((5.95, 4.90), (2.20, 3.00), color=GREEN, lw=1.2, zorder=7)
+    say(4.66, 4.42, "a periodic orbit", AMBER, 11.5, weight="bold")
+    say(1.95, 4.42, "a run", BLUE, 11.5, weight="bold")
+    say(1.55, 1.32, "dots at equal times:\nclose dots = slow", BLUE, 10.8, ha="center")
+    arrow((0.45, 0.62), (1.55, 0.62), GREY, lw=1.3)
+    arrow((0.45, 0.62), (0.45, 1.72), GREY, lw=1.3)
+    say(1.63, 0.62, "how fast the rolls turn, and which way", GREY, 10.5)
+    say(0.45, 3.02, "change of the mean temperature", GREY, 10.5, rotation=90, ha="center")
+
+    s = np.linspace(0, 1, 90)
+    for k, (colour, title, line, formula) in enumerate((
+            (GREEN, "Steady state", "the run stays at its point", r"$\mathbf{q}(t)=\mathbf{q}^{*}$"),
+            (AMBER, "Periodic orbit", "the run closes after a time T", r"$\mathbf{q}(t+T)=\mathbf{q}(t)$"),
+            (SLATE, "Travelling wave", "the same shape, moved by c t", r"$\mathbf{q}(x,t)=\mathbf{q}^{*}(x-c\,t)$"))):
+        y = 4.02 - 1.43 * k
+        ax.add_patch(FancyBboxPatch((7.62, y - 0.64), 4.08, 1.28, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(9.02, y + 0.38, title, fs=12.5, weight="bold")
+        say(9.02, y + 0.07, line, fs=10.8)
+        say(9.02, y - 0.31, formula, fs=16)
+        if k == 0:
+            ax.plot(8.30, y, "*", color=colour, ms=21, zorder=6)
+        elif k == 1:
+            a = 2 * np.pi * s
+            loop = np.array([8.30 + 0.44 * np.cos(a) + 0.07 * np.cos(2 * a), y + 0.36 * np.sin(a) - 0.06 * np.sin(2 * a)])
+            ax.plot(*loop, color=colour, lw=2.4, zorder=6)
+            arrow(loop[:, 10], loop[:, 11], colour, lw=2.0, mutation_scale=18)
+        else:
+            for shift, shade, lw in ((0.0, tint(colour, 0.45), 1.8), (0.19, colour, 2.4)):
+                ax.plot(7.78 + 1.02 * s, y - 0.10 + 0.20 * np.sin(2 * np.pi * (1.02 * s - shift) / 0.68), color=shade, lw=lw, zorder=6)
+            arrow((7.95, y + 0.22), (8.14, y + 0.22), colour, lw=1.6, mutation_scale=9)
+            say(8.045, y + 0.39, "c t", colour, 10.8, ha="center")
+
+
+@picture(6.85)
+def steps_of_map():
+    """How many steps T one run of the flow map takes (sections 2.3 and 2.4 of ecs-guide.md): what is left of six small
+    changes after T steps, and why T is odd."""
+    band(2.95, 6.70, "How many steps: what is left of a small change of the state after T steps")
+    unit = 0.2 / 511                                     # one step in units of H^2/kappa: 511 steps are 0.2 (section 2.3)
+    rates = [1.4353, *(-(np.pi * n) ** 2 for n in range(1, 6))]                     # the roll at Ra 1900 (section 4.7), and heat between two walls
+    for k, (colour, steps, title, lines) in enumerate((
+            (RED, 5, "T = 5: too few", ("hardly anything has changed: one run", "says little, so many runs are needed")),
+            (GREEN, 511, "T = 511: a good choice", ("most changes are gone: the solver", "has only a few left to work on")),
+            (RED, 5111, "T = 5111: too many", ("the growing one is 18 times as large,", "and each run costs ten times as much")))):
+        x = 2.10 + 3.90 * k
+        ax.add_patch(FancyBboxPatch((x - 1.80, 3.10), 3.60, 3.05, zorder=1, fc="white", ec=colour, lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, 5.93, title, colour, 12.5, weight="bold", ha="center", zorder=6)
+        ax.plot((x - 1.50, x + 1.50), (5.00, 5.00), color=GREY, lw=1.2, ls=(0, (4, 3)), zorder=4)
+        for n, rate in enumerate(rates):
+            left = np.exp(rate * steps * unit)
+            shown = min(left, 1.55)
+            ax.add_patch(Rectangle((x - 1.41 + 0.49 * n, 4.02), 0.37, max(0.98 * shown, 0.015), zorder=5, fc=AMBER if n == 0 else BLUE, ec="none"))
+            say(x - 1.225 + 0.49 * n, 3.90, "roll" if n == 0 else f"{n}", AMBER if n == 0 else BLUE, 10, ha="center")
+            if left > 1.55:
+                arrow((x - 1.225, 5.30), (x - 1.225, 5.72), AMBER, lw=2.4)
+        for n, line in enumerate(lines):
+            say(x, 3.58 - 0.24 * n, line, fs=10.3, ha="center")
+    say(1.92, 5.13, "as large as at the start", GREY, 9.5)
+
+    band(0.15, 2.80, "Why an odd number: some patterns of the grid turn round at every step and never fade")
+    for n in range(6):
+        x, y = 0.60 + 1.86 * n, 1.38
+        for c in range(6):
+            right = (c + n) % 2 == 0
+            for r in range(3):
+                ax.add_patch(Rectangle((x + 0.25 * c, y + 0.25 * r), 0.25, 0.25, zorder=3, fc=tint(BLUE if right else AMBER, 0.30), ec="white", lw=0.8))
+                a, b = x + 0.25 * c + 0.05, x + 0.25 * c + 0.20
+                arrow((a, y + 0.125 + 0.25 * r) if right else (b, y + 0.125 + 0.25 * r), (b, y + 0.125 + 0.25 * r) if right else (a, y + 0.125 + 0.25 * r),
+                      BLUE if right else AMBER, lw=1.2, mutation_scale=8)
+        say(x + 0.75, 2.27, "start" if n == 0 else f"step {n}", GREY, 10.5, ha="center")
+    for end, y, colour, text in ((4, 0.98, RED, "4 steps: the same pattern, so it would pass as a steady state"),
+                                 (5, 0.56, GREEN, "5 steps: turned round, so Newton's method removes it")):
+        x0, x1 = 1.35, 1.35 + 1.86 * end
+        ax.plot((x0 + (0.10 if end == 5 else 0), x0 + (0.10 if end == 5 else 0)), (1.32, y), color=colour, lw=1.4, zorder=4)
+        arrow((x0 + (0.10 if end == 5 else 0), y), (x1, y), colour, lw=1.6)
+        ax.plot((x1, x1), (y, 1.32), color=colour, lw=1.4, zorder=4)
+        say((x0 + x1) / 2, y, text, colour, 11.5, weight="bold", ha="center", zorder=9, bbox=dict(fc=PANEL, ec="none", pad=2.5))
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

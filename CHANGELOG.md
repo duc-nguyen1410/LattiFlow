@@ -17,7 +17,8 @@ All notable changes to LattiFlow are listed here. The format follows
   an outlet; what the collision HRR keeps and drops; and why the interface between two fluids keeps its width.
   The way from molecules to nine numbers in a cell opens the longer tutorial on the method, and `docs/methods.md`
   shows the force on a cell, a Newton step and two fluids beside their equations. The tutorial on the adjoint shows
-  why one run backward replaces one run for each cell.
+  why one run backward replaces one run for each cell. The tutorial on exact coherent structures shows states as points and runs as
+  lines, and how many steps one run of Newton's method should take.
 - How to cite LattiFlow: the readme and the page "How to cite" (`docs/resources/citing.md`) give its DOI on Zenodo, 10.5281/zenodo.25783574, and an
   entry for BibTeX.
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical

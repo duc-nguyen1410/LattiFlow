@@ -106,6 +106,16 @@ For transition and pattern formation the ECS are the backbone: an onset is
 the point where an equilibrium loses stability (§4), and the new branch that
 appears there is another ECS (§5).
 
+```{image} pictures/state_space.png
+:alt: The space of states of a model of convection. Three stars mark steady states: at rest, rolls that turn one way, rolls that turn the other way. A closed loop is a periodic orbit. A run passes slowly near rest, goes round one roll and spirals slowly away from the other. At the right the three kinds: a steady state stays at its point, a periodic orbit closes after a time T, a travelling wave keeps its shape and moves
+:width: 100%
+:target: _images/state_space.png
+```
+
+*The space of states of a small model of convection with three unknowns (Lorenz 1963). A flow on a grid has millions of
+unknowns, but the picture is the same. The steady states and the orbit are unstable: the run comes close to rest and leaves,
+then it spirals slowly away from a steady roll. Click the picture to enlarge it.*
+
 Unstable states cannot be found by time stepping. They are found by solving
 an equation for them, here with Newton's method, and their stability is the
 spectrum of the linearised flow. The rest of this guide builds both on top of
@@ -322,6 +332,17 @@ $x^* + \alpha m$ is a fixed point of $F^T$ for any $\alpha$ and the
 solution is not unique (a period-2 oscillation solves $x = F^T(x)$). With an
 **odd** $T$ the mode is mapped to $-m$ and the fixed point is unique. **Use an
 odd number of steps**; the examples write `steps = int(...) | 1`.
+
+```{image} pictures/steps_of_map.png
+:alt: Above, bars for six small changes of the state after 5, 511 and 5111 steps. After 5 steps all are nearly as large as at the start; after 511 steps the growing roll and a small rest of one other are left; after 5111 steps the roll is 18 times as large. Below, a velocity that alternates from column to column and turns round at every step: after 4 steps it looks as at the start, after 5 steps it is turned round
+:width: 100%
+:target: _images/steps_of_map.png
+```
+
+*Above: small changes of the conduction state at Ra = 1900 after 5, 511 and 5111 steps, from linear theory (§4.7). The roll
+grows; 1 to 5 are heat that diffuses between the walls, in 1 to 5 half waves. Below: a velocity that points right in
+every second column and left in the others. The solver turns it round at each step, and it is as strong as at the start
+after 100,000 steps. Click the picture to enlarge it.*
 
 ### 2.5 Mass
 
@@ -1892,6 +1913,8 @@ tool; volume and page numbers were not checked by the tool. Entries marked
 - Lallemand P. & Luo L.-S. (2000) Theory of the lattice Boltzmann method:
   dispersion, dissipation, isotropy, Galilean invariance, and stability.
   *Phys. Rev. E* 61, 6546–6562.
+- Lorenz E. N. (1963) Deterministic nonperiodic flow. *J. Atmos. Sci.* 20,
+  130–141.
 - Provansal M., Mathis C. & Boyer L. (1987) Bénard–von Kármán instability:
   transient and forced regimes. *J. Fluid Mech.* 182, 1–22.
 - Saad Y. (2011) *Numerical Methods for Large Eigenvalue Problems*, 2nd ed.
