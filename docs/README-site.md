@@ -50,6 +50,8 @@ from the Python sources alone and say so.
 - `docs/api/generated/` is written by the build and ignored by git.
 - `docs/notebooks/` too: one page per notebook of `notebooks/`, with the results saved in
   it (`write_notebook_pages` in `docs/conf.py`). The build does not run the notebooks.
+  Save new results with `python notebooks/run_notebooks.py --save`; a strict build stops
+  when a cell draws a figure and none is saved.
   Link to a notebook by its relative path, `../../notebooks/<name>.ipynb`: the link
   opens the page on the site and the notebook on GitHub. List a new notebook in the
   `toctree` of `docs/getting-started/student-quickstart.md`.

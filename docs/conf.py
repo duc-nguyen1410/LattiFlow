@@ -16,6 +16,7 @@ from pathlib import Path
 
 from docutils import nodes
 from sphinx import addnodes
+from sphinx.util import logging
 
 DOCS = Path(__file__).resolve().parent
 ROOT = DOCS.parent
@@ -287,7 +288,7 @@ def keep_numbers_together(app, doctree):
 def write_notebook_pages(app):
     """Write docs/notebooks/<name>.md for every notebook and solution: text, code and saved results.
 
-    The notebooks are not run here.
+    The notebooks are not run here. A cell that draws but has no stored figure gives a warning, which stops a strict build.
     """
     folder = DOCS / "notebooks"
     folder.mkdir(exist_ok=True)
@@ -299,6 +300,9 @@ def write_notebook_pages(app):
                 page.append(source)
                 continue
             page.append(f"```python\n{source}\n```")
+            if "plt.show()" in source and not any("image/png" in output.get("data", {}) for output in cell["outputs"]):
+                logging.getLogger(__name__).warning("%s: a cell draws a figure, but none is stored; run notebooks/run_notebooks.py "
+                                                    "with --save", notebook.name)
             for output in cell["outputs"]:
                 if output["output_type"] == "stream":
                     page.append(f"```text\n{''.join(output['text']).rstrip()}\n```")

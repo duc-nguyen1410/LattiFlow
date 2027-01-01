@@ -4,7 +4,7 @@ All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
-## Unreleased (towards the next version)
+## Unreleased (towards 0.7.0)
 
 ### Added
 
@@ -22,6 +22,12 @@ All notable changes to LattiFlow are listed here. The format follows
   analyse. The longer tutorials fold out below their topic in the menu, and the Methods pages stand in groups with the same names. A line
   below the title links the pages of a topic: guide, tutorial, theory, code, example, validation. Validation is in the top menu, and its table
   is sorted by topic. The search leaves out the records of the project. Every page keeps its address.
+
+### Fixed
+
+- The 14 notebooks and their pages show their 33 figures again. Since 0.5.0 a warning of Matplotlib stood in place of each.
+  `notebooks/run_notebooks.py --save` now keeps the figures also where `MPLBACKEND=Agg` is set, and the strict build of the pages stops when a
+  cell draws a figure and none is stored.
 
 ## 0.6.0 (2027-01-01)
 

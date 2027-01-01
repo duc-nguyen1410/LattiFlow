@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--save", action="store_true", help="write the new output into the notebooks that pass")
     args = parser.parse_args()
 
+    os.environ.pop("MPLBACKEND", None)      # with "Agg", a notebook stores a warning in place of each figure
     if args.threads:
         os.environ["LATTIFLOW_NUM_THREADS"] = str(args.threads)     # the notebook kernels inherit it
     folder = FOLDER / "solutions" if args.solutions else FOLDER
