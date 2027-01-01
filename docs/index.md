@@ -235,8 +235,9 @@ Each with its script, its picture and its check.
 Every algorithm with its formulas and its limits.
 :::::
 
-LattiFlow is free software under the [MIT licence](../LICENSE). To cite it, name
-<https://github.com/duc-nguyen1410/LattiFlow> and the version you used.
+LattiFlow is free software under the [MIT licence](../LICENSE). There is no paper on it yet:
+please [cite the software](resources/citing.md) with its DOI,
+[10.5281/zenodo.25783574](https://doi.org/10.5281/zenodo.25783574).
 
 ```{toctree}
 :hidden:

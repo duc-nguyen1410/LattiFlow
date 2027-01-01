@@ -24,6 +24,7 @@ Also:
 - The guides as one PDF:
   [Lattiflow_documentation.pdf](../Lattiflow_documentation.pdf).
 - [Roadmap](roadmap.md): what is done and the next steps of each line.
+- [How to cite](citing.md): the DOI of LattiFlow and an entry for BibTeX.
 - [Logo](logo.md): the LattiFlow logo and icon to download, as SVG and PNG.
 
 ```{toctree}
@@ -40,5 +41,6 @@ validation
 performance
 performance-details
 roadmap
+How to cite <citing>
 logo
 ```
