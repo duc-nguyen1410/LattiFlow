@@ -36,9 +36,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [cpp, python]
+        suite: [cpp, python-0, python-1]  # python-0 and python-1: every other test file
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.suite == 'python' && 180 || 90 }}
+    timeout-minutes: ${{ matrix.suite == 'cpp' && 90 || 180 }}
     steps:
       - uses: actions/checkout@v4
       # Syntax that only newer Pythons know: compile every script with an older one.
@@ -82,11 +82,11 @@ jobs:
         if: matrix.suite == 'cpp'
         run: ctest --test-dir build -LE long -E "^python$" --output-on-failure
       - name: Python tests
-        if: matrix.suite == 'python'
+        if: matrix.suite != 'cpp'
         env:
           PYTHONPATH: ${{ github.workspace }}/build/python
           LATTIFLOW_NUM_THREADS: 4
-        run: python -m pytest -q -rs python/tests
+        run: python -m pytest -q -rs $(ls python/tests/test_*.py | awk '"python-" NR % 2 == "${{ matrix.suite }}"')
 
   # Kokkos is downloaded and built inside this build (LATTIFLOW_FETCH_KOKKOS), and only
   # the MPI test program is built. The tests use 1, 2 and 4 ranks with 2 threads each.
