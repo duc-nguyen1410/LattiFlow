@@ -6,6 +6,14 @@ A run can stop and go on later, with the same result as a run that was not
 interrupted: the same bits on the CPU and on the GPU (bodies of the immersed
 boundary method: to round-off, see below).
 
+```{image} ../pictures/restart_steps.png
+:alt: Top: a first run starts with set_fields and ends with save_checkpoint; a second run of the same script starts with load_checkpoint and goes on, equal bit for bit. Bottom: the file holds what changes in time, the script sets the rest again, and a few entries are compared on loading
+:width: 100%
+:target: ../_images/restart_steps.png
+```
+
+*Top: a run that stops and goes on. Bottom: what the file holds, what the script sets again and what is compared. Click the picture to enlarge it.*
+
 ## How a restart works
 
 1. `save_checkpoint(path)` writes the state that changes in time to one

@@ -10,6 +10,16 @@ Arnoldi, and branches of steady states by continuation. Pure Python
 
 ## One Newton iteration
 
+```{image} ../pictures/newton_step.png
+:alt: A plane of states. A run of T steps from the state x ends at another point, and the gap between them is b. Small changes of x, each with its own run, show how the gap changes. The step goes to a new x closer to the steady state and is not longer than the radius r
+:width: 100%
+:target: ../_images/newton_step.png
+```
+
+*One iteration in the space of states. Click the picture to enlarge it.*
+
+The same as operations:
+
 ```mermaid
 flowchart TD
     A["b = project(x − F^T(x))"] --> B["Q₀ = −b / ‖b‖"]

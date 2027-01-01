@@ -6,6 +6,14 @@ Two fluids need small cells at their interface, and mostly nowhere else. So the
 finest level lies around the interface, and every block of a coarser level holds
 **one** fluid, in 2D and in 3D.
 
+```{image} ../pictures/phase_levels.png
+:alt: A bubble of light fluid in heavy fluid on three levels of blocks. The smallest blocks lie around the interface. The blocks far inside and outside hold one fluid each. The edge of the finest level lies at least 12 fine cells beside the interface
+:width: 100%
+:target: ../_images/phase_levels.png
+```
+
+*A bubble on three levels. Green: the edge of the finest level. Click the picture to enlarge it.*
+
 | | Phase φ | What a cell stores | Kernel |
 |---|---|---|---|
 | finest level | from 0 (light) to 1 (heavy) | populations $g_i$ (pressure, velocity) and $h_i$ (phase) | `PhaseSumBlocks`, `PhaseInterfaceStep`: the two kernels of [phase_step.md](phase_step.md) |

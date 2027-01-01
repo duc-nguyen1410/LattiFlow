@@ -9,12 +9,13 @@ The regular solver's time step after `add_phase_field()`. The flow buffers
 its own pair `ph_h_` / `ph_h_next_` on the same lattice. One step is two
 kernels, and a third, small one if there are walls:
 
-```mermaid
-flowchart LR
-    A["PhaseSum<br/>φ = Σ h_i after streaming<br/>(every fluid cell)"] --> W["wall_phase()<br/>φ behind the walls<br/>(only with walls)"]
-    W --> B["PhaseStreamCollide<br/>stream g, h · walls ·<br/>phase_cell()<br/>(phase_field.md)"]
-    B --> C["swap g and h buffers"]
+```{image} ../pictures/phase_order.png
+:alt: Three steps on the same cells above a wall. PhaseSum: the phase of every fluid cell is the sum of its populations h after streaming. wall_phase: the phase behind the wall from the contact angle, only for cells beside a wall. PhaseStreamCollide: the gradients of the phase from the eight neighbours, surface tension, and the collision of g and h
+:width: 100%
+:target: ../_images/phase_order.png
 ```
+
+*One step. At its end the buffers of $g$ and of $h$ are swapped. Click the picture to enlarge it.*
 
 The first kernel is needed because the gradients at a cell use $\phi$ of the
 neighbours *at the same time level*; with one kernel they would be one step

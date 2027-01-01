@@ -7,6 +7,14 @@ Tutorial: [lbm-guide.md §4.3](../lbm-guide.md#43-what-is-stored-and-what-time-s
 Conversions between the populations $f_i$ (what the solver stores) and the
 fields the user sets and reads (ρ, **u**).
 
+```{image} ../pictures/fields_path.png
+:alt: Left: density and velocity of a cell, set with set_fields. The equilibrium turns them into populations. Middle: the nine populations that the solver stores after the collision. Right: density and velocity read back as sums; half of the force is taken off the momentum
+:width: 100%
+:target: ../_images/fields_path.png
+```
+
+*What you set, what is stored and what you read. Click the picture to enlarge it.*
+
 ## Setting the initial state
 
 ### `fill_uniform<S, Exec>(f, f2, rho, ux, uy, uz)`

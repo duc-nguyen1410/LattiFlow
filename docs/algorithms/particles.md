@@ -4,6 +4,14 @@
 small spheres with a weight (grains). Both move in a step of their own after each step of the flow, and the flow does not
 feel them.
 
+```{image} ../pictures/grain_step.png
+:alt: Three panels. The velocity of the water at a point is linear between the cell centres and goes to that of the wall beside it. The drag is solved exactly: with a step of 2.4 response times a simple step overshoots and this one does not. The path goes from the start over a first place to the new place
+:width: 100%
+:target: ../_images/grain_step.png
+```
+
+*The step of a grain. A tracer takes the same step with no weight and no lag. Click the picture to enlarge it.*
+
 ## The velocity at a point
 
 Linear between the cell centres, axis by axis (`Square::mix()`). Beside a wall it goes to the velocity of the wall,

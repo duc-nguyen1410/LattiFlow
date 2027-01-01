@@ -4,6 +4,14 @@ All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards the next version)
+
+### Added
+
+- Pictures on pages that had only text: the words of the method at their places on the grid (glossary); the first run of the quick start for
+  students with its computed profile (`docs/pictures/first_channel_run.py`); and on the Methods pages one step of the ice, of a grain, of two
+  fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid.
+
 ## 0.6.0 (2027-01-01)
 
 ### Added

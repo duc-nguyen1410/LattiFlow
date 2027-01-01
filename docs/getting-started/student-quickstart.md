@@ -37,11 +37,19 @@ sim = lf.Simulation(
     density=1000.0,               # density (kg/m^3)
     periodic=(True, False))       # periodic along x; the y faces are walls
 sim.set_body_force(pressure_gradient=(80.0, 0.0))    # Pa/m
-print(sim)                        # cell size, time step, relaxation time, Mach number
+print(sim)                        # cell size, time step, tau, Mach number
 print(lf.check(sim))              # the preflight check
 sim.run(time=3.0)                 # seconds
 print(f"largest velocity {sim.velocity()[0].max():.5f} m/s")
 ```
+
+```{image} ../pictures/first_channel.png
+:alt: Left: water between two plates 1 mm apart, pushed from the higher to the lower pressure, periodic along the flow. Right: the 32 computed velocities across the gap lie on the exact parabola; the largest is 0.00999 m/s, the exact one 0.01 m/s
+:width: 100%
+:target: ../_images/first_channel.png
+```
+
+*Left: the setup. Right: the velocities that this script computes across the gap (points) and the exact parabola (line). Click the picture to enlarge it.*
 
 You give metres, seconds and pascals. `Simulation` chooses the cell size and
 the time step and converts the results back
@@ -122,6 +130,14 @@ three and proposes a fix ([Preflight checks](../user-guide/preflight.md)).
 | Relaxation time τ | τ = ½ + 3 ν Δt / Δx²: the viscosity in units of the grid | above 0.51 and below about 1; the check warns below 0.51 and above 2 |
 | Mach number | the largest speed divided by the lattice speed of sound, Δx / (√3 Δt) | below 0.1; the error from compressibility grows like its square, and the check warns above 0.3 |
 | Cells across the smallest length | the gap of a channel, the diameter of a body | at least 8 across a channel (the check notes fewer); refine until the result stops changing |
+
+```{image} ../pictures/check_ranges.png
+:alt: Three bars with the ranges fine, note and warning: the relaxation time of the flow, the Mach number and the relaxation time of a scalar
+:width: 100%
+:target: ../_images/check_ranges.png
+```
+
+*The relaxation time and the Mach number: what the check calls fine, notes or warns about. The third bar is for a scalar. Click the picture to enlarge it.*
 
 The three are linked. With the default `lattice_velocity=0.05` the Mach number
 is 0.087, and then τ = ½ + 0.15 × `cells` / Re: more cells raise τ, a higher

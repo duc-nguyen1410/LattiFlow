@@ -5,7 +5,8 @@
 
 The look is that of docs/user-guide/equations_map.py. refined_blocks.txt holds the blocks of
 the example of the grid refinement guide, as sim.blocks() returns them. gpu_transfers reads the
-measured times of docs/gpu/results/transfers_gpu.csv.
+measured times of docs/gpu/results/transfers_gpu.csv, first_channel the velocities that
+first_channel_run.py writes into first_channel.csv.
 """
 import csv
 import re
@@ -2968,6 +2969,569 @@ def warm_cylinder():
     say(8.98, 1.62, "the temperature meets", RED, zorder=9)
     say(8.98, 1.38, "the faces of the cells", RED, zorder=9)
     say(x1 + n * d - 0.12, 0.76, "cylinder, temperature 1", RED, ha="right", weight="bold", zorder=9)
+
+
+@picture(7.45)
+def lattice_words():
+    """The most common words of the method, each beside the thing it names (glossary)."""
+    c, rest, f, feq = nine_numbers()
+    band(2.57, 7.30, "On the grid")
+    e, x0, y0, n = 0.78, 0.54, 3.42, 14                  # two rows of fluid above a row of wall cells
+
+    def at(i, j):
+        return np.array([x0 + (i + 0.5) * e, y0 + (j + 0.5) * e])
+
+    def name(x, y, word, colour, lines, to):
+        """A word centred at x with its meaning, and a line from it to the thing."""
+        say(x, y, word, colour, 12.5, weight="bold", ha="center", zorder=9)
+        for k, line in enumerate(lines):
+            say(x, y - 0.24 - 0.21 * k, line, GREY, 10.6, ha="center", zorder=9)
+        start = y - 0.24 - 0.21 * len(lines) + 0.04 if y > y0 else y + 0.15
+        ax.plot([x, to[0]], [start, to[1]], color=colour, lw=1.2, zorder=7)
+
+    top = y0 + 3 * e
+    ax.add_patch(Rectangle((x0, y0), n * e, e, fc=tint(SLATE, 0.35), ec="none", zorder=2))
+    ax.add_patch(Rectangle((x0, y0 + e), n * e, 2 * e, fc="white", ec="none", zorder=2))
+    ax.add_patch(Rectangle((x0 + 11 * e, y0 + e), 3 * e, 2 * e, fc=tint(BLUE, 0.16), ec="none", zorder=2))
+    for i in range(n + 1):
+        ax.plot([x0 + i * e] * 2, [y0, top], color=tint(GREY, 0.5), lw=0.9, zorder=3)
+    for j in range(4):
+        ax.plot([x0, x0 + n * e], [y0 + j * e] * 2, color=tint(GREY, 0.5), lw=0.9, zorder=3)
+    for k in range(3):
+        ax.plot([x0 + (11.5 + k) * e] * 2, [y0 + e, top], color=tint(BLUE, 0.6), lw=0.9, zorder=3)
+    for k in range(2):
+        ax.plot([x0 + 11 * e, x0 + n * e], [y0 + (1.5 + k) * e] * 2, color=tint(BLUE, 0.6), lw=0.9, zorder=3)
+    ax.plot([x0, x0 + n * e], [y0 + e] * 2, color=INK, lw=2.6, zorder=5)             # the wall itself
+
+    ax.add_patch(Rectangle(at(1, 2) - e / 2, e, e, fc=tint(AMBER, 0.25), ec=AMBER, lw=1.8, zorder=4))
+    ax.plot(*at(1, 2), "o", color=AMBER, ms=7, zorder=8)
+    name(at(1, 2)[0], 6.66, "cell", AMBER, ("its values belong", "to its centre"), (at(1, 2)[0], top))
+    m = at(4, 2)
+    for i in range(1, 9):
+        arrow(m, m + 0.28 * c[i] * np.sqrt(f[i] / rest[i]), BLUE, lw=1.7, mutation_scale=9)
+    ax.plot(*m, "o", color=BLUE, ms=7, zorder=8)
+    name(m[0], 6.66, "populations", BLUE, ("nine numbers in each cell,", "one for each velocity (D2Q9)"), (m[0], top - 0.10))
+    a, b = at(7, 1), at(8, 2)
+    ax.plot(*zip(a, b), color=PINK, lw=2.8, zorder=6)
+    for p in (a, b):
+        ax.plot(*p, "o", color=PINK, ms=7, zorder=8)
+    name(b[0], 6.66, "link", PINK, ("from a cell to a neighbour", "along one velocity"), (b[0], b[1] + 0.08))
+    name(x0 + 12.5 * e, 6.66, "refinement level 1", BLUE, ("cells and time steps", "of half the size"), (x0 + 12.5 * e, top))
+
+    for x in (x0, x0 + n * e):                           # a population that leaves and comes in again
+        ax.plot([x, x], [y0 + e, top], color=GREEN, lw=2.4, ls=(0, (4, 3)), zorder=6)
+    z = at(0, 1)
+    arrow(z, (x0 - 0.20, z[1]), GREEN, lw=2.0)
+    arrow((x0 + n * e + 0.20, z[1]), (x0 + (n - 0.25) * e, z[1]), GREEN, lw=2.0)
+    say(x0, 3.22, "periodic", GREEN, 12.5, weight="bold", zorder=9)
+    for k, line in enumerate(("what leaves on one side", "enters on the other")):
+        say(x0, 2.98 - 0.21 * k, line, GREY, 10.6, zorder=9)
+    ax.plot([x0, x0], [3.37, y0 + e], color=GREEN, lw=1.2, zorder=7)
+    s = at(5, 1)
+    hit = s + (0.5 * e, -0.5 * e)
+    ax.plot(*s, "o", color=RED, ms=7, zorder=8)
+    arrow(s + (-0.02, -0.06), hit + (-0.07, 0.02), RED, lw=2.0, mutation_scale=10)
+    arrow(hit + (0.05, 0.03), s + (0.10, 0.02), RED, lw=2.0, mutation_scale=10, ls=(0, (2.2, 1.2)))
+    name(hit[0], 3.22, "bounce-back", RED, ("a population returns from the wall", "to the cell it came from"), (hit[0], y0 + e - 0.03))
+    name(9.15, 3.22, "wall", INK, ("half-way between the last cell of", "fluid and the wall cell (grey)"), (9.15, y0 + e))
+
+    band(0.15, 2.42, "In one time step")
+    d, y = 0.66, 1.24                                    # streaming
+    for k in range(3):
+        ax.add_patch(Rectangle((0.60 + k * d, y - d / 2), d, d, fc="white", ec=tint(GREY, 0.5), lw=0.9, zorder=3))
+    for k in (0, 1):
+        arrow((0.60 + (k + 0.5) * d, y), (0.60 + (k + 1.5) * d - 0.05, y), tint(BLUE, 0.45) if k else BLUE, lw=2.0)
+        ax.plot(0.60 + (k + 0.5) * d, y, "o", color=tint(BLUE, 0.45) if k else BLUE, ms=6, zorder=8)
+    say(1.59, 1.83, "streaming", BLUE, 12.5, weight="bold", ha="center")
+    say(1.59, 0.66, "each population moves to the", GREY, 10.6, ha="center")
+    say(1.59, 0.44, "neighbour it points to", GREY, 10.6, ha="center")
+
+    order, mixed = (3, 1, 7, 5, 6, 8, 2, 4), f - (f - feq) / 1.6                     # collision
+    for k, i in enumerate(order):
+        x = 4.02 + 0.30 * k
+        scale = 0.62 / (feq[i] if feq[i] else 1)
+        ax.add_patch(Rectangle((x, y - 0.33), 0.20, scale * f[i] - 0.16, fc="none", ec=AMBER, lw=1.3, zorder=5))
+        ax.add_patch(Rectangle((x, y - 0.33), 0.20, scale * mixed[i] - 0.16, fc=tint(GREEN, 0.45), ec="none", zorder=4))
+    ax.plot([3.95, 6.40], [y - 0.33 + 0.46] * 2, color=INK, lw=1.2, ls=(0, (4, 2)), zorder=6)
+    say(5.17, 1.83, "collision", GREEN, 12.5, weight="bold", ha="center")
+    say(5.17, 0.66, "the populations move towards the equilibrium", GREY, 10.6, ha="center")
+    say(5.17, 0.44, "(dashed); the relaxation time \u03c4 says how fast", GREY, 10.6, ha="center")
+
+    x1, cell = 7.72, 1.95                                # how far
+    ax.add_patch(Rectangle((x1, 0.90), cell, 0.74, fc="white", ec=tint(GREY, 0.5), lw=0.9, zorder=3))
+    for k, (far, word, colour) in enumerate(((1.0, "a population: 1 cell", BLUE), (1 / 3 ** 0.5, "sound: 0.577 cell", SLATE), (0.05, "the flow: 0.05 cell", RED))):
+        yk = 1.50 - 0.23 * k
+        arrow((x1, yk), (x1 + far * cell, yk), colour, lw=2.2, mutation_scale=9 if k < 2 else 6)
+        say(x1 + cell + 0.12, yk, word, colour, 10.6, zorder=9)
+    say(9.75, 1.83, "lattice velocity, Mach number", RED, 12.5, weight="bold", ha="center")
+    say(9.75, 0.66, "by default the flow moves 0.05 cell per step;", GREY, 10.6, ha="center")
+    say(9.75, 0.44, "0.05 / 0.577 = 0.087 is the Mach number", GREY, 10.6, ha="center")
+
+
+@picture(4.75)
+def first_channel():
+    """The first script of the student quick start: what it describes and what it computes (first_channel_run.py makes the numbers)."""
+    yc, u = np.loadtxt(HERE / "first_channel.csv", delimiter=",", skiprows=1).T      # mm, mm/s
+    band(0.15, 4.60, "The first run: water between two plates, 1 mm apart")
+    x0, x1, y0, h = 1.55, 6.35, 0.95, 2.55               # the gap: left and right end, lower plate, height
+    ax.add_patch(Rectangle((x0, y0), x1 - x0, h, fc=tint(BLUE, 0.14), ec="none", zorder=2))
+    for y, z in ((y0 - 0.20, y0), (y0 + h, y0 + h)):
+        ax.add_patch(Rectangle((x0, y), x1 - x0, 0.20, fc=tint(SLATE, 0.45), ec="none", zorder=3))
+        ax.plot([x0, x1], [z, z], color=INK, lw=2.4, zorder=5)
+    start = 3.05
+    for k in range(1, 9):                                # the flow
+        s = k / 9
+        arrow((start, y0 + s * h), (start + 1.75 * 4 * s * (1 - s), y0 + s * h), BLUE, lw=1.8)
+    s = np.linspace(0, 1, 60)
+    ax.plot(start + 1.75 * 4 * s * (1 - s), y0 + s * h, color=BLUE, lw=1.2, ls=(0, (4, 3)), zorder=4)
+    ax.plot([start, start], [y0, y0 + h], color=tint(BLUE, 0.6), lw=1.0, zorder=4)
+    for x in (x0, x1):
+        ax.plot([x, x], [y0, y0 + h], color=GREEN, lw=2.2, ls=(0, (4, 3)), zorder=6)
+    length_x = x0 - 0.28
+    arrow((length_x, y0), (length_x, y0 + h), INK, lw=1.1, style="<|-|>")
+    say(length_x - 0.10, y0 + h / 2 + 0.12, "1 mm", fs=11, ha="right")
+    say(length_x - 0.10, y0 + h / 2 - 0.12, "32 cells", GREY, 10.5, ha="right")
+    say(x0 + 0.12, y0 + h - 0.24, "higher", AMBER, 11, weight="bold", zorder=8)
+    say(x0 + 0.12, y0 + h - 0.45, "pressure", AMBER, 11, weight="bold", zorder=8)
+    say(x1 - 0.12, y0 + h - 0.24, "lower", AMBER, 11, weight="bold", ha="right", zorder=8)
+    say(x1 - 0.12, y0 + h - 0.45, "pressure", AMBER, 11, weight="bold", ha="right", zorder=8)
+    say((x0 + x1) / 2, y0 + h + 0.37, "a plate at rest: the water sticks to it", ha="center", fs=11)
+    say((x0 + x1) / 2, 0.52, "pressure falls by 80 Pa per metre; what leaves on the right enters on the left", GREY, 10.5, ha="center")
+
+    a = fig.add_axes((7.55 / W, 0.95 / 4.75, 3.95 / W, 2.55 / 4.75), facecolor="white", zorder=5)
+    y = np.linspace(0, 1, 200)
+    a.plot(40 * y * (1 - y), y, color=INK, lw=1.6, label="exact parabola")
+    a.plot(u, yc, "o", color=BLUE, ms=5.5, mfc="white", mew=1.6, label="32 cells of LattiFlow")
+    a.set(xlim=(0, 10.8), ylim=(0, 1), yticks=(0, 0.5, 1))
+    a.set_xlabel("velocity (mm/s)", color=INK, fontsize=11.5)
+    a.set_ylabel("height (mm)", color=INK, fontsize=11.5)
+    a.tick_params(colors=GREY, labelsize=10.5)
+    for side in a.spines.values():
+        side.set_color(tint(GREY, 0.7))
+    a.legend(loc="center left", fontsize=11, frameon=False, bbox_to_anchor=(0.02, 0.5))
+    say(9.52, y0 + h + 0.37, f"largest velocity: {u.max() / 1e3:.5f} m/s, exact 0.01 m/s", ha="center", fs=11)
+
+
+@picture(5.50)
+def grain_step():
+    """One step of a grain: the velocity at a point, the drag solved exactly, the stages (algorithms/particles)."""
+    band(0.15, 5.35, "One step of a grain")
+    y, w, h = 2.57, 3.62, 4.45
+    for x, colour, title in ((2.12, BLUE, "1  Read the velocity of the water"), (6.00, AMBER, "2  Solve the drag exactly"), (9.88, GREEN, "3  Go along the path")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.25, title, fs=12, weight="bold", ha="center", zorder=6)
+
+    e, x0, y0 = 0.78, 0.98, 1.50                         # 1: cells above a wall, the velocity between their centres
+    ax.add_patch(Rectangle((x0, y0), 3 * e, 0.24, fc=tint(SLATE, 0.45), ec="none", zorder=2))
+    for j in range(3):
+        for i in range(3):
+            ax.add_patch(Rectangle((x0 + i * e, y0 + 0.24 + j * e), e, e, fc="white", ec=tint(GREY, 0.5), lw=0.9, zorder=2))
+    ax.plot([x0, x0 + 3 * e], [y0 + 0.24] * 2, color=INK, lw=2.4, zorder=5)
+    u, left = (0.62, 1.15, 1.36), x0 + 0.5 * e
+    for j, v in enumerate(u):
+        arrow((left, y0 + 0.24 + (j + 0.5) * e), (left + v, y0 + 0.24 + (j + 0.5) * e), BLUE, lw=1.8)
+        ax.plot(left, y0 + 0.24 + (j + 0.5) * e, "o", color=BLUE, ms=5, zorder=8)
+    knots = [(left, y0 + 0.24)] + [(left + v, y0 + 0.24 + (j + 0.5) * e) for j, v in enumerate(u)]
+    ax.plot(*zip(*knots), color=AMBER, lw=1.6, ls=(0, (4, 2)), zorder=6)
+    for k, line in enumerate(("linear between the cell centres;", "beside a wall it goes to the", "velocity of the wall")):
+        say(2.12, 1.14 - 0.24 * k, line, fs=11, ha="center")
+
+    a = fig.add_axes((4.72 / W, 1.78 / 5.50, 2.78 / W, 2.36 / 5.50), facecolor="white", zorder=5)          # 2: a grain set free at rest
+    t = np.linspace(0, 8, 200)
+    a.axhline(1, color=BLUE, lw=1.2, ls=(0, (4, 3)))
+    a.plot(t, 1 - np.exp(-t), color=INK, lw=1.5)
+    step_ = 2.4
+    k = np.arange(4)
+    a.plot(k * step_, 1 - np.exp(-k * step_), "o", color=AMBER, ms=8, zorder=6)
+    a.plot(k[:3] * step_, 1 - (1 - step_) ** k[:3], "x--", color=RED, ms=7, mew=2, lw=1.1, zorder=5)
+    a.set(xlim=(-0.3, 7.8), ylim=(-1.25, 2.75), xticks=(), yticks=())
+    for side in a.spines.values():
+        side.set_color(tint(GREY, 0.7))
+    a.text(7.6, 1.12, "velocity of the water", color=BLUE, fontsize=10, ha="right")
+    a.text(7.6, 0.28, "LattiFlow:\none exact step", color=AMBER, fontsize=10, weight="bold", ha="right", linespacing=1.25)
+    a.text(2.80, 2.34, "a simple step overshoots", color=RED, fontsize=9.5)
+    a.set_xlabel("time", fontsize=10.5, color=GREY, labelpad=3)
+    a.set_ylabel("velocity of the grain", fontsize=10.5, color=GREY, labelpad=3)
+    for k, line in enumerate(("here a step is 2.4 response times;", "the drag sets no limit to the time step")):
+        say(6.00, 0.96 - 0.24 * k, line, fs=11, ha="center")
+
+    p = np.array([[8.50, 3.58], [10.18, 2.66], [10.72, 2.92]])                                             # 3: start, first place, new place
+    s = np.linspace(0, 1, 40)[:, None]
+    path = (1 - s) ** 2 * p[0] + 2 * s * (1 - s) * np.array([9.55, 2.95]) + s ** 2 * p[2]
+    ax.plot(*path.T, color=AMBER, lw=2.0, zorder=5)
+    ax.plot(*zip(p[0], p[1]), color=GREY, lw=1.2, ls=(0, (3, 2)), zorder=4)
+    ax.add_patch(Circle(p[0], 0.13, fc=tint(AMBER, 0.55), ec=AMBER, lw=1.6, zorder=8))
+    ax.add_patch(Circle(p[1], 0.13, fc="white", ec=GREY, lw=1.4, ls="--", zorder=8))
+    ax.add_patch(Circle(p[2], 0.13, fc=tint(AMBER, 0.55), ec=AMBER, lw=1.6, zorder=8))
+    say(p[0][0] - 0.10, p[0][1] + 0.30, "start", GREY, 11)
+    say(p[1][0], p[1][1] - 0.30, "first place", GREY, 11, ha="center")
+    say(p[2][0] + 0.10, p[2][1] + 0.30, "new place", GREY, 11, ha="center")
+    for k, line in enumerate(("a first place; the water there after its step;", "how fast the water speeds up on the way;", "the new place; the water there, read again")):
+        say(9.88, 1.68 - 0.24 * k, line, fs=10.3, ha="center")
+    say(9.88, 0.72, "dye: the same step with no weight and no lag", GREY, 10.3, ha="center")
+
+
+@picture(5.75)
+def phase_order():
+    """The kernels of one two-phase step, and why there are two (algorithms/phase_step)."""
+    band(0.15, 5.60, "Two fluids: first \u03c6 in every cell, then the flow")
+    e, y = 0.52, 2.50
+    fluid, other = tint(BLUE, 0.60), tint(AMBER, 0.45)
+
+    def patch(x, marks):
+        """4 x 4 cells with two fluids above a row of wall cells; x = left end."""
+        for i in range(4):
+            for j in range(4):
+                s = np.clip(0.5 + 0.55 * (j + 0.5 * i - 2.1), 0, 1)
+                ax.add_patch(Rectangle((x + i * e, y + j * e), e, e, fc=s * np.array(other) + (1 - s) * np.array(fluid), ec="white", lw=1.0, zorder=3))
+            ax.add_patch(Rectangle((x + i * e, y - e), e, e, fc=tint(SLATE, 0.45), ec="white", lw=1.0, zorder=3))
+        ax.plot([x, x + 4 * e], [y, y], color=INK, lw=2.4, zorder=5)
+        return lambda i, j: np.array([x + (i + 0.5) * e, y + (j + 0.5) * e])
+
+    for k, (x, title, code, colour, lines) in enumerate((
+            (0.95, "1  The fluid of each cell", "PhaseSum", BLUE, ("\u03c6 = \u03a3 h\u1d62 after streaming,", "in every cell of fluid")),
+            (4.96, "2  Behind the walls", "wall_phase()", SLATE, ("\u03c6 in the wall from the contact angle;", "only for cells beside a wall")),
+            (8.97, "3  The flow and \u03c6 move", "PhaseStreamCollide", GREEN, ("gradients of \u03c6 from the neighbours,", "surface tension, collision of g and h")))):
+        at = patch(x, k)
+        m = x + 2 * e
+        say(m, 4.84 - 0.02, title, fs=12.5, weight="bold", ha="center")
+        ax.text(m, 1.72, code, fontsize=12, color=colour, ha="center", va="center", **MONO)
+        for n, line in enumerate(lines):
+            say(m, 1.44 - 0.23 * n, line, fs=10.8, ha="center")
+        if k == 0:
+            for i in range(4):
+                for j in range(4):
+                    ax.plot(*at(i, j), "o", color=INK, ms=4.5, zorder=6)
+        elif k == 1:
+            for i in range(4):
+                ax.plot(*at(i, -1), "o", color=RED, ms=6.5, zorder=6)
+                for d in (-1, 0, 1):
+                    if 0 <= i + d < 4:
+                        ax.plot(*zip(at(i, 0), at(i + d, -1)), color=RED, lw=1.1, zorder=5)
+        else:
+            c = at(1, 1)
+            for i in (-1, 0, 1):
+                for j in (-1, 0, 1):
+                    if i or j:
+                        n = at(1 + i, 1 + j)
+                        ax.plot(*n, "o", color=INK, ms=4.5, zorder=6)
+                        arrow(n + 0.18 * (c - n), c - 0.22 * (c - n), INK, lw=1.1, mutation_scale=7)
+            ax.add_patch(Rectangle(c - e / 2, e, e, fc="none", ec=GREEN, lw=2.2, zorder=7))
+        if k:
+            arrow((x - 1.28, y + 1.5 * e), (x - 0.50, y + 1.5 * e), INK, lw=1.8)
+    say(6.00, 0.72, "Step 1 is finished in all cells before step 3 begins: a gradient needs the \u03c6 of its neighbours at the same time.", GREY, 11, ha="center")
+    t = say(2.05, 0.42, "With", GREY, 11)
+    c = ax.text(2.05 + size(t)[0] + 0.10, 0.42, 'scheme="weno5"', fontsize=10.5, color=PINK, va="center", **MONO)
+    say(2.25 + size(t)[0] + size(c)[0], 0.42, "there are no h\u1d62: finite volumes move \u03c6 in step 1 (PhaseMove).", GREY, 11)
+
+
+@picture(6.35)
+def restart_steps():
+    """A run that stops and goes on: what the file holds and what the script sets again (algorithms/checkpoint)."""
+    def chip(x, y, text, colour, w, code=False):
+        ax.add_patch(FancyBboxPatch((x, y - 0.17), w, 0.34, zorder=5, fc="white", ec=colour, lw=1.2, boxstyle="round,pad=0,rounding_size=0.06"))
+        ax.text(x + w / 2, y, text, fontsize=10.8, color=INK, ha="center", va="center", zorder=6, **(MONO if code else {}))
+
+    band(3.60, 6.20, "Stop and go on: the same numbers as one long run")
+    y1, y2, a, b, c = 5.30, 4.20, 2.35, 6.15, 10.95
+    for y, x0, x1, name in ((y1, a, b, "first run"), (y2, b, c, "second run")):
+        say(0.40, y + 0.13, name, weight="bold")
+        ax.plot([x0, x1], [y, y], color=BLUE, lw=5, zorder=4, solid_capstyle="butt")
+    say(0.40, y1 - 0.13, "script.py", GREY, 10.5)
+    say(0.40, y2 - 0.13, "the same script.py", GREY, 10.5)
+    for x, y, text, colour in ((a, y1, "set_fields(...)", BLUE), (b, y2, 'load_checkpoint("run.chk")', AMBER)):
+        ax.plot([x, x], [y - 0.16, y + 0.16], color=INK, lw=2, zorder=6)
+        ax.text(x - 0.12 if y == y2 else x + 0.08, y + (0 if y == y2 else 0.32), text, fontsize=11, color=colour, ha="right" if y == y2 else "left", va="center", **MONO)
+    ax.plot([b, b], [y1 - 0.16, y1 + 0.16], color=INK, lw=2, zorder=6)
+    ax.text(b + 0.12, y1, 'save_checkpoint("run.chk")', fontsize=11, color=AMBER, va="center", **MONO)
+    arrow((b, y1 - 0.20), (b, y2 + 0.20), AMBER, lw=2.0)
+    say(b + 0.14, (y1 + y2) / 2, "the state at this step", AMBER, 11, weight="bold")
+    say((b + c) / 2, y2 - 0.30, "equal bit for bit (bodies with markers: to round-off)", GREY, 10.5, ha="center")
+
+    band(0.15, 3.45, "What the file holds, and what it does not")
+    for x, w, colour, title in ((0.40, 4.15, AMBER, "in the file: what changes in time"), (4.75, 3.70, BLUE, "in the script: the set-up"), (8.65, 2.95, GREEN, "compared on loading")):
+        ax.add_patch(FancyBboxPatch((x, 0.36), w, 2.52, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.6, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + w / 2, 2.63, title, fs=11.5, weight="bold", ha="center")
+    for k, row in enumerate((("populations", "time step"), ("last force", "scalars"), ("two fluids: \u03c6, p, u", "averages *"), ("bodies: place, velocity, angle",))):
+        x = 0.58
+        for text, w in zip(row, ((3.79,) if len(row) == 1 else (2.15, 1.50))):
+            chip(x, 2.17 - 0.45 * k, text, AMBER, w)
+            x += w + 0.14
+    for k, row in enumerate((("grid", "boundaries"), ("shapes", "springs"), ("viscosity", "sources, sponge"), ("porous zones", "force field"))):
+        for m, text in enumerate(row):
+            chip(4.91 + 1.72 * m, 2.17 - 0.45 * k, text, BLUE, 1.62)
+    for k, text in enumerate(("lattice, grid size", "precision", "how many scalars, bodies")):
+        chip(8.81, 2.17 - 0.45 * k, text, GREEN, 2.63)
+    say(10.12, 0.84, "another viscosity: a warning", GREY, 10.5, ha="center")
+    say(0.58, 0.50, "* only on a regular grid", GREY, 9.8)
+
+
+@picture(4.70)
+def level_outputs():
+    """Reading a grid with two levels: averaged, repeated, with slopes, and as files for ParaView (algorithms/refined_output, vtk)."""
+    band(0.15, 4.55, "One refined grid, four ways to read it")
+    e, y0 = 0.47, 2.05                                   # edge of a coarse cell; 4 x 3 coarse cells, the right half is refined
+    field = lambda x, y: 0.5 + 0.30 * np.sin(1.1 * x - 0.5) + 0.22 * np.cos(1.5 * y + 0.5 * x)
+    shade = matplotlib.colors.LinearSegmentedColormap.from_list("", [tint(BLUE, 0.10), tint(BLUE, 0.95)])
+
+    def cell(x, i, j, d, value, e=e, y=y0):
+        """A cell of edge d (in coarse cells) whose lower left corner is at (i, j)."""
+        ax.add_patch(Rectangle((x + i * e, y + j * e), d * e, d * e, fc=shade(np.clip(value, 0, 1)), ec="white", lw=0.9, zorder=3))
+
+    coarse = [(i, j) for i in range(4) for j in range(3)]
+    fine = [(i / 2, j / 2) for i in range(8) for j in range(6)]
+    parts = (("the grid itself", INK, None, ("level 1 in the", "right half")),
+             ("coarse everywhere", BLUE, "velocity(level=0)", ("the mean of the", "finer cells")),
+             ("fine everywhere", AMBER, "velocity(level=1)", ("the value of the coarser", "cell, four times")),
+             ("for derivatives", GREEN, "vorticity(level=1)", ("the value plus slope", "times distance")),
+             ("for ParaView", PINK, "write_vtk(...)", ("one image per level,", "covered cells hidden")))
+    for k, (title, colour, code, lines) in enumerate(parts):
+        x = 0.42 + 2.32 * k
+        m = x + 2 * e
+        say(m, 3.83, title, colour, 12, weight="bold", ha="center")
+        if k == 1:
+            for i, j in coarse:
+                cell(x, i, j, 1, field(i + 0.5, j + 0.5))
+        elif k in (2, 3):
+            for i, j in fine:
+                own = i >= 2 or k == 3
+                cell(x, i, j, 0.5, field(i + 0.25, j + 0.25) if own else field(int(i) + 0.5, int(j) + 0.5))
+        else:
+            s, y = (0.62 * e, y0 + 0.19 * 3 * e) if k == 4 else (e, y0)                # the two files: smaller, side by side
+            for i, j in coarse:
+                if i < 2:
+                    cell(x, i, j, 1, field(i + 0.5, j + 0.5), s, y)
+                elif k == 4:
+                    ax.add_patch(Rectangle((x + i * s, y + j * s), s, s, fc="none", ec=tint(GREY, 0.6), lw=0.9, ls=(0, (2, 2)), zorder=3))
+            for i, j in fine:
+                if i >= 2:
+                    cell(x + (4 * (e - s) if k == 4 else 0), i, j, 0.5, field(i + 0.25, j + 0.25), s, y)
+            if k == 4:
+                say(x + 2 * s, y + 3 * s + 0.16, "level 0", GREY, 10.5, ha="center")
+                say(x + 4 * e - s, y + 3 * s + 0.16, "level 1", GREY, 10.5, ha="center")
+        if code:
+            ax.text(m, 1.72, code, fontsize=10.8, color=colour, ha="center", va="center", **MONO)
+        for n, line in enumerate(lines):
+            say(m, 1.42 - 0.23 * n, line, fs=10.5, ha="center")
+        if k == 0:
+            ax.plot([x + 4 * e + 0.22] * 2, [0.95, 4.00], color=tint(GREY, 0.35), lw=1.0, zorder=3)
+    say(6.00, 0.58, "density(), velocity(), scalar() and the files read a cell with one function, block_cell_values(), so they agree exactly.", GREY, 11, ha="center")
+
+
+@picture(4.60)
+def fields_path():
+    """What the user sets, what the solver stores and what the user reads (algorithms/fields)."""
+    c, rest, f, feq = nine_numbers()
+    band(0.15, 4.45, "You set and read density and velocity, the solver stores populations")
+    e, y = 1.34, 2.62
+    for k, (x, colour, title, code, lines) in enumerate((
+            (2.05, BLUE, "you set", "set_fields(rho, u)", ("density \u03c1 and velocity u per cell;", "the equilibrium gives the populations")),
+            (6.00, GREEN, "the solver stores", "f[x, y, i]", ("nine numbers per cell in 2D (D2Q9),", "after the collision, with the whole force")),
+            (9.95, AMBER, "you read", "density(), velocity()", ("\u03c1 = the sum of the nine numbers;", "\u03c1u = their momentum less half the force")))):
+        m = np.array([x, y])
+        ax.add_patch(Rectangle(m - e / 2, e, e, fc="white", ec=colour, lw=1.8, zorder=3))
+        say(x, 3.70, title, colour, 12.5, weight="bold", ha="center")
+        ax.text(x, 1.64, code, fontsize=12, color=colour, ha="center", va="center", **MONO)
+        for n, line in enumerate(lines):
+            say(x, 1.33 - 0.24 * n, line, fs=10.8, ha="center")
+        if k == 1:
+            for i in range(1, 9):
+                arrow(m, m + 0.46 * c[i] * np.sqrt(f[i] / rest[i]), GREEN, lw=1.8, mutation_scale=10)
+            ax.plot(*m, "o", color=GREEN, ms=8, zorder=8)
+        else:
+            u = np.array([0.46, 0.20])
+            ax.add_patch(Circle(m, 0.47, fc=tint(colour, 0.22), ec="none", zorder=4))
+            if k == 2:
+                arrow(m - u, m + u + (0, 0.24), tint(GREY, 0.55), lw=1.6, ls="--")
+                arrow(m + u + (0, 0.24), m + u + (0, 0.02), RED, lw=1.8, mutation_scale=9)
+                say(x + 0.80, y + 0.36, "half the", RED, 10.5)
+                say(x + 0.80, y + 0.14, "force", RED, 10.5)
+            arrow(m - u, m + u, colour, lw=2.4)
+            say(x - 0.30, y + 0.30, "\u03c1", colour, 13, weight="bold", ha="center", zorder=9)
+            say(x + 0.10, y - 0.26, "u", colour, 12.5, weight="bold", ha="center", zorder=9)
+    arrow((2.95, y), (5.10, y), INK, lw=1.8)
+    say(4.02, y + 0.22, "f = equilibrium", GREY, 10.8, ha="center")
+    arrow((6.90, y), (9.05, y), INK, lw=1.8)
+    say(7.97, y + 0.22, "sums over i", GREY, 10.8, ha="center")
+    say(6.00, 0.62, "The velocity you read is the one that the last collision used. A probe of a cell gives exactly the same numbers.", GREY, 11, ha="center")
+
+
+@picture(5.05)
+def ice_step():
+    """The four parts of one step of the ice (algorithms/ice)."""
+    band(0.15, 4.90, "One step of the ice, after the step of the flow")
+    y, w, h, water = 2.52, 2.70, 3.62, tint(BLUE, 0.38)
+    parts = ((RED, "1  Stream", ("heat comes from the neighbours;", "ice or water, it is the same")),
+             (AMBER, "2  Read the state", ("the heat gives the temperature", "and the share of water")),
+             (BLUE, "3  Collide", ("in ice heat only diffuses;", "in water it also goes with the flow")),
+             (GREEN, "4  Change cells", ("between the two limits", "a cell stays what it is")))
+    centre = [1.70 + 2.87 * k for k in range(4)]
+    for x, (colour, title, lines) in zip(centre, parts):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.25, title, fs=12, weight="bold", ha="center", zorder=6)
+        for n, line in enumerate(lines):
+            say(x, 1.24 - 0.24 * n, line, fs=10.4, ha="center")
+
+    def cell(x, y, e, share, ec=GREY):
+        """A cell of edge e with its lower left corner at (x, y), filled with water up to its share."""
+        ax.add_patch(Rectangle((x, y), e, e, fc="white", ec="none", zorder=2))
+        ax.add_patch(Rectangle((x, y), e, e * share, fc=water, ec="none", zorder=3))
+        ax.add_patch(Rectangle((x, y), e, e, fc="none", ec=tint(ec, 0.6), lw=1.0, zorder=4))
+
+    e, x0, y0 = 0.72, centre[0] - 1.08, 1.56                                    # 1: a cell of water beside ice
+    for i in range(3):
+        for j in range(3):
+            cell(x0 + i * e, y0 + j * e, e, 0 if i == 0 else 1)
+    c = np.array([x0 + 1.5 * e, y0 + 1.5 * e])
+    for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        arrow(c + 0.95 * e * np.array(d), c + 0.28 * e * np.array(d), RED, lw=2.0, mutation_scale=12)
+    say(x0 + 0.5 * e, y0 + 2.5 * e, "ice", GREY, 10.5, ha="center", zorder=8)
+    say(x0 + 2.5 * e, y0 + 2.5 * e, "water", BLUE, 10.5, ha="center", zorder=8)
+
+    for k, (heat, share, name, value) in enumerate((("1.3", 1, "water", "T = 0.3"), ("0.4", 0.4, "melting", "T = 0"), ("-0.2", 0, "ice", "T below 0"))):    # 2
+        yy = 3.16 - 0.66 * k
+        say(centre[1] - 1.20, yy + 0.24, "heat", GREY, 9.8)
+        say(centre[1] - 1.20, yy + 0.03, heat.replace("-", "\u2212"), AMBER, 12, weight="bold")
+        arrow((centre[1] - 0.68, yy + 0.14), (centre[1] - 0.40, yy + 0.14), INK, lw=1.3)
+        cell(centre[1] - 0.34, yy - 0.10, 0.50, share)
+        say(centre[1] + 0.27, yy + 0.24, name, INK, 11, weight="bold")
+        say(centre[1] + 0.27, yy + 0.03, value, GREY, 10.5)
+    say(centre[1], 1.56, "(melting point 0, latent heat 1)", GREY, 9.8, ha="center")
+
+    for x, share in ((centre[2] - 1.16, 0), (centre[2] + 0.14, 1)):                                # 3
+        m = np.array([x + 0.51, 2.66])
+        cell(x, 2.15, 1.02, share)
+        for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            arrow(m + 0.10 * np.array(d), m + 0.37 * np.array(d), RED, lw=1.8, mutation_scale=10)
+        say(m[0], 3.37, "water" if share else "ice", BLUE if share else GREY, 11, ha="center")
+        if share:
+            arrow(m + (-0.40, -0.72), m + (0.48, -0.72), BLUE, lw=2.6)
+            say(m[0], 1.71, "flow", BLUE, 10.5, ha="center")
+
+    x0, x1, up, low = centre[3] - 1.08, centre[3] + 1.08, 3.02, 2.28                               # 4: water above, ice below
+    at = lambda s: x0 + s * (x1 - x0)
+    ax.plot([at(0.45), at(1)], [up, up], color=BLUE, lw=5, zorder=4, solid_capstyle="butt")
+    ax.plot([at(0), at(0.55)], [low, low], color=tint(SLATE, 0.6), lw=5, zorder=4, solid_capstyle="butt")
+    arrow((at(0.45), up), (at(0.45), low + 0.06), BLUE, lw=2.0)
+    arrow((at(0.55), low), (at(0.55), up - 0.06), SLATE, lw=2.0)
+    say(at(1), up + 0.22, "water cell", BLUE, 10.8, ha="right")
+    say(at(0), low - 0.22, "ice cell", SLATE, 10.8)
+    say(at(0.42), (up + low) / 2, "freezes", BLUE, 10.2, ha="right")
+    say(at(0.59), (up + low) / 2, "melts", SLATE, 10.2)
+    ax.plot([x0, x1], [1.84, 1.84], color=INK, lw=1.2, zorder=4)
+    for s, text in ((0, "0"), (0.45, "0.45"), (0.55, "0.55"), (1, "1")):
+        ax.plot([at(s)] * 2, [1.79, 1.89], color=INK, lw=1.2, zorder=4)
+        say(at(s) - (0.14 if s == 0.45 else -0.14 if s == 0.55 else 0), 1.69, text, GREY, 9.8, ha="center")
+    say(centre[3], 1.49, "share of water", GREY, 9.8, ha="center")
+    say(6.00, 0.42, "Collisions keep the heat of a cell and streaming only moves it, so no heat is lost.", GREY, 11, ha="center")
+
+
+@picture(5.30)
+def phase_levels():
+    """Two fluids on a refined grid: small cells around the interface, one fluid in every other block (algorithms/refined_phase)."""
+    band(0.15, 5.15, "Two fluids on a refined grid: both fluids only on the finest level")
+    nx, ny, s, x0, y0, c, R = 5, 4, 0.98, 0.45, 0.62, np.array([2.5, 1.9]), 0.86               # blocks of level 0, inches per block, bubble
+    heavy, light = np.array(tint(BLUE, 0.55)), np.array(tint(AMBER, 0.40))
+    # level of every block of level 2: 2 where the interface is closer than 12 of its 16 cells, whole parents, and the 2:1 balance
+    t = (np.arange(8) + 0.5) / 8
+    X, Y = ((np.arange(k * 4)[:, None] + t).ravel() / 4 for k in (nx, ny))
+    near = np.abs(np.hypot(X[:, None] - c[0], Y[None] - c[1]) - R) < 12 / 64
+    fine = near.reshape(nx * 4, 8, ny * 4, 8).any((1, 3))
+    fine = fine.reshape(nx * 2, 2, ny * 2, 2).any((1, 3)).repeat(2, 0).repeat(2, 1)
+    wide = np.pad(fine, 1)
+    wide = np.any([np.roll(wide, (i, j), (0, 1)) for i in (-1, 0, 1) for j in (-1, 0, 1)], 0)[1:-1, 1:-1]
+    middle = wide.reshape(nx, 4, ny, 4).any((1, 3)).repeat(4, 0).repeat(4, 1)
+    level = np.where(fine, 2, np.where(middle, 1, 0))
+    for L in range(3):
+        d = 2.0 ** -L
+        for i in range(nx * 2 ** L):
+            for j in range(ny * 2 ** L):
+                k = 4 // 2 ** L
+                if level[i * k, j * k] != L:
+                    continue
+                inside = np.hypot((i + 0.5) * d - c[0], (j + 0.5) * d - c[1]) < R
+                ax.add_patch(Rectangle((x0 + i * d * s, y0 + j * d * s), d * s, d * s, fc=light if inside else heavy, ec="white", lw=1.0, zorder=2 if L < 2 else 4,
+                                       fill=L < 2))
+    xx, yy = np.linspace(0, nx, 1000), np.linspace(0, ny, 800)
+    phi = 0.5 + 0.5 * np.tanh((np.hypot(xx[:, None] - c[0], yy[None] - c[1]) - R) / 0.035)
+    image = phi[..., None] * heavy + (1 - phi[..., None]) * light
+    show = fine.repeat(50, 0).repeat(50, 1)
+    ax.imshow(np.concatenate([image, show[..., None]], -1).transpose(1, 0, 2), origin="lower", extent=(x0, x0 + nx * s, y0, y0 + ny * s), zorder=3, aspect="auto")
+    edge = np.pad(fine, 1)
+    for i in range(nx * 4 + 1):                                                                # the edge of the finest level
+        for j in range(ny * 4 + 1):
+            p = np.array([x0 + i * s / 4, y0 + j * s / 4])
+            if edge[i, j + 1] != edge[i + 1, j + 1]:
+                ax.plot([p[0]] * 2, [p[1], p[1] + s / 4], color=GREEN, lw=2.2, zorder=6, solid_capstyle="round")
+            if edge[i + 1, j] != edge[i + 1, j + 1]:
+                ax.plot([p[0], p[0] + s / 4], [p[1]] * 2, color=GREEN, lw=2.2, zorder=6, solid_capstyle="round")
+    say(x0 + 0.49, y0 + ny * s - 0.49, "heavy\nfluid", INK, 11.5, weight="bold", ha="center", zorder=9)
+    say(x0 + c[0] * s, y0 + 1.75 * s, "light fluid", INK, 11.5, weight="bold", ha="center", zorder=9)
+
+    rows = ((4.28, GREEN, "Finest level: around the interface", ("\u03c6 goes from 0 (light) to 1 (heavy);", "a cell stores g for the flow and h for \u03c6")),
+            (3.27, BLUE, "Every other block: one fluid", ("\u03c6 is 0 or 1 in the whole block;", "a cell stores g alone")),
+            (2.26, AMBER, "The edge of a level: in one fluid", ("at least 12 fine cells beside the interface;", "levels are coupled as for one fluid")),
+            (1.25, SLATE, "Every 8 steps: the amount of fluid", ("what has passed the edge is given back at the", "interface, so each fluid keeps its amount")))
+    for yy, colour, title, lines in rows:
+        ax.plot([5.95, 5.95], [yy - 0.62, yy + 0.16], color=colour, lw=4, zorder=4, solid_capstyle="butt")
+        say(6.15, yy + 0.04, title, colour, 13, weight="bold")
+        for n, line in enumerate(lines):
+            say(6.15, yy - 0.24 - 0.25 * n, line, fs=12)
+
+
+@picture(4.95)
+def newton_step():
+    """One Newton iteration seen in the space of states (algorithms/ecs)."""
+    band(0.15, 4.80, "One Newton step towards a steady state")
+    y, w, h = 2.30, 3.62, 3.90
+    for x, colour, title, lines in ((2.12, BLUE, "1  Run from x for T steps", ("the run does not come back to x;", "from a steady state", "the gap b would be zero")),
+                                    (6.00, AMBER, "2  Try small changes of x", ("each try is one more run of T steps;", "it shows how the gap changes", "in this direction")),
+                                    (9.88, GREEN, "3  Take the best step", ("the change that closes the gap best,", "no longer than r; r shrinks when", "the new gap is not smaller"))):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=1, fc=tint(colour, 0.08), ec=colour, lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.25, title, fs=12, weight="bold", ha="center", zorder=6)
+        for n, line in enumerate(lines):
+            say(x, 1.12 - 0.24 * n, line, fs=10.8, ha="center")
+    star, x = np.array([0.95, 0.46]), np.array([-1.05, -0.66])                                    # the steady state and the state x, in every panel
+
+    def points(m, name="x"):
+        ax.plot(*(m + star), "*", color=GREEN, ms=17, zorder=8)
+        ax.plot(*(m + x), "o", color=INK, ms=8, zorder=9)
+        say(*(m + x + (-0.24, -0.04)), name, INK, 13, weight="bold", ha="center")
+
+    m = np.array([2.12, 2.62])                                                                    # 1
+    points(m)
+    s = np.linspace(0, 1, 80)
+    end = np.array([0.20, -0.64])
+    loop = np.array([x + (end - x) * v + np.array([0.10, 1.10]) * np.sin(np.pi * v) ** 1.0 * (1 - 0.25 * v) for v in s])
+    ax.plot(*(m + loop).T, color=BLUE, lw=2.2, zorder=5)
+    arrow(m + loop[-4], m + loop[-1], BLUE, lw=2.2)
+    ax.plot(*(m + end), "o", color=BLUE, ms=8, zorder=9)
+    say(*(m + end + (0.14, -0.08)), "after T steps", BLUE, 10.8)
+    arrow(m + end + (-0.08, 0), m + x + (0.09, 0), RED, lw=2.0, style="<|-|>")
+    say(*(m + (x + end) / 2 + (0, 0.20)), "gap b", RED, 11.5, weight="bold", ha="center")
+    say(*(m + star + (0.05, 0.30)), "steady state", GREEN, 10.8, ha="center")
+
+    m = np.array([6.00, 2.62])                                                                    # 2
+    points(m)
+    for k, (d, name) in enumerate((((0.80, 0.02), "Q\u2080"), ((0.02, 0.80), "Q\u2081"), ((0.57, 0.57), "Q\u2082"))):
+        d = np.array(d)
+        arrow(m + x, m + x + d, AMBER, lw=2.0)
+        run = np.array([x + d + np.array([0.55, 0.02]) * v + np.array([0.02, 0.20]) * np.sin(np.pi * v) for v in s])
+        ax.plot(*(m + run).T, color=tint(BLUE, 0.6), lw=1.6, zorder=4)
+        ax.plot(*(m + run[-1]), "o", color=tint(BLUE, 0.7), ms=5, zorder=6)
+        say(*(m + x + d * 0.62 + ((0.02, -0.17) if k == 0 else (-0.20, 0.02) if k == 1 else (-0.02, 0.17))), name, AMBER, 10.8, ha="center")
+
+    m = np.array([9.88, 2.62])                                                                    # 3
+    points(m)
+    r = 1.42
+    a = np.linspace(-0.25, 1.35, 60)
+    ax.plot(*(m + x + r * np.stack([np.cos(a), np.sin(a)], 1)).T, color=GREY, lw=1.4, ls=(0, (4, 3)), zorder=4)
+    b = np.radians(36)
+    new = x + r * np.array([np.cos(b), np.sin(b)])
+    arrow(m + x, m + new, GREEN, lw=2.6)
+    ax.plot(*(m + new), "o", color=GREEN, ms=8, zorder=9)
+    say(*(m + new + (0.14, -0.12)), "new x", GREEN, 11.5, weight="bold")
+    say(*(m + x + (r * np.cos(1.35) - 0.02, r * np.sin(1.35) + 0.15)), "radius r", GREY, 10.8, ha="center")
 
 
 if __name__ == "__main__":

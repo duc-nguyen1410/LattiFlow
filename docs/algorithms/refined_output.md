@@ -20,6 +20,14 @@ function, so they agree exactly.
 The solver (`refined_results.hpp`) maps cells to a chosen output level:
 `for_each_sample()` averages finer cells and repeats coarser ones.
 
+```{image} ../pictures/level_outputs.png
+:alt: A grid whose right half is on level 1, read in four ways: coarse everywhere with the mean of the finer cells, fine everywhere with repeated values, fine with slopes for derivatives, and as one image per level for ParaView with the covered cells hidden
+:width: 100%
+:target: ../_images/level_outputs.png
+```
+
+*A grid with level 1 in its right half, and four ways to read it. Click the picture to enlarge it.*
+
 ## Zero-copy arrays and probes (refined_results.hpp)
 
 One level at a time: the blocks of a level are not one rectangular array.

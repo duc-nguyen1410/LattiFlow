@@ -3,6 +3,14 @@
 `add_ice()` keeps the heat of each cell and gets the temperature and the share of water from it. The flow sees
 ice cells as walls at rest.
 
+```{image} ../pictures/ice.png
+:alt: Three panels. The temperature of a cell against its heat: it rises in the ice, stays at the melting point while the ice melts, and rises again in the water. A row of cells from ice to water with the share of water in each; the flow sees cells below one half as a wall. The melting point falls with the salt, freezing leaves the salt in the water and melting makes it fresher
+:width: 100%
+:target: ../_images/ice.png
+```
+
+*The idea: the heat of a cell (1), what the flow sees (2) and what salt changes (3). Click the picture to enlarge it.*
+
 ## The heat of a cell
 
 $H$ is the heat divided by the heat capacity of the water, $L$ the latent heat in the same unit, $T_m$ the
@@ -18,6 +26,14 @@ $\varphi$ the share of water:
 $H$ grows with $T$ and $\varphi$, so $H$ gives both (`IceLaw::state()`).
 
 ## One step, after the step of the flow
+
+```{image} ../pictures/ice_step.png
+:alt: Four panels. Stream: heat comes into a cell from its four neighbours, ice or water. Read the state: a heat of 1.3 is water, 0.4 is melting ice with a share of water of 0.4, minus 0.2 is ice. Collide: in ice heat only diffuses, in water it also goes with the flow. Change cells: water becomes ice below a share of 0.45, ice becomes water above 0.55
+:width: 100%
+:target: ../_images/ice_step.png
+```
+
+*The four parts of the step, in the order of the list. Click the picture to enlarge it.*
 
 1. **Stream.** The populations $h_i$ (D2Q5, D3Q7) come from the neighbours; heat passes between water and ice as
    between any two cells. Walls and other boundaries act as for a [scalar](scalar.md).
@@ -93,6 +109,14 @@ needles of ice one cell thin; `ice_needles()` gives their part of the surface, a
 Ice that melts much more slowly than heat and salt diffuse can stay where it is: its surface is a wall, and only the temperature
 $T_b$ and the salinity $S_b$ on it change. `add_ice` with a wall does this (`detail/cell/flat_ice.hpp`,
 `detail/uniform/solver_flat_ice.hpp`, `detail/refined/refined_flat_ice.hpp`; `Simulation.add_ice` with the name of a face).
+
+```{image} ../pictures/ice_flat.png
+:alt: Three panels. A ball of ice in the water gets smaller, and you read the share of water. Flat ice on top of the box: heat goes up to it, fresh meltwater comes down, its surface stays, and you read how fast it melts. Next to flat ice in salt water the temperature and the salinity are lower than below, and the layer of the salt is much thinner than that of the heat
+:width: 100%
+:target: ../_images/ice_flat.png
+```
+
+*Ice that changes its shape, flat ice, and the two values at the surface of flat ice in salt water. Click the picture to enlarge it.*
 With the melting rate $m$ (cells per step, below 0 where water freezes) every face between a fluid cell and that wall has
 
 $$T_b = T_m - G S_b, \qquad a_T (T_b - \theta) = -L m, \qquad a_S (S_b - \sigma) = -S_b\, m .$$

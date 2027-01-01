@@ -5,6 +5,14 @@
 Writes VTK XML files that ParaView and VisIt open directly. No external
 library is needed.
 
+```{image} ../pictures/output_files.png
+:alt: Four rows: the call in the script, the files it writes, and the program or call that opens them, for a VTK series, an HDF5 series, a NumPy series and checkpoints
+:width: 100%
+:target: ../_images/output_files.png
+```
+
+*All files of a run; this page is about the first row. Click the picture to enlarge it.*
+
 ## Public functions
 
 | Function | Writes |
@@ -39,7 +47,7 @@ Conventions:
   work. Pressure is $p - p_0 = c_s^2(\rho - 1)$ in lattice units.
 - Refined solver: each level covers its bounding box with cell data at
   spacing $2^{-L}$; cells the level does not own get `vtkGhostType = 32`
-  (hidden), so ParaView shows each region at its finest level. A `level`
+  (hidden), so ParaView shows each region at its finest level ([picture](refined_output.md)). A `level`
   array is added.
 - Numbers in XML use the "C" locale with 17 digits.
 

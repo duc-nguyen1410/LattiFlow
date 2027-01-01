@@ -529,6 +529,14 @@ This is the Jacobian-free Newton–Krylov method (Knoll & Keyes 2004) applied to
 a time stepper (Viswanath 2007; Sánchez et al. 2004). In code:
 `ecs.newton(fmap, x0, steps, ...)`, with $b$ computed by `evaluate()`.
 
+```{image} pictures/newton_step.png
+:alt: A plane of states. A run of T steps from the state x ends at another point, and the gap between them is b. Small changes of x, each with its own run, show how the gap changes. The step goes to a new x closer to the steady state and is not longer than the radius r
+:width: 100%
+:target: _images/newton_step.png
+```
+
+*One step of Newton's method: the residual (1), the products with the Jacobian (2, sections 3.2 and 3.3) and the step (3, section 3.4). Click the picture to enlarge it.*
+
 ### 3.2 Jacobian-vector products by finite differences
 
 By definition of the derivative,

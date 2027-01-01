@@ -3,6 +3,14 @@
 The words of the lattice Boltzmann method and of LattiFlow, in alphabetical
 order. The links lead to the full treatment.
 
+```{image} ../pictures/lattice_words.png
+:alt: A row of cells above a wall with the words cell, populations, link, refinement level, periodic, bounce-back and wall at their places. Below, one time step: streaming, collision, and how far a population, sound and the flow move in it
+:width: 100%
+:target: ../_images/lattice_words.png
+```
+
+*The words that name a place on the grid or a part of the time step. Click the picture to enlarge it.*
+
 **Acoustic scaling.** Refining the grid with the lattice velocity kept, so the
 time step shrinks with the cell size. Cheap, but the Mach number error stays.
 Compare *diffusive scaling*.
