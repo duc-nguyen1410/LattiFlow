@@ -258,6 +258,16 @@ error is second order in $1/H$, so it falls with resolution, but at a
 
 ## 3. TRT
 
+```{image} pictures/trt_pair.png
+:alt: Left: two opposite populations 0.30 and 0.18 as their mean 0.24 and half their difference 0.06, each with its own rate. Right: the place where a channel of 16 cells feels its wall; with BGK it moves into the wall as the relaxation time grows, with TRT it stays half-way
+:width: 100%
+:target: _images/trt_pair.png
+```
+
+*Left: a pair of opposite populations is the sum of its mean and half its difference. TRT relaxes the two at
+different rates. Right: the place of the wall from the formula of section 2.4. With BGK it moves with τ, with TRT and
+Λ = 3/16 it stays half-way between the two cells (shown from τ = 0.6, see section 3.2). Click the picture to enlarge it.*
+
 ### 3.1 Even and odd parts
 
 TRT (two relaxation times; Ginzburg, Verhaeghe & d'Humières 2008) splits each
@@ -580,6 +590,15 @@ HRR (§6) supports D3Q27.
 ---
 
 ## 5. Smagorinsky LES
+
+```{image} pictures/les_cell.png
+:alt: Left: cells with a large vortex that the grid computes and a small one inside a cell that it cannot hold. Right: the chain stress, strain rate, eddy viscosity, relaxation time of the cell
+:width: 100%
+:target: _images/les_cell.png
+```
+
+*A grid computes the eddies that are larger than a cell. The model adds the viscosity of the smaller ones: more where
+the cell is sheared faster. Click the picture to enlarge it.*
 
 ### 5.1 The model
 

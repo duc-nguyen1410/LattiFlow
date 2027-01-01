@@ -318,6 +318,15 @@ how the single-precision difference grows in an unsteady flow.
 
 ## 3. Memory traffic and the bandwidth limit
 
+```{image} pictures/bytes_per_update.png
+:alt: Left: the chip reads 9 numbers of 8 bytes from the memory and writes 9 back, 144 bytes per cell update. Right: bars of the bytes per update: 144 for a plain flow, 72 in single precision, 145 with walls, 192 with an immersed body, 224 with a scalar, 240 with a scalar with buoyancy
+:width: 100%
+:target: _images/bytes_per_update.png
+```
+
+*The bytes of one cell update, and what a feature adds to them. An immersed body (IBM) also runs kernels of its own.
+The sections below derive the numbers. Click the picture to enlarge it.*
+
 ### 3.1 Bytes per cell update
 
 On the plain path (`General = false`) the kernel reads $Q$ populations and

@@ -3623,6 +3623,137 @@ def follow_blocks():
     say(6.00, 0.40, "Moments are passed on, so density and momentum add up to the same before and after, to round-off.", GREY, 11, ha="center")
 
 
+@picture(4.70)
+def trt_pair():
+    """TRT: a pair of opposite populations as its mean and half its difference; right: the place of a bounce-back wall (formula of section 2.4)."""
+    band(0.15, 4.55, "TRT: each pair of opposite populations has two parts, and each part has its own rate")
+    y0, scale = 2.62, 3.7                                # baseline of the bars, inches per unit
+    pair, mean, half = (0.30, 0.18), (0.24, 0.24), (0.06, -0.06)
+    for x, values, colour in ((0.85, pair, SLATE), (2.95, mean, BLUE), (5.20, half, AMBER)):
+        for k, v in enumerate(values):
+            xk = x + 0.55 * k
+            ax.add_patch(Rectangle((xk - 0.19, y0), 0.38, scale * v, fc=tint(colour, 0.45), ec=colour, lw=1.5, zorder=5))
+            say(xk, y0 + scale * v + (0.15 if v > 0 else -0.15), f"{v:.2f}".replace("-", "\N{MINUS SIGN}"), colour, 11, ha="center")
+        ax.plot([x - 0.35, x + 0.90], [y0, y0], color=INK, lw=1.1, zorder=6)
+        for k, d in enumerate((0.16, -0.16)):            # the two directions
+            arrow((x + 0.55 * k - d, y0 - 0.70), (x + 0.55 * k + d, y0 - 0.70), INK, lw=1.6)
+    say(2.18, y0 + 0.50, "=", INK, 17, ha="center")
+    say(4.36, y0 + 0.50, "+", INK, 17, ha="center")
+    for x, colour, lines in ((1.125, SLATE, ("the pair", "", "")),
+                             (3.225, BLUE, ("the mean", "carries density and stress", "rate 1/\N{GREEK SMALL LETTER TAU}: sets the viscosity")),
+                             (5.475, AMBER, ("half the difference", "carries momentum", "rate from \N{GREEK CAPITAL LETTER LAMDA}: places the wall"))):
+        say(x, 1.55, lines[0], colour, 12, ha="center", weight="bold")
+        say(x, 1.25, lines[1], GREY, 10.8, ha="center")
+        say(x, 0.95, lines[2], colour, 10.8, ha="center")
+    say(3.225, 0.45, "BGK uses the same rate for both parts.", GREY, 11, ha="center")
+
+    a = fig.add_axes((7.65 / W, 0.92 / 4.70, 3.95 / W, 2.78 / 4.70), facecolor="white", zorder=5)
+    H, tau = 16, np.linspace(0.5, 2.5, 200)
+    place = lambda magic: -(np.sqrt(H ** 2 + (16 * magic - 3) / 3) - H) / 2      # cells above the half-way line, each wall
+    a.axhspan(0, 0.5, color=tint(BLUE, 0.16), lw=0)
+    a.axhspan(-0.5, 0, color=tint(SLATE, 0.35), lw=0)
+    a.axhline(0, color=INK, lw=1.0, ls=(0, (4, 3)))
+    a.plot(tau, place((tau - 0.5) ** 2), color=RED, lw=2.4)
+    a.plot(tau[tau >= 0.6], place(3 / 16) + 0 * tau[tau >= 0.6], color=GREEN, lw=2.4)
+    a.plot(0.5 + 3 ** 0.5 / 4, 0, "o", color=RED, ms=6, zorder=9)
+    a.set(xlim=(0.5, 2.5), ylim=(-0.5, 0.5), xticks=(0.5, 1, 1.5, 2, 2.5), yticks=(-0.5, 0, 0.5),
+          yticklabels=("centre of the\nfirst wall cell", "half-way", "centre of the\nlast fluid cell"))
+    a.set_xlabel("relaxation time \N{GREEK SMALL LETTER TAU}", color=INK, fontsize=11.5)
+    a.tick_params(colors=GREY, labelsize=10)
+    for label, place_of_text in zip(a.get_yticklabels(), ("bottom", "center", "top")):
+        label.set_va(place_of_text)
+    for side in a.spines.values():
+        side.set_color(tint(GREY, 0.7))
+    a.text(2.44, 0.045, "TRT, \N{GREEK CAPITAL LETTER LAMDA} = 3/16", color=GREEN, fontsize=11.5, ha="right", va="bottom", weight="bold")
+    a.text(1.78, -0.235, "BGK", color=RED, fontsize=11.5, ha="right", va="center", weight="bold")
+    a.text(0.97, 0.19, "BGK is exact\nonly here", color=RED, fontsize=10.5, ha="center", va="bottom")
+    a.annotate("", (0.935, 0.025), (0.95, 0.185), arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.1))
+    say(9.62, 3.95, "Where a channel of 16 cells feels its wall", ha="center", fs=12, weight="bold")
+
+
+@picture(4.05)
+def adjoint_order():
+    """One time step and its discrete adjoint: the same kernels, transposed, in reverse order."""
+    band(2.20, 3.90, "A time step, forward: populations")
+    band(0.15, 2.05, "The adjoint step, backward: how much each population matters for the goal")
+    y, z, w, h = 2.98, 1.08, 2.55, 0.86
+    forward = ((3.35, "stream, walls, inlets", "P"), (7.25, "collide, force, drag", "C"))
+    for (x, title, name), colour in zip(forward, (BLUE, GREEN)):
+        for yk, text, letter in ((y, title, f"${name}$"), (z, "its transpose", f"${name}^{{\\mathsf{{T}}}}$")):
+            ax.add_patch(FancyBboxPatch((x - w / 2, yk - h / 2), w, h, zorder=5, fc=tint(colour, 0.10), ec=colour, lw=1.7,
+                                        boxstyle="round,pad=0,rounding_size=0.10"))
+            ax.text(x, yk + 0.17, letter, fontsize=17, color=colour, ha="center", va="center", zorder=6, family="STIXGeneral")
+            say(x, yk - 0.20, text, INK, 11.5, ha="center", zorder=6)
+    left, a, b, c, d, right = 1.52, 3.35 - w / 2, 3.35 + w / 2, 7.25 - w / 2, 7.25 + w / 2, 9.45
+    for p, q in ((left, a), (b, c), (d, right)):
+        arrow((p + 0.05, y), (q - 0.05, y), INK, lw=1.8)
+        arrow((q - 0.05, z), (p + 0.05, z), AMBER, lw=1.8)
+    say(0.45, y + 0.14, "before", GREY, 11.5)
+    say(0.45, y - 0.14, "the step", GREY, 11.5)
+    say((b + c) / 2, y + 0.22, "$f$", INK, 15, ha="center")
+    say(9.58, y + 0.14, "after the step;", GREY, 11.5)
+    say(9.58, y - 0.14, "the goal $J$, such as drag", GREY, 11.5)
+    say(0.45, z + 0.14, "the next", AMBER, 11.5)
+    say(0.45, z - 0.14, "adjoint step", AMBER, 11.5)
+    say((b + c) / 2, z + 0.22, "$\\nu$", AMBER, 16, ha="center")
+    say(9.58, z + 0.14, "$\\lambda$, and in every step", AMBER, 11.5)
+    say(9.58, z - 0.14, "the derivative of the goal", AMBER, 11.5)
+    say(3.35, 0.38, "gradient for the values at walls and inlets", BLUE, 11, ha="center")
+    say(7.25, 0.38, "gradient for the drag $\\alpha$ of every cell", GREEN, 11, ha="center")
+
+
+@picture(3.95)
+def les_cell():
+    """The Smagorinsky model: what the grid cannot hold, and the chain from the populations to the relaxation time of the cell."""
+    band(0.15, 3.80, "Smagorinsky: every cell gets its own relaxation time, in every step")
+    x0, y0, e = 0.55, 0.95, 2.15
+    cells(x0, y0, e, 5, SLATE)
+    swirl(x0 + 0.40 * e, y0 + 0.60 * e, 0.74, BLUE)
+    swirl(x0 + 0.90 * e, y0 + 0.10 * e, 0.15, RED)
+    say(x0 + e / 2, y0 + e + 0.17, "larger than a cell: computed", BLUE, 11, ha="center")
+    say(x0 + e / 2, y0 - 0.20, "smaller than a cell: the model", RED, 11, ha="center")
+    say(x0 + e / 2, y0 - 0.43, "adds their viscosity", RED, 11, ha="center")
+    y, w = 2.12, 1.86
+    xs = [4.22 + k * 2.17 for k in range(4)]
+    step(xs[0], y, w, BLUE, "stress", r"$\Vert\Pi\Vert$", "from the populations")
+    step(xs[1], y, w, BLUE, "strain rate", r"$|S|$", "how fast it is sheared")
+    step(xs[2], y, w, RED, "eddy viscosity", r"$\nu_t=(C_s\Delta)^2|S|$", "\N{GREEK CAPITAL LETTER DELTA} = one cell", ("$C_s$", "smagorinsky="))
+    step(xs[3], y, w, GREEN, "relaxation time", r"$\tau\ \geq\ \tau_0$", "of this cell")
+    for p, q in zip(xs, xs[1:]):
+        arrow((p + w / 2 + 0.04, y), (q - w / 2 - 0.04, y), INK, lw=1.8)
+    say((xs[0] + xs[3]) / 2, 0.72, "One formula per cell: no finite differences, no iteration.", GREY, 11, ha="center")
+    say((xs[0] + xs[3]) / 2, 0.44, r"Example: $|S|$ = 0.01 and $C_s$ = 0.17 give $\nu_t$ = 0.00029, 1.7 times the viscosity of $\tau_0$ = 0.5005.", GREY, 11, ha="center")
+
+
+@picture(4.45)
+def bytes_per_update():
+    """The bytes that one update of a D2Q9 cell in double precision moves, and what each feature adds (sections 3.1, 3.2 and 3.4 of gpu-guide.md)."""
+    band(0.15, 4.30, "What one cell update moves through the memory (D2Q9, double precision)")
+    for x, w, title, lines, colour in ((0.45, 1.75, "memory", ("9 populations", "per cell"), SLATE), (3.75, 1.55, "chip", ("collide", "and stream"), GREEN)):
+        ax.add_patch(FancyBboxPatch((x, 1.55), w, 1.75, zorder=5, fc=tint(colour, 0.10), ec=colour, lw=1.7, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + w / 2, 2.92, title, colour, 13, ha="center", weight="bold", zorder=6)
+        for k, s in enumerate(lines):
+            say(x + w / 2, 2.45 - 0.27 * k, s, INK, 11, ha="center", zorder=6)
+    arrow((2.25, 2.80), (3.70, 2.80), BLUE, lw=2.4)
+    arrow((3.70, 1.95), (2.25, 1.95), AMBER, lw=2.4)
+    say(2.975, 3.02, "read 9 × 8 bytes", BLUE, 10.8, ha="center")
+    say(2.975, 1.72, "write 9 × 8 bytes", AMBER, 10.8, ha="center")
+    say(2.875, 1.10, "72 + 72 = 144 bytes per update", INK, 12, ha="center", weight="bold")
+    say(2.875, 0.80, "fastest possible = bandwidth / bytes", GREY, 11, ha="center")
+
+    left, scale, top = 8.25, 2.95 / 240, 3.62               # bars: left end, inches per byte, first row
+    rows = (("plain flow", 144, 0), ("plain flow in single precision", 72, 0), ("TRT, MRT or an eddy viscosity", 144, 0), ("walls or a force", 144, 1),
+            ("a body on springs or moving (IBM)", 144, 48), ("a scalar", 144, 80), ("a scalar with buoyancy", 144, 96))
+    for k, (name, base, more) in enumerate(rows):
+        y = top - 0.44 * k
+        say(left - 0.15, y, name, INK, 11.2, ha="right")
+        ax.add_patch(Rectangle((left, y - 0.14), scale * base, 0.28, fc=tint(BLUE, 0.55), ec=BLUE, lw=1.2, zorder=5))
+        if more:
+            ax.add_patch(Rectangle((left + scale * base, y - 0.14), scale * more, 0.28, fc=tint(RED, 0.55), ec=RED, lw=1.2, zorder=6))
+        say(left + scale * (base + more) + 0.10, y, str(base + more), RED if more else BLUE, 11.2, weight="bold")
+    say(11.60, 0.45, "RTX 2000 Ada, single precision: limit 2546, measured 2499 million updates per second", GREY, 10.8, ha="right")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

@@ -15,6 +15,15 @@ solve. Click the picture to enlarge it.*
 
 ## Idea
 
+```{image} ../pictures/adjoint_order.png
+:alt: Two rows: a time step runs stream and then collide; its adjoint step runs the transpose of collide and then the transpose of stream, from right to left
+:width: 100%
+:target: ../_images/adjoint_order.png
+```
+
+*The adjoint step runs the parts of a time step backward, each one transposed. On the way it gives the gradients of
+the goal J, for every cell at once. Click the picture to enlarge it.*
+
 One time step of the uniform solver maps the post-collision state $f^*$ to the
 next one,
 
