@@ -56,6 +56,15 @@ matter whether the source is set before or after `set_scalar`.
 
 ### 1.2 A background gradient: the perturbation form
 
+```{image} pictures/background_gradient.png
+:alt: Three colour squares: the temperature, warm above and cold below, is the sum of a fixed background, linear in y, and a computed departure that is periodic. Right: fluid that rises keeps its temperature and is then colder than the background around it
+:width: 100%
+:target: _images/background_gradient.png
+```
+
+*The temperature as a fixed background and a departure T′ that is computed. T′ is small, and it can be periodic although
+the full temperature is not. The fields are drawn from formulas. Click the picture to enlarge it.*
+
 Write a stratified scalar as a fixed linear background plus a perturbation,
 $T = \bar T + T'$ with $\bar T = -\gamma_T\, z$ ($z$ the vertical coordinate).
 Because $\bar T$ is linear, its diffusion vanishes, and what is left of

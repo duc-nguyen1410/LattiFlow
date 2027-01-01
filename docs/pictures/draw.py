@@ -3754,6 +3754,86 @@ def bytes_per_update():
     say(11.60, 0.45, "RTX 2000 Ada, single precision: limit 2546, measured 2499 million updates per second", GREY, 10.8, ha="right")
 
 
+@picture(4.60)
+def background_gradient():
+    """The full field as a fixed linear background and the departure that the solver computes (section 1.2 of source-sponge-guide.md).
+    The fields are drawn from formulas, not computed."""
+    band(0.15, 4.45, "A background gradient: the solver computes only the departure from it")
+    e, y0 = 2.0, 1.50
+    X, Y = np.meshgrid(np.linspace(0, 1, 201), np.linspace(0, 1, 201))
+    part = 0.17 * np.sin(6 * np.pi * X + 0.9 * np.sin(2 * np.pi * Y)) * (0.8 + 0.2 * np.cos(2 * np.pi * Y + 1))
+    colours = matplotlib.colors.LinearSegmentedColormap.from_list("t", [BLUE, "white", RED])
+    for x, field, top, title, code, note, colour in (
+            (1.55, Y + part, 1, "temperature T", 'sim.scalar("T", total=True)', "warm above, cold below", INK),
+            (4.10, Y, 1, "background", "background_gradient=(0, 1)", "fixed, a straight line in y", SLATE),
+            (6.65, part, 0, "departure T′", 'sim.scalar("T")', "computed; can be periodic", RED)):
+        box_ = (x - e / 2, x + e / 2, y0, y0 + e)
+        middle, half_range = (0.5, 0.62) if top else (0.0, 0.24)
+        ax.imshow(field, extent=box_, origin="lower", aspect="auto", cmap=colours, vmin=middle - half_range, vmax=middle + half_range, zorder=3)
+        if top:
+            ax.contour(box_[0] + e * X, y0 + e * Y, field, levels=np.arange(0.1, 1, 0.2), colors=INK, linewidths=0.7, zorder=4)
+        ax.add_patch(Rectangle((box_[0], y0), e, e, fc="none", ec=INK, lw=1.2, zorder=5))
+        say(x, y0 + e + 0.22, title, colour, 12.5, ha="center", weight="bold")
+        say(x, 1.24, code, colour, 9.8, ha="center", **MONO)
+        say(x, 0.94, note, GREY, 11, ha="center")
+    say(2.825, y0 + e / 2, "=", INK, 18, ha="center")
+    say(5.375, y0 + e / 2, "+", INK, 18, ha="center")
+
+    left, right, low, high = 8.60, 11.25, 1.50, 3.50              # the profile: temperature to the right, height upwards
+    say((left + right) / 2, high + 0.22, "where T′ comes from", INK, 12.5, ha="center", weight="bold")
+    arrow((left, low), (left, high), GREY, lw=1.2)
+    arrow((left, low), (right + 0.15, low), GREY, lw=1.2)
+    say(left - 0.13, high - 0.35, "height", GREY, 10.5, ha="center", rotation=90)
+    say(right + 0.10, low - 0.17, "temperature", GREY, 10.5, ha="right")
+    at = lambda y: left + 0.25 + 2.15 * (y - low) / (high - low)
+    ax.plot([at(low), at(high)], [low, high], color=SLATE, lw=2.2, zorder=5)
+    say(at(3.30) + 0.12, 3.20, "background", SLATE, 10.5, ha="left")
+    a, b = 1.95, 2.95                                            # the fluid rises from a to b
+    ax.add_patch(Circle((at(a), a), 0.10, fc="white", ec=BLUE, lw=1.8, zorder=8))
+    ax.add_patch(Circle((at(a), b), 0.10, fc=tint(BLUE, 0.55), ec=BLUE, lw=1.8, zorder=8))
+    arrow((at(a), a + 0.13), (at(a), b - 0.13), BLUE, lw=2.0)
+    arrow((at(b), b), (at(a) + 0.13, b), RED, lw=1.8)
+    say((at(a) + at(b)) / 2 + 0.05, b + 0.19, "T′ < 0", RED, 11.5, ha="center", weight="bold")
+    say(at(a) + 0.95, a - 0.02, "rises and keeps\nits temperature", BLUE, 10.5, ha="left", linespacing=1.3)
+    say((left + right) / 2, 0.94, "Fluid that rises is colder than around it.", GREY, 11, ha="center")
+    say(6.0, 0.50, r"The equation of T′ is that of T with one term more:  $-\,\mathbf{u}\cdot\mathbf{G}$,  where $\mathbf{G}$ is the gradient of the background.", INK, 12, ha="center")
+
+
+@picture(4.55)
+def scalar_levels():
+    """A finite-volume scalar at the edge of two levels: the coarse cell gives, the fine cells take, the difference goes back
+    (refluxing, section "Refined grids" of algorithms/weno_scalar.md). The amounts are an example."""
+    band(0.15, 4.40, "Two levels: in the end the coarse cell has given exactly what the fine cells took")
+    e, y0 = 1.30, 1.95
+    for k, (x, colour, title, *lines) in enumerate((
+            (0.45, SLATE, "1  The coarse level moves", "One step. What the fine cells will", "take is not known yet: it is estimated."),
+            (4.25, BLUE, "2  The fine level follows", "One or more steps of its own. Each fine", "cell takes what its scheme gives."),
+            (8.05, GREEN, "3  The coarse cell is corrected", "It gets back what was not taken.", "The total of the scalar stays the same."))):
+        ax.add_patch(FancyBboxPatch((x, 0.40), 3.50, 3.45, zorder=1, fc=tint(colour, 0.06), ec=colour, lw=1.6, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + 1.75, 3.58, title, INK, 12.5, ha="center", weight="bold")
+        a = x + 0.40
+        ax.add_patch(Rectangle((a, y0), e, e, fc=tint(SLATE, 0.28 if k != 1 else 0.14), ec=INK, lw=1.2, zorder=3))
+        for i in range(2):
+            for j in range(2):
+                ax.add_patch(Rectangle((a + e + 0.70 * i * 0.93, y0 + e / 2 * j), e / 2, e / 2, fc=tint(BLUE, 0.28 if k == 1 else 0.12), ec=INK, lw=1.0, zorder=3))
+        ax.plot([a + e, a + e], [y0 - 0.10, y0 + e + 0.10], color=INK, lw=2.6, zorder=6)
+        if k == 0:
+            arrow((a + 0.62, y0 + e / 2), (a + e + 0.62, y0 + e / 2), SLATE, lw=5, mutation_scale=22)
+            say(a + 0.36, y0 + e / 2, "10", SLATE, 15, ha="center", weight="bold", zorder=8)
+        elif k == 1:
+            for j, n in enumerate(("2 + 3", "3 + 1")):
+                arrow((a + e - 0.30, y0 + e / 4 + e / 2 * j), (a + e + 0.24, y0 + e / 4 + e / 2 * j), BLUE, lw=2.6, mutation_scale=15)
+                say(a + e - 0.68, y0 + e / 4 + e / 2 * j, n, BLUE, 12.5, ha="center", weight="bold", zorder=8)
+        else:
+            arrow((a + e + 0.42, y0 + e / 2), (a + e - 0.34, y0 + e / 2), GREEN, lw=3, mutation_scale=17)
+            say(a + e - 0.66, y0 + e / 2, "+ 1", GREEN, 15, ha="center", weight="bold", zorder=8)
+        say(x + 1.75, 1.60, ("gives 10", "take 2 + 3 + 3 + 1 = 9", "10 − 9 = 1 comes back")[k], colour, 12.5, ha="center", weight="bold")
+        say(x + 1.75, 1.13, lines[0], GREY, 11, ha="center")
+        say(x + 1.75, 0.83, lines[1], GREY, 11, ha="center")
+    arrow((3.98, 2.60), (4.22, 2.60), INK, lw=1.8)
+    arrow((7.78, 2.60), (8.02, 2.60), INK, lw=1.8)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

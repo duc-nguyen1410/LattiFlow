@@ -12,7 +12,8 @@ All notable changes to LattiFlow are listed here. The format follows
   students with its computed profile (`docs/pictures/first_channel_run.py`); and on the Methods pages one step of the ice, of a grain, of two
   fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid;
   the window of a finite-volume scalar, and what a block gets when the grid changes during a run; in the longer tutorials TRT and its wall, the
-  eddy viscosity of a cell, and the bytes that a cell update moves; and the adjoint of a time step.
+  eddy viscosity of a cell, and the bytes that a cell update moves; the adjoint of a time step; a scalar about a background gradient; and the
+  balance of a finite-volume scalar at the edge between two levels.
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical
   units has the picture of its topic in four sections.
 - Page "Models at a glance" (`docs/user-guide/features.md`, before: "Features at a glance"): one card with a picture and the call for each model.

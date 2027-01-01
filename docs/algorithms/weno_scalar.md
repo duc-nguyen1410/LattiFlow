@@ -482,6 +482,16 @@ Runge-Kutta stage. The window is then at most $1 / (4 \max \sigma)$ steps.
 
 ## Refined grids
 
+```{image} ../pictures/scalar_levels.png
+:alt: Three steps at the edge between a coarse cell and fine cells: the coarse cell gives 10, estimated; the fine cells take 2, 3, 3 and 1, together 9; the coarse cell gets 1 back
+:width: 100%
+:target: ../_images/scalar_levels.png
+```
+
+*The balance at the edge between two levels, with amounts as an example. Without the third step the scalar would gain
+or lose a little there in every window. A scheme that keeps the bounds has the same balance, but another order of the
+steps (below). Click the picture to enlarge it.*
+
 Source: `include/lattiflow/detail/refined/refined_weno.hpp` (arrays and tables) and
 `refined_weno_advance.hpp` (kernels, compiled once per lattice and block size). Every level takes one
 Runge-Kutta step per window of $m_L$ of its own flow steps. `fv_windows()` chooses them at the start of each
