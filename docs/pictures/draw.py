@@ -3931,6 +3931,44 @@ def outlet_pulse():
         say(x0 + w, 3.04, "outlet", INK, 11, ha="center")
 
 
+@picture(4.05)
+def hrr_rebuild():
+    """HRR: the part of the populations outside the equilibrium is split into the stress and the rest; the rest is dropped and the part rebuilt
+    from the stress (section 6 of collision-guide.md). The bars are computed for one set of nine numbers."""
+    band(0.15, 3.90, "HRR: in every step, keep the stress and drop the rest")
+    c, weight, _, _ = nine_numbers()
+    x, y = c.T
+    hxx, hyy, hxy, hxxy, hxyy = x * x - 1 / 3, y * y - 1 / 3, x * y, (x * x - 1 / 3) * y, (y * y - 1 / 3) * x
+    axx, ayy, axy, u = -0.55, 0.35, 0.50, 0.1                    # a stress, and the velocity (0.1, 0)
+    stress = 4.5 * weight * (axx * hxx + ayy * hyy + 2 * axy * hxy)
+    rest = weight * (2.6 * hxxy - 3.4 * hxyy + 3.0 * hxx * hyy)   # changes neither mass nor momentum nor stress
+    third = 13.5 * weight * (hxxy * 2 * u * axy + hxyy * u * ayy)  # the third-order terms follow from stress and velocity
+    w, y0, h = 2.42, 1.62, 1.42
+    for x0, colour, values, title, line, sign in (
+            (0.45, SLATE, stress + rest, "after streaming", r"$f_i - f_i^{eq}$,  nine numbers", "="),
+            (3.33, BLUE, stress, "the stress", "three numbers:  keep", "+"),
+            (6.21, RED, rest, "the rest", "three numbers:  drop", r"$\rightarrow$"),
+            (9.09, GREEN, stress + third, "rebuilt", "from the stress alone", "")):
+        ax.add_patch(FancyBboxPatch((x0, y0), w, h, zorder=1, fc=tint(colour, 0.06), ec=colour, lw=1.6, boxstyle="round,pad=0,rounding_size=0.08"))
+        say(x0 + w / 2, y0 + h + 0.24, title, INK, 12.5, ha="center", weight="bold")
+        say(x0 + w / 2, y0 - 0.25, line, colour, 11.5, ha="center", weight="bold" if "three" in line else None)
+        zero = y0 + 0.52 * h
+        ax.plot([x0 + 0.12, x0 + w - 0.12], [zero, zero], color=GREY, lw=1.0, zorder=3)
+        for i, v in enumerate(values):
+            ax.add_patch(Rectangle((x0 + 0.17 + 0.235 * i, zero), 0.18, 1.5 * v, fc=colour, ec="none", zorder=4, alpha=0.85))
+        say(x0 + w + 0.23, y0 + h / 2, sign, INK, 20, ha="center")
+    ax.plot([6.21 + 0.10, 6.21 + w - 0.10], [y0 + 0.08, y0 + h - 0.08], color=RED, lw=3, zorder=6, alpha=0.75)
+    ax.plot([6.21 + 0.10, 6.21 + w - 0.10], [y0 + h - 0.08, y0 + 0.08], color=RED, lw=3, zorder=6, alpha=0.75)
+    t = say(0.50, 0.78, "stress  =", INK, 12, weight="bold")
+    xk = 0.50 + size(t)[0] + 0.14
+    for text, colour, fs in ((r"$\sigma$", AMBER, 16), ("\N{MULTIPLICATION SIGN} from the populations", BLUE, 12), ("+", INK, 13),
+                             (r"$(1-\sigma)$", AMBER, 15), ("\N{MULTIPLICATION SIGN} from the velocities of the neighbours", GREEN, 12)):
+        t = say(xk, 0.78, text, colour, fs)
+        xk += size(t)[0] + 0.12
+    code_after(xk + 0.10, 0.78, "", "hrr_sigma=", AMBER)
+    say(0.50, 0.42, "The rest carries no flow. It is what lets a run blow up when the relaxation time is close to ½.", GREY, 11)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

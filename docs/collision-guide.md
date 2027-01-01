@@ -753,6 +753,16 @@ cell and step, on regular and refined grids: [scalar guide §2.9](scalar-porous-
 
 ## 6. HRR: hybrid recursive regularized BGK
 
+```{image} pictures/hrr_rebuild.png
+:alt: Four small bar charts of nine numbers each. What is outside the equilibrium after streaming equals the stress, which is kept, plus the rest, which is crossed out. The last chart is rebuilt from the stress alone and looks like it. Below, the stress is sigma times the value from the populations plus one minus sigma times the value from the velocities of the neighbours
+:width: 100%
+:target: _images/hrr_rebuild.png
+```
+
+*The idea for a 2D cell, with one bar per direction. What lies outside the equilibrium is three numbers of stress and
+three numbers that carry no flow. HRR drops those three in every step and rebuilds the populations from the stress.
+Click the picture to enlarge it.*
+
 HRR (Jacob, Malaspinas & Sagaut 2018) is a BGK collision whose
 non-equilibrium part is **thrown away and rebuilt** before it relaxes. What
 is rebuilt is only what the Navier–Stokes equations need, the
