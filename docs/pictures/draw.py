@@ -4014,6 +4014,70 @@ def interface_balance():
     say(0.45 + w - 0.08, y0 + h - 0.42, r"$\phi=1$", GREY, 12, ha="right")
 
 
+@picture(4.95)
+def molecules_to_nine():
+    """From kinetic theory to the lattice (section 1 of lbm-guide.md): the molecules of one spot, how many have which velocity (the
+    Maxwellian with c_s^2 = 1/3), and the nine velocities of D2Q9 with the equilibrium of the same density and velocity."""
+    band(0.15, 4.80, "From many molecules to nine numbers")
+    u, cs2, e, y0 = np.array([0.22, 0.12]), 1 / 3, 2.45, 1.38
+    rng = np.random.default_rng(4)
+    xi = u + np.sqrt(cs2) * rng.standard_normal((64, 2))         # a velocity for each molecule drawn
+    c = np.array([(a, b) for b in (-1, 0, 1) for a in (-1, 0, 1)])
+    w = np.array([{0: 4 / 9, 1: 1 / 9, 2: 1 / 36}[int(abs(a) + abs(b))] for a, b in c])
+    f = w * (1 + 3 * c @ u + 4.5 * (c @ u) ** 2 - 1.5 * u @ u)   # equilibrium with density 1
+    assert abs(f.sum() - 1) < 1e-12 and np.allclose(f @ c, u)
+    left = (0.62, 4.78, 8.94)
+    for x0, title in zip(left, ("1  The molecules of one spot", "2  How many have which velocity", "3  Nine velocities are enough")):
+        say(x0 + e / 2, y0 + e + 0.24, title, INK, 12.3, ha="center", weight="bold")
+        ax.add_patch(Rectangle((x0, y0), e, e, fc="white", ec="none", zorder=1))
+
+    # 1: places and velocities
+    at = np.array([(a, b) for b in range(8) for a in range(8)]) + 0.2 + 0.6 * rng.random((64, 2))
+    at = np.array([left[0], y0]) + 0.10 + (e - 0.20) * at / 8
+    for p, v in zip(at, xi):
+        q = p + 0.17 * v
+        if left[0] < q[0] < left[0] + e and y0 < q[1] < y0 + e:
+            ax.annotate("", q, p, arrowprops=dict(arrowstyle="-|>", color=SLATE, lw=0.9, mutation_scale=6, shrinkA=0, shrinkB=0), zorder=4)
+    ax.scatter(*at.T, s=15, color=BLUE, zorder=5, lw=0)
+
+    # 2 and 3: the plane of velocities, from -1.75 to 1.75
+    r = 1.75
+    g = np.linspace(-r, r, 240)
+    X, Y = np.meshgrid(g, g)
+    fM = np.exp(-((X - u[0]) ** 2 + (Y - u[1]) ** 2) / (2 * cs2)) / (2 * np.pi * cs2)
+    for x0, strong in ((left[1], 0.75), (left[2], 0.22)):
+        place = lambda v, x0=x0: (x0 + e * (v[0] + r) / (2 * r), y0 + e * (v[1] + r) / (2 * r))
+        shade = np.ones(fM.shape + (4,))
+        shade[..., :3] = [int(BLUE[k:k + 2], 16) / 255 for k in (1, 3, 5)]
+        shade[..., 3] = strong * fM / fM.max()
+        ax.imshow(shade, extent=(x0, x0 + e, y0, y0 + e), origin="lower", zorder=2, aspect="auto", interpolation="bilinear")
+        for a, b in (((-r, 0), (r, 0)), ((0, -r), (0, r))):
+            ax.plot(*zip(place(a), place(b)), color=GREY, lw=0.8, alpha=0.6, zorder=3)
+        say(x0 + e - 0.05, place((0, 0))[1] - 0.13, r"$\xi_x$", GREY, 11.5, ha="right")
+        say(place((0, 0))[0] - 0.08, y0 + e - 0.16, r"$\xi_y$", GREY, 11.5, ha="right")
+        if strong > 0.5:
+            inside = np.abs(xi).max(1) < r
+            ax.scatter(*zip(*[place(v) for v in xi[inside]]), s=7, color=SLATE, zorder=4, lw=0)
+            arrow(place((0, 0)), place(u), RED, lw=2.2)
+            say(place(u)[0] + 0.06, place(u)[1] + 0.10, r"$\mathbf{u}$", RED, 14)
+        else:
+            for v, n in zip(c, f):
+                ax.scatter(*place(v), s=2300 * n, color=GREEN, zorder=5, lw=0, alpha=0.9)
+                say(place(v)[0], place(v)[1] - (0.13 + 0.215 * np.sqrt(n / 0.44)), f"{n:.3f}", INK, 9.5, ha="center",
+                    bbox=dict(fc="white", ec="none", alpha=0.8, pad=0.6))
+    for x0, text in ((left[0], "count the\nvelocities"), (left[1], "keep nine\nof them")):
+        arrow((x0 + e + 0.35, y0 + e / 2), (x0 + e + 1.36, y0 + e / 2), INK, lw=2)
+        for k, line in enumerate(text.split("\n")):
+            say(x0 + e + 0.855, y0 + e / 2 + 0.44 - 0.23 * k, line, GREY, 10.5, ha="center")
+    say(left[0] + e / 2, 1.02, "every molecule has its own", INK, 11.5, ha="center")
+    say(left[0] + e / 2, 0.72, r"velocity $\xi$", INK, 11.5, ha="center")
+    say(left[1] + e / 2, 1.02, r"$\rho=\int\;f\,d\xi \qquad \rho\mathbf{u}=\int\;\xi f\,d\xi$", INK, 13, ha="center")
+    say(left[1] + e / 2, 0.64, r"the cloud $f$ lies around the velocity $\mathbf{u}$ of the fluid", GREY, 10.5, ha="center")
+    say(left[2] + e / 2, 1.02, r"$\rho=\sum_i\;f_i \qquad \rho\mathbf{u}=\sum_i\;\mathbf{c}_i f_i$", INK, 13, ha="center")
+    say(left[2] + e / 2, 0.64, "the same density and momentum, exactly", GREY, 10.5, ha="center")
+    say(6.0, 0.34, r"The speed $\mathbf{u}$ is drawn larger than in a real run.", GREY, 10, ha="center")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

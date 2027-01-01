@@ -79,6 +79,16 @@ every step is local (one cell talks only to its neighbours), the only
 non-linearity is local, and the pressure comes for free from the density.
 That is what makes it fast on GPUs.
 
+```{image} pictures/molecules_to_nine.png
+:alt: Three panels. Left, molecules in a small box, each with an arrow for its own velocity. Middle, the same molecules in the plane of velocities, a round cloud around the velocity u of the fluid. Right, the same plane with nine circles at the nine velocities of the lattice, each with its number, from 0.011 to 0.403
+:width: 100%
+:target: _images/molecules_to_nine.png
+```
+
+*The detour in two dimensions: the molecules of one spot, how many of them have which velocity (§1.2), and the
+nine velocities that the lattice keeps (§1.3). The numbers are the equilibrium populations for a density of 1.
+Click the picture to enlarge it.*
+
 ### 1.2 The Boltzmann equation
 
 Kinetic theory describes a gas by the distribution function
