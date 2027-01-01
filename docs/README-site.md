@@ -53,7 +53,8 @@ from the Python sources alone and say so.
   Save new results with `python notebooks/run_notebooks.py --save`; a strict build stops
   when a cell draws a figure and none is saved.
   Link to a notebook by its relative path, `../../notebooks/<name>.ipynb`: the link
-  opens the page on the site and the notebook on GitHub. List a new notebook in the
-  `toctree` of `docs/getting-started/student-quickstart.md`.
+  opens the page on the site and the notebook on GitHub. A new notebook needs a place in
+  the `toctree` and a card in `docs/getting-started/student-quickstart.md`;
+  `docs/pictures/notebook_tiles.py` cuts the picture of the card from a figure of the notebook.
 - Check a change with `sphinx-build -b html -W --keep-going docs build/site`,
   which fails on any warning.

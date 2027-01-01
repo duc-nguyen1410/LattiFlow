@@ -15,6 +15,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical
   units has the picture of its topic in four sections.
 - Page "Models at a glance" (`docs/user-guide/features.md`, before: "Features at a glance"): one card with a picture and the call for each model.
+- The quick start for students shows each of the seven notebooks as a card: a picture of its flow, what it teaches, and what it is compared
+  with. A click opens the notebook.
 
 ### Changed
 

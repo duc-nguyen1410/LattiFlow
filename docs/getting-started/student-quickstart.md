@@ -57,8 +57,106 @@ the time step and converts the results back
 
 ## 3. The notebooks
 
-To read a notebook with its figures and results, click its name in the table
-below. To run them, download the folder [`notebooks/`](../../notebooks) of the
+A card opens the notebook with its figures and results. Do N01 to N03 in order;
+N04 to N07 each add one topic and can be taken in any order.
+
+:::::{grid} 1 2 3 3
+:gutter: 3
+
+::::{grid-item-card} N01: Flow between two plates
+:link: ../notebooks/N01_poiseuille_couette
+:link-type: doc
+:img-top: ../pictures/notebook_N01.png
+:img-alt: The computed velocities lie on the exact parabola between two plates
+:class-card: lf-model
+
+Cells, time steps, walls and a body force: from metres and seconds to a run.
+:::{card-footer}
+Compared with the exact profiles
+:::
+::::
+
+::::{grid-item-card} N02: A box with a moving lid
+:link: ../notebooks/N02_lid_driven_cavity
+:link-type: doc
+:img-top: ../pictures/notebook_N02.png
+:img-alt: Streamlines of the large vortex below the moving lid of a box
+:class-card: lf-model
+
+A moving wall, and how to see that a flow has become steady.
+:::{card-footer}
+Compared with the table of Ghia, Ghia and Shin (1982)
+:::
+::::
+
+::::{grid-item-card} N03: The wake of a cylinder
+:link: ../notebooks/N03_cylinder_wake
+:link-type: doc
+:img-top: ../pictures/notebook_N03.png
+:img-alt: Vortices of both signs behind a cylinder in a channel
+:class-card: lf-model
+
+Inlet, outlet, drag and lift, and the frequency of the vortices.
+:::{card-footer}
+Compared with a run on a finer grid
+:::
+::::
+
+::::{grid-item-card} N04: Heat and convection
+:link: ../notebooks/N04_scalars_convection
+:link-type: doc
+:img-top: ../pictures/notebook_N04.png
+:img-alt: Temperature in a box with a hot left wall and a cold right wall, with streamlines
+:class-card: lf-model
+
+A temperature that the flow carries and that drives the flow.
+:::{card-footer}
+Compared with de Vahl Davis (1983)
+:::
+::::
+
+::::{grid-item-card} N05: Porous media
+:link: ../notebooks/N05_porous_media
+:link-type: doc
+:img-top: ../pictures/notebook_N05.png
+:img-alt: Fast flow through the gaps between grains
+:class-card: lf-model
+
+Flow between grains, and a zone that stands for many pores.
+:::{card-footer}
+Compared with Darcy's law and the exact profile at a wall
+:::
+::::
+
+::::{grid-item-card} N06: Bodies of any shape
+:link: ../notebooks/N06_complex_geometry
+:link-type: doc
+:img-top: ../pictures/notebook_N06.png
+:img-alt: Streamlines and pressure around a cylinder in a channel
+:class-card: lf-model
+
+Polygons, STL files, and the force and the torque on a body.
+:::{card-footer}
+Compared with Schäfer and Turek (1996)
+:::
+::::
+
+::::{grid-item-card} N07: Refined grids
+:link: ../notebooks/N07_refined_grids
+:link-type: doc
+:img-top: ../pictures/notebook_N07.png
+:img-alt: The wake of a cylinder with the outlines of the small blocks around it
+:class-card: lf-model
+
+Small cells only where the flow needs them.
+:::{card-footer}
+Compared with a uniform grid that is as fine at the body
+:::
+::::
+
+:::::
+
+To run the notebooks, download the folder [`notebooks/`](../../notebooks) of the
 repository (or clone the repository), then:
 
 ```bash
@@ -68,16 +166,6 @@ jupyter lab            # or: jupyter notebook
 
 Open a notebook and choose *Run All*. The measured run times are in
 [`notebooks/README.md`](../../notebooks/README.md).
-
-| Notebook | Flow | What it teaches |
-|---|---|---|
-| [`N01_poiseuille_couette.ipynb`](../../notebooks/N01_poiseuille_couette.ipynb) | Plane Poiseuille and Couette flow | Cell size, time step and lattice velocity; the relaxation time and the viscosity; walls; a body force in place of a pressure gradient; grid convergence against the exact profiles |
-| [`N02_lid_driven_cavity.ipynb`](../../notebooks/N02_lid_driven_cavity.ipynb) | Lid-driven cavity at Re = 100 | A moving wall; running to a steady state and knowing when it is reached; streamlines; comparison with the table of Ghia, Ghia and Shin (1982) on two grids |
-| [`N03_cylinder_wake.ipynb`](../../notebooks/N03_cylinder_wake.ipynb) | Cylinder in a channel at Re = 100 | Inlet and outlet; a body; drag and lift coefficients; the Strouhal number from the lift signal; the effect of the channel walls (blockage) and of the grid |
-| [`N04_scalars_convection.ipynb`](../../notebooks/N04_scalars_convection.ipynb) | Heated square cavity, Ra = 10³ to 10⁵ (air) | A scalar carried by the flow (advection and diffusion) against an exact solution; buoyancy (Boussinesq); Rayleigh and Prandtl numbers; the Nusselt number measured in two ways against de Vahl Davis (1983) |
-| [`N05_porous_media.ipynb`](../../notebooks/N05_porous_media.ipynb) | Flow between grains, and through a porous zone | Pore scale and the scale of many pores (REV); permeability and Darcy's law; the Forchheimer correction; the Brinkman layer at a wall against the exact profile |
-| [`N06_complex_geometry.ipynb`](../../notebooks/N06_complex_geometry.ipynb) | Cylinder in a channel at Re = 20, tilted ellipse, array of spheres | Polygons and STL files; bounce-back on a staircase and at the true position of the wall; drag, lift and torque against Schäfer and Turek (1996); a balance of forces as a test |
-| [`N07_refined_grids.ipynb`](../../notebooks/N07_refined_grids.ipynb) | The cylinder of N03 on block-refined grids | `refine=` on an ordinary `Simulation`; accuracy and cost against the uniform grid that is as fine at the body; where to put the refined region; two levels |
 
 Each notebook ends with a check cell: it asserts that the result agrees with
 the reference within a stated bound, so you know that your installation
@@ -90,9 +178,6 @@ to read them here: [N01](../../notebooks/solutions/N01_solutions.ipynb),
 [N05](../../notebooks/solutions/N05_solutions.ipynb),
 [N06](../../notebooks/solutions/N06_solutions.ipynb) and
 [N07](../../notebooks/solutions/N07_solutions.ipynb).
-
-Do N01 to N03 in order; N04 to N07 each add one topic and can be taken in any
-order.
 
 To run the notebooks without opening them, and see whether all checks pass:
 
