@@ -5,14 +5,14 @@ archived on [Zenodo](https://doi.org/10.5281/zenodo.25783574), a public archive 
 
 ## The reference
 
-Nguyen, D. (2027). *LattiFlow: fluid flow simulation from Python with the lattice Boltzmann method, on CPUs and GPUs*
-(version 0.6.0). Zenodo. <https://doi.org/10.5281/zenodo.25783574>
+Nguyen, V. D. (2027). *LattiFlow: fluid flow simulation from Python with the lattice Boltzmann method, on CPUs and
+GPUs* (version 0.6.0). Zenodo. <https://doi.org/10.5281/zenodo.25783574>
 
 The same for BibTeX:
 
 ```bibtex
 @software{lattiflow,
-  author    = {Nguyen, Duc},
+  author    = {Nguyen, Van Duc},
   title     = {{LattiFlow}: fluid flow simulation from {Python} with the
                lattice {Boltzmann} method, on {CPUs} and {GPUs}},
   year      = {2027},
