@@ -33,6 +33,12 @@ jobs:
       # -W: a warning fails the build; --keep-going: report all of them
       - if: github.ref != 'refs/heads/main'
         run: sphinx-build -b html -W --keep-going docs build/site
+      # 0.5.0 and 0.6.0 were released with notebooks that had lost their figures: their pages take the
+      # repaired files of development.
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          git fetch --depth 1 origin d6942604d53e4b9e3d48c0ccce1afd6962746ad6
+          git checkout FETCH_HEAD -- notebooks
       # On main: the released version at the root. The version menu and the line at the top are
       # added to conf.py here, so the sources of a release need not know about them.
       - if: github.ref == 'refs/heads/main'
@@ -106,6 +112,8 @@ jobs:
           path: old-src-050
       - if: github.ref == 'refs/heads/main'
         run: |
+          cp notebooks/N*.ipynb old-src-050/notebooks/
+          cp notebooks/solutions/N*.ipynb old-src-050/notebooks/solutions/
           python .github/version_menu.py old-src-050/docs/conf.py 0.5.0
           sphinx-build -b html -W --keep-going old-src-050/docs build/site/0.5.0
       - uses: actions/upload-pages-artifact@v3
