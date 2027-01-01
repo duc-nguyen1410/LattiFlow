@@ -22,10 +22,10 @@ $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
   &= -\nabla p - (f\, \mathbf e_z - \nabla \times \mathbf u_s) \times \mathbf u
-     + b\, \mathbf e_z + \nabla \cdot (2 \nu_t\, \mathsf S),
-     \qquad \nabla \cdot \mathbf u = 0, \\
-\frac{\partial b}{\partial t} + \mathbf u \cdot \nabla b &= \kappa\, \nabla^2 b ,
-\qquad \mathbf u_s = U_s\, e^{2 k z}\, \mathbf e_x .
+     + b\, \mathbf e_z + \nabla \cdot (2 \nu_t\, \mathsf S), \\
+\nabla \cdot \mathbf u &= 0, \\
+\frac{\partial b}{\partial t} + \mathbf u \cdot \nabla b &= \kappa\, \nabla^2 b, \\
+\mathbf u_s &= U_s\, e^{2 k z}\, \mathbf e_x .
 \end{aligned}
 $$
 

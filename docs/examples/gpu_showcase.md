@@ -66,8 +66,8 @@ $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
   &= -\nabla p + \nu \nabla^2 \mathbf u
-     + \sum_i b_i \Bigl(c_i - \tfrac12\Bigr)\, \mathbf e_z,
-  \qquad \nabla \cdot \mathbf u = 0, \\
+     + \sum_i b_i \Bigl(c_i - \tfrac12\Bigr)\, \mathbf e_z, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial c_i}{\partial t} + \mathbf u \cdot \nabla c_i
   &= \kappa_i \nabla^2 c_i .
 \end{aligned}

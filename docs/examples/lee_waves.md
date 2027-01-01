@@ -29,8 +29,8 @@ are
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\nabla p + \frac{1}{Re}\, \nabla^2 \mathbf u + \frac{1}{Fr^2}\, T'\, \mathbf e_y,
-     \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\nabla p + \frac{1}{Re}\, \nabla^2 \mathbf u + \frac{1}{Fr^2}\, T'\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T'}{\partial t} + \mathbf u \cdot \nabla T'
   &= \frac{1}{Re\, Pr}\, \nabla^2 T' - v ,
 \end{aligned}

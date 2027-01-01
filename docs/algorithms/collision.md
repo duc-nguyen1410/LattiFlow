@@ -105,13 +105,13 @@ $d = f_i - f_{\bar i}$:
 
 $$
 \begin{aligned}
-s^{eq} &= 2 w_i \rho \left(1 + \tfrac92 (\mathbf c_i \cdot \mathbf u)^2 - \tfrac32 \mathbf u^2\right), &
+s^{eq} &= 2 w_i \rho \left(1 + \tfrac92 (\mathbf c_i \cdot \mathbf u)^2 - \tfrac32 \mathbf u^2\right), \\
+d^{eq} &= 6 w_i \rho\, \mathbf c_i \cdot \mathbf u, \\
 F^s &= 2 w_i \left(9\, (\mathbf c_i \cdot \mathbf u)(\mathbf c_i \cdot \mathbf F) - 3\, \mathbf u \cdot \mathbf F\right), \\
-d^{eq} &= 6 w_i \rho\, \mathbf c_i \cdot \mathbf u, &
 F^d &= 6 w_i\, \mathbf c_i \cdot \mathbf F, \\
-E &= \tfrac12 \left[s - \omega_+ (s - s^{eq}) + \left(1 - \tfrac{\omega_+}{2}\right) F^s\right], &
+E &= \tfrac12 \left[s - \omega_+ (s - s^{eq}) + \left(1 - \tfrac{\omega_+}{2}\right) F^s\right], \\
 O &= \tfrac12 \left[d - \omega_- (d - d^{eq}) + \left(1 - \tfrac{\omega_-}{2}\right) F^d\right], \\
-f_i^* &= E + O, & f_{\bar i}^* &= E - O.
+f_i^* &= E + O, \qquad f_{\bar i}^* = E - O.
 \end{aligned}
 $$
 

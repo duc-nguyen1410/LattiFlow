@@ -44,8 +44,8 @@ measured by the buoyancy they cause (in $U^2 / D$), the equations are
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\nabla p + \frac{1}{Re}\, \nabla^2 \mathbf u + (T' - S')\, \mathbf e_y,
-  \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\nabla p + \frac{1}{Re}\, \nabla^2 \mathbf u + (T' - S')\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T'}{\partial t} + \mathbf u \cdot \nabla T'
   &= \frac{1}{Re\, Pr}\, \nabla^2 T' + G_T\, v, \\
 \frac{\partial S'}{\partial t} + \mathbf u \cdot \nabla S'

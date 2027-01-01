@@ -18,8 +18,8 @@ above that of the top, in SI units:
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\frac{1}{\rho} \nabla p + \nu \nabla^2 \mathbf u - \beta\, (T - 0.35\ \mathrm K)\, \mathbf g,
-     \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\frac{1}{\rho} \nabla p + \nu \nabla^2 \mathbf u - \beta\, (T - 0.35\ \mathrm K)\, \mathbf g, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \kappa \nabla^2 T .
 \end{aligned}
 $$

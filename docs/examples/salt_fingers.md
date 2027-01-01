@@ -35,9 +35,9 @@ times in $H / U$, $T$ in $\Delta T$ and $S$ in $\Delta S$:
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\nabla p + \sqrt{\frac{Pr}{Ra}}\, \nabla^2 \mathbf u
-     + \Bigl[\Bigl(T - \tfrac12\Bigr) - \frac{1}{R} \Bigl(S - \tfrac12\Bigr)\Bigr]\, \mathbf e_y,
-     \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\nabla p + \sqrt{\frac{Pr}{Ra}}\, \nabla^2 \mathbf u \\
+  &\quad {} + \Bigl[\Bigl(T - \tfrac12\Bigr) - \frac{1}{R} \Bigl(S - \tfrac12\Bigr)\Bigr]\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T
   &= \frac{1}{\sqrt{Ra\, Pr}}\, \nabla^2 T, \\
 \frac{\partial S}{\partial t} + \mathbf u \cdot \nabla S

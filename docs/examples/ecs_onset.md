@@ -24,8 +24,8 @@ a Boussinesq fluid are
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\nabla p + Pr\, \nabla^2 \mathbf u + Ra\, Pr \Bigl(T - \tfrac12\Bigr)\, \mathbf e_y,
-  \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\nabla p + Pr\, \nabla^2 \mathbf u + Ra\, Pr \Bigl(T - \tfrac12\Bigr)\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \nabla^2 T .
 \end{aligned}
 $$

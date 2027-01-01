@@ -18,7 +18,8 @@ $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
   &= -\nabla p + \sqrt{\frac{Pr}{Ra}}\, \nabla^2 \mathbf u
-     + \Bigl(T - \tfrac12\Bigr)\, \mathbf e_y, \qquad \nabla \cdot \mathbf u = 0, \\
+     + \Bigl(T - \tfrac12\Bigr)\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T
   &= \frac{1}{\sqrt{Ra\, Pr}}\, \nabla^2 T .
 \end{aligned}

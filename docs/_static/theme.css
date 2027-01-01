@@ -166,3 +166,8 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
 .lf-matrix td.no { background: rgba(194, 65, 12, 0.22); font-weight: 700; cursor: help; }
 .lf-matrix td.part { background: rgba(183, 121, 31, 0.18); font-weight: 700; cursor: help; }
 .lf-matrix td.self { background: var(--pst-color-border); }
+
+/* MathJax measures this box before it breaks a long formula into lines. */
+.bd-article div.math { display: block; }
+.bd-article div.math > mjx-container { width: 100%; }
+@media (max-width: 600px) { .bd-article div.math { font-size: 85%; } }     /* fewer line breaks on a phone */

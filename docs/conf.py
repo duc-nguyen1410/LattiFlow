@@ -55,6 +55,8 @@ exclude_patterns = ["api/generated/lattiflow.solver*.rst", "api/generated/lattif
 myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence"]
 myst_dmath_double_inline = True         # $$...$$ right after a line of text, as on GitHub
 myst_heading_anchors = 4                # GitHub-style anchors: [text](guide.md#section)
+# A formula wider than the text goes on in a new line; without this, its end is cut off.
+mathjax4_config = {"output": {"displayOverflow": "linebreak"}}
 myst_fence_as_directive = ["mermaid"]   # ```mermaid blocks are drawn as on GitHub
 
 # -- The lattiflow package -----------------------------------------------------
