@@ -1,4 +1,6 @@
-# Particles in the flow — `detail/particles.hpp`
+# Particles in the flow
+
+Source: `detail/particles.hpp`
 
 `add_particles(start)` follows points that move with the fluid (tracers). With a diameter and a density they are
 small spheres with a weight (grains). Both move in a step of their own after each step of the flow, and the flow does not

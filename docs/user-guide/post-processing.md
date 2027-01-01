@@ -1,4 +1,4 @@
-# Post-processing in brief
+# Post-processing
 
 A run gives you the velocity and the pressure in every cell. Often you want to know something else: how
 often the wake swings, how much water passes, where a vortex is, how strong the mean flow is. Each of these is one call

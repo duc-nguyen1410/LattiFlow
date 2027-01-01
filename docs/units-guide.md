@@ -211,7 +211,7 @@ All of these work on a refined grid (`refine=`) too ([refined grids](#refined-gr
 faces of a non-periodic axis are resting walls until `set_boundary` changes
 them. Faces are named `"x-"`, `"x+"`, `"y-"`, `"y+"`, `"z-"`, `"z+"`, and
 `kind` is any kind of `Solver.add_boundary`
-([boundary catalogue](boundaries/boundary-guide.md)):
+([walls, inlets and outlets](boundaries/boundary-guide.md)):
 
 ```python
 sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))   # inlet, m/s
@@ -613,7 +613,7 @@ lower plate to the upper one by q × gap / κ.
   signs: only `add_scalar(..., scheme="fv")` or `"weno5"` changes in the script.
 
 The method, the boundary rules and their accuracy are in
-[scalars and buoyancy](user-guide/scalars.md).
+[heat, salt and other scalars](user-guide/scalars.md).
 
 ### Source terms and sponge layers
 

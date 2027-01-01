@@ -1,4 +1,4 @@
-# Scalars, buoyancy and porous media in LattiFlow: a guide
+# Tutorial: scalars, buoyancy and porous media
 
 This guide explains three features that change what the flow carries or
 feels:
@@ -1105,7 +1105,7 @@ $$
 - **Effective viscosity:** $\nu_e = \nu$. If your medium needs
   $\nu_e \ne \nu$, it cannot be set per zone.
 - **Refined grids:** $K$ is given in level-0 units and scaled per level; a
-  zone must lie inside one level ([Porous media in brief](user-guide/porous-media.md)).
+  zone must lie inside one level ([Porous media](user-guide/porous-media.md)).
 
 **The rule at the surface of a zone.** The momentum flux of a cell holds $\varepsilon p$. Without more,
 $\varepsilon p$ would be the same on both sides of the surface, and $p$ would jump. After streaming, each link through
@@ -1225,7 +1225,7 @@ and the Ergun $F_\varepsilon$ (P3) exactly.
 `python/tests/test_porous.py`): uniform Darcy and Forchheimer flow on every
 lattice, precision and device; Brinkman channel; a porous layer under clear
 fluid against the exact coupled solution; a porous block on the refined
-solver against the regular solver. Numbers: [Porous media in brief](user-guide/porous-media.md).
+solver against the regular solver. Numbers: [Porous media](user-guide/porous-media.md).
 
 ---
 
@@ -1524,7 +1524,7 @@ Brinkman channel Da = 0.01, eps = 0.6: max |u - exact| / (G K / nu) = 4.50e-04
 - **Pressure is εp in a zone** (`pressure()` = ρ/3 = εp, §5.2).
 - **BGK wall error in thin Brinkman layers.** Next to a bounce-back wall the
   BGK wall position moves with τ, and in a Brinkman layer thinner than a few
-  cells this changes the result ([Porous media in brief](user-guide/porous-media.md): 17 % at τ = 1.2 with
+  cells this changes the result ([Porous media](user-guide/porous-media.md): 17 % at τ = 1.2 with
   $\sqrt{\varepsilon/K}\approx 0.9$ per cell). Use `collision="trt"`
   (Λ = 3/16), resolve the layer, or keep τ small. At τ = 0.8 the effect is
   small: in §5.8 (b) BGK and TRT both stay within 0.7 % of (P9), BGK

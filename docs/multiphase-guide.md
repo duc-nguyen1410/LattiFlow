@@ -1,4 +1,4 @@
-# Two-phase flow in LattiFlow: the conservative phase-field method
+# Tutorial: two-phase flow with the conservative phase-field method
 
 This guide explains how LattiFlow simulates two immiscible fluids, such as
 water and air or oil and water. It starts from the problem, builds the method

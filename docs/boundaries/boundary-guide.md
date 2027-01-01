@@ -1,4 +1,4 @@
-# Boundary catalogue: slip walls, inlet profiles, outlets and scalar fluxes
+# Walls, inlets and outlets: the boundary conditions
 
 This guide covers the boundary types added to LattiFlow after the basic
 walls, inlets and outlets:

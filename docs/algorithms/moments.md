@@ -1,4 +1,6 @@
-# Moments — `include/lattiflow/detail/cell/moments.hpp`
+# Moments
+
+Source: `include/lattiflow/detail/cell/moments.hpp`
 
 [← index](README.md) · physics: [methods §1](../methods.md#1-the-lattice-boltzmann-method), [§5](../methods.md#5-body-force-guo-forcing)
 

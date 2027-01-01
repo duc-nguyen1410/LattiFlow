@@ -339,7 +339,7 @@ spectral-element reference for the cylinder.
 
 ## See also
 
-- Guides: [exact coherent structures in brief](../workflows/ecs-usage.md) for
+- Guides: [steady states and stability](../workflows/ecs-usage.md) for
   the order of the calls; the [ECS guide](../ecs-guide.md) for the flow map
   (section 2), Newton–Krylov and periodic orbits (section 3), Arnoldi and
   this validation (section 4), the bifurcation diagram of the wake (section

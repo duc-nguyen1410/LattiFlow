@@ -1,4 +1,4 @@
-# Porous media in brief
+# Porous media
 
 ```{image} porous_map.png
 :alt: The momentum equation inside a porous zone and a channel with a loose zone, a dense zone and a solid body, with a box at each that names the call of Solver that sets it

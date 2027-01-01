@@ -93,16 +93,149 @@ html_favicon = "_static/logo/lattiflow-icon.svg"
 html_theme_options = {
     "github_url": github_url,
     "logo": {"text": 'Latti<span class="lf-flow">Flow</span>'},
-    "header_links_before_dropdown": 6,  # the others are in the menu "More"
+    "header_links_before_dropdown": 7,  # the others are in the menu "More"
     "navbar_align": "left",
     "show_toc_level": 2,
     "secondary_sidebar_items": ["page-toc"],
     "footer_start": ["footer-logo", "copyright"],
 }
-html_sidebars = {"**": ["sidebar-nav-bs"]}
+html_sidebars = {"**": ["sidebar-nav-bs"],
+                 "resources/validation": []}          # no pages below it: the tables get the free column
 html_static_path = ["_static"]
 html_css_files = ["theme.css",          # the look of every page
-                  "cards.css"]          # cards that open a page: docs/examples/index.md
+                  "cards.css"]          # cards that open a page, and the line of a topic
+
+
+# The pages of one topic, in all parts of the site: topic_line() links them on every one of them.
+# "below": longer pages that fold out below the guide in the menu. "also": pages with their own place in the menu.
+# "code": the pages of the source files, the most important one first.
+TOPICS = {
+    "Walls, inlets and outlets": {
+        "guide": "boundaries/boundary-guide",
+        "below": {"Open outlets": "boundaries/outflow-guide"},
+        "theory": "methods#6-boundary-conditions",
+        "code": ["algorithms/boundary", "algorithms/boundary_table", "algorithms/outflow"],
+        "example": "examples/river_outfall",
+        "validation": "resources/validation#walls-inlets-and-outlets"},
+    "Your own terms": {
+        "guide": "user-guide/own-terms",
+        "also": {"Ready formulas": "user-guide/ready-formulas"},
+        "code": ["algorithms/formula"],
+        "example": "examples/heart_waves"},
+    "Collision models and turbulence": {
+        "guide": "collision-guide",
+        "theory": "methods#4-one-time-step-pull-streaming--bgk-collision",
+        "code": ["algorithms/collision"],
+        "example": "examples/taylor_green_turbulence",
+        "validation": "resources/validation#collision-models-and-turbulence"},
+    "Heat, salt and other scalars": {
+        "guide": "user-guide/scalars",
+        "below": {"Tutorial": "scalar-porous-guide", "Sources and sponges": "source-sponge-guide"},
+        "theory": "methods#7-scalar-transport",
+        "code": ["algorithms/scalar", "algorithms/weno_scalar", "algorithms/fine_scalar"],
+        "example": "examples/rayleigh_benard",
+        "validation": "resources/validation#heat-salt-and-other-scalars"},
+    "Ice": {
+        "guide": "user-guide/ice",
+        "code": ["algorithms/ice"],
+        "example": "examples/melting_ice",
+        "validation": "resources/validation#ice"},
+    "Two-phase flow": {
+        "guide": "user-guide/two-phase",
+        "below": {"Tutorial": "multiphase-guide", "Scripts": "multiphase/README"},
+        "theory": "methods#18-two-phase-flow-conservative-phase-field",
+        "code": ["algorithms/phase_field", "algorithms/phase_step", "algorithms/refined_phase"],
+        "example": "examples/rising_bubble",
+        "validation": "resources/validation#two-phase-flow"},
+    "Porous media": {
+        "guide": "user-guide/porous-media",
+        "also": {"Tutorial": "scalar-porous-guide#5-porous-media"},
+        "theory": "methods#9-porous-media-brinkmanforchheimer",
+        "example": "examples/porous_channel",
+        "validation": "resources/validation#porous-media"},
+    "Bodies": {
+        "guide": "user-guide/bodies",
+        "below": {"Shapes": "geometry-guide", "On refined grids": "refined-ibm-guide", "On springs": "viv/README"},
+        "theory": "methods#13-immersed-boundary-method-moving-bodies",
+        "code": ["algorithms/ibm", "algorithms/geometry", "algorithms/refined_ibm", "algorithms/momentum_exchange"],
+        "example": "examples/viv_cylinder",
+        "validation": "resources/validation#bodies"},
+    "Dye and grains": {
+        "guide": "user-guide/particles",
+        "code": ["algorithms/particles"],
+        "example": "examples/settling_grains",
+        "validation": "resources/validation#dye-and-grains"},
+    "Grid refinement": {
+        "guide": "user-guide/grid-refinement",
+        "theory": "methods#14-grid-refinement-refinedsolver",
+        "code": ["algorithms/refinement", "algorithms/refined_blocks", "algorithms/level_coupling",
+                 "algorithms/refined_step", "algorithms/refined_follow"],
+        "example": "examples/cylinder_refined",
+        "validation": "resources/validation#grid-refinement"},
+    "ParaView output": {
+        "guide": "user-guide/paraview-output",
+        "theory": "methods#15-output-vtk-files",
+        "code": ["algorithms/vtk", "algorithms/refined_output"]},
+    "Checkpoint and restart": {
+        "guide": "user-guide/checkpoint",
+        "code": ["algorithms/checkpoint"],
+        "example": "examples/long_run"},
+    "Post-processing": {
+        "guide": "user-guide/post-processing",
+        "below": {"Tutorial": "post-guide"},
+        "theory": "methods#19-post-processing",
+        "code": ["algorithms/derivatives", "algorithms/reductions", "algorithms/statistics"],
+        "example": "examples/statistics"},
+    "Adjoint optimization": {
+        "guide": "workflows/adjoint-usage",
+        "below": {"Tutorial": "adjoint-guide"},
+        "code": ["algorithms/adjoint"],
+        "example": "examples/adjoint_shape",
+        "validation": "resources/validation#adjoint-optimization"},
+    "Steady states and stability": {
+        "guide": "workflows/ecs-usage",
+        "below": {"Tutorial": "ecs-guide"},
+        "theory": "methods#17-exact-coherent-structures-newton-arnoldi-continuation",
+        "code": ["algorithms/ecs"],
+        "example": "examples/ecs_couette",
+        "validation": "resources/validation#steady-states-and-stability"}}
+
+# Records of the project and notes for its developers: the search of the site leaves them out.
+NOT_SEARCHED = ["decisions", "feature-catalogue", "baseline", "compressible/design", "release-checklist",
+                "README-site", "home/README"]
+
+
+def topic_line(app, docname, source):
+    """Below the title of each page of a topic: a line with links to its other pages (TOPICS).
+
+    The guide of the topic also gets the menu entries of the longer pages that fold out below it.
+    """
+    def path(page):
+        page, _, section = page.partition("#")
+        folder = os.path.dirname(docname) or "."
+        return os.path.relpath(page, folder).replace(os.sep, "/") + ".md" + (f"#{section}" if section else "")
+
+    for name, topic in TOPICS.items():
+        below, also, code = topic.get("below", {}), topic.get("also", {}), topic.get("code", [None])
+        if docname not in (topic["guide"], *below.values(), *also.values(), *code):
+            continue
+        links = {"Guide": topic["guide"], **below, **also, "Theory": topic.get("theory"), "Code": code[0],
+                 "Example": topic.get("example"), "Validation": topic.get("validation")}
+        line = " ".join(f"**{label}**" if page == docname else f"[{label}]({path(page)})"
+                        for label, page in links.items() if page)
+        text = source[0].split("\n")
+        title = next(i for i, row in enumerate(text) if row.startswith("# "))
+        text[title + 1:title + 1] = ["", ":::{div} lf-topic", f"{name} {line}", ":::"]
+        if below and docname == topic["guide"]:
+            text += ["", "```{toctree}", ":hidden:", ":maxdepth: 1", "",
+                     *(f"{label} <{path(page)[:-3]}>" for label, page in below.items()), "```"]
+        source[0] = "\n".join(text)
+
+
+def leave_out_of_search(app, env):
+    """Mark the pages of NOT_SEARCHED, so that the search index has no words of them."""
+    for page in NOT_SEARCHED:
+        env.metadata[page]["nosearch"] = True
 
 
 def link_files_to_github(app, doctree):
@@ -244,6 +377,8 @@ def docstring_marks(app, what, name, obj, options, lines):
 def setup(app):
     app.connect("builder-inited", write_notebook_pages)
     app.connect("builder-inited", write_combinations)
+    app.connect("source-read", topic_line)
+    app.connect("env-updated", leave_out_of_search)
     # Before Sphinx collects the download links (priority 500).
     app.connect("doctree-read", link_files_to_github, priority=400)
     app.connect("doctree-read", keep_numbers_together)

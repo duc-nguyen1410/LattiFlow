@@ -1,4 +1,4 @@
-# Adjoint and topology optimization in brief
+# Adjoint and topology optimization
 
 ```{image} ../user-guide/adjoint_map.png
 :alt: The loop of an optimization: design, steady flow, gradient from one adjoint solve, better design, with the call of each step, and the quantities that can be changed

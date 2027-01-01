@@ -1,4 +1,4 @@
-# The lattice Boltzmann method in LattiFlow: fundamentals
+# The lattice Boltzmann method: fundamentals
 
 This guide explains the lattice Boltzmann method (LBM) from the ground up, the
 way LattiFlow implements it. It starts from the kinetic theory of gases,

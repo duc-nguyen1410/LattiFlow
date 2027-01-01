@@ -1,4 +1,6 @@
-# Derivatives and vortex criteria — `include/lattiflow/detail/output/derivatives.hpp`
+# Derivatives and vortex criteria
+
+Source: `include/lattiflow/detail/output/derivatives.hpp`
 
 [← index](README.md) · physics: [methods §19](../methods.md#19-post-processing) ·
 reductions: [reductions.md](reductions.md) · spectra, PDFs: [statistics.md](statistics.md) ·
@@ -190,7 +192,7 @@ local, no special stencil at walls.
 ## Using them from a solver
 
 `GridPost::derived_post` (output/grid_post.hpp) resolves the input (a name or
-a user array, see [Post-processing in brief](../user-guide/post-processing.md)) into a `(c, x, y, z)` double buffer and calls
+a user array, see [Post-processing](../user-guide/post-processing.md)) into a `(c, x, y, z)` double buffer and calls
 these functions. Results: `Solver::derived()` (host copy, double) or
 `device_derived()` (device, the solver's precision). `RefinedSolver` computes
 them on the uniform grid of one level ([refined output](refined_output.md)).

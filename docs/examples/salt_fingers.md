@@ -164,7 +164,7 @@ Times measured for this case, with the file that states each.
 |---|---|---|---|---|---|
 | LattiFlow, `python examples/salt_fingers.py` | 8 CPU threads | 256 × 64 | 145 free-fall times | about 40 s | docstring of `examples/salt_fingers.py`, card of the [examples page](index.md) |
 | LattiFlow, `python examples/salt_fingers.py --cells 128` | a CPU (threads not stated) | 512 × 128 | 145 free-fall times | about 6 min | docstring of `examples/salt_fingers.py` |
-| LattiFlow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the Rayleigh–Bénard run | caption in [scalars and buoyancy](../user-guide/scalars.md) |
+| LattiFlow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the Rayleigh–Bénard run | caption in [heat, salt and other scalars](../user-guide/scalars.md) |
 
 ## Run it
 
@@ -227,7 +227,7 @@ problem. *The Physics of Fluids* **1**(2), 102–110.
 
 ## See also
 
-- Guides: [scalars and buoyancy](../user-guide/scalars.md) for `add_scalar`
+- Guides: [heat, salt and other scalars](../user-guide/scalars.md) for `add_scalar`
   and two buoyant scalars; [physical units](../units-guide.md), section 4, for
   equations made dimensionless;
   [equations and their terms](../user-guide/equations.md); the

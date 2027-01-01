@@ -40,9 +40,13 @@ from the Python sources alone and say so.
   links to the repository on GitHub (`link_files_to_github` in `docs/conf.py`).
   They point to `development` while the version has `dev` in it, and to `main` for a
   release. Always write such a link as a relative path.
-- A new guide must be listed in a `toctree` of one of the section pages
-  (`docs/user-guide/index.md`, `docs/workflows/index.md`, ...), otherwise
+- Every page has one place in the menus: a `toctree` of a section page
+  (`docs/user-guide/index.md`, `docs/methodology/index.md`, ...). Without one
   Sphinx warns that it is not included.
+- The pages of a topic (guide, tutorial, theory, code, example, validation) stand together in the
+  table `TOPICS` of `docs/conf.py`. It makes the line with links below the title of these pages,
+  and the longer pages that fold out below the guide in the menu. A new page of a topic goes into
+  that table.
 - `docs/api/generated/` is written by the build and ignored by git.
 - `docs/notebooks/` too: one page per notebook of `notebooks/`, with the results saved in
   it (`write_notebook_pages` in `docs/conf.py`). The build does not run the notebooks.

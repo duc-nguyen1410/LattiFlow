@@ -1,4 +1,6 @@
-# Refined output — `detail/refined/refined_output.hpp`
+# Refined output
+
+Source: `detail/refined/refined_output.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md)
 

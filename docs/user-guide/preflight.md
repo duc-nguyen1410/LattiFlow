@@ -1,4 +1,4 @@
-# Preflight checks
+# Checks before a run
 
 `lattiflow.check(sim)` looks at a simulation before a long run and returns a
 list of findings, each with a suggested fix. It reads values the solver
@@ -101,7 +101,7 @@ All values are in lattice units.
   2 are those of the physical-units front end
   ([Physical units](../units-guide.md)). Above 1 the accuracy falls, and BGK
   bounce-back walls move with tau; `collision="trt"` keeps them in place
-  ([Collision operators](../collision-guide.md)). "Plain BGK" means
+  ([Collision models](../collision-guide.md)). "Plain BGK" means
   `collision="bgk"` without `smagorinsky`. On a refined grid tau differs
   between levels: the smallest (level 0) is checked against the lower limits
   and the largest (finest level) against the upper ones.

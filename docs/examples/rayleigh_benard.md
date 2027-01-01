@@ -142,7 +142,7 @@ Times measured for this case, with the file that states each.
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
 | LattiFlow, `python examples/rayleigh_benard.py` | 8 CPU threads of a workstation that ran other jobs | 256 × 64 | 60 free-fall times | about 30 s | docstring of `examples/rayleigh_benard.py`, card of the [examples page](index.md) |
-| LattiFlow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the salt-finger run | caption in [scalars and buoyancy](../user-guide/scalars.md) |
+| LattiFlow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the salt-finger run | caption in [heat, salt and other scalars](../user-guide/scalars.md) |
 
 ## Run it
 
@@ -206,7 +206,7 @@ Clever, R. M. & Busse, F. H. (1974). Transition to time-dependent convection.
 
 - Guides: [physical units](../units-guide.md), section 4, for equations made
   dimensionless and the two scalings of this problem;
-  [scalars and buoyancy](../user-guide/scalars.md) for `add_scalar`;
+  [heat, salt and other scalars](../user-guide/scalars.md) for `add_scalar`;
   [equations and their terms](../user-guide/equations.md);
   the [post-processing guide](../post-guide.md), section 5, for the forms of the
   Nusselt number; the

@@ -244,11 +244,11 @@ LattiFlow is free software under the [MIT licence](../LICENSE). To cite it, name
 
 Get started <getting-started/index>
 For students <students/index>
-examples/index
-user-guide/index
+User guide <user-guide/index>
+Examples <examples/index>
+Validation <resources/validation>
 Methods <methodology/index>
 API <api/index>
-workflows/index
-developer/index
-resources/index
+Status and news <resources/index>
+Developer <developer/index>
 ```

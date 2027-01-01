@@ -13,7 +13,15 @@ All notable changes to LattiFlow are listed here. The format follows
   fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid;
   the window of a finite-volume scalar, and what a block gets when the grid changes during a run.
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical
-  units has the picture of its topic in five sections.
+  units has the picture of its topic in four sections.
+- Page "Models at a glance" (`docs/user-guide/features.md`, before: "Features at a glance"): one card with a picture and the call for each model.
+
+### Changed
+
+- The site is sorted by topic. The user guide has five groups: set up a case, models, grid and speed, run and look at results, optimize and
+  analyse. The longer tutorials fold out below their topic in the menu, and the Methods pages stand in groups with the same names. A line
+  below the title links the pages of a topic: guide, tutorial, theory, code, example, validation. Validation is in the top menu, and its table
+  is sorted by topic. The search leaves out the records of the project. Every page keeps its address.
 
 ## 0.6.0 (2027-01-01)
 

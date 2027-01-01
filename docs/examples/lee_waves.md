@@ -210,7 +210,7 @@ estimate under [Reference](#reference).
 - Guides: the [source and sponge guide](../source-sponge-guide.md): section
   1.2 for a scalar about a background gradient, section 2 for sponge layers,
   section 4 for this example, section 5 for the tests of both;
-  [scalars and buoyancy](../user-guide/scalars.md);
+  [heat, salt and other scalars](../user-guide/scalars.md);
   [physical units](../units-guide.md), section 4, for the same calls with
   `Simulation`; [bodies](../user-guide/bodies.md) for `add_geometry`.
 - API: {py:class}`lattiflow.Simulation <lattiflow.units.Simulation>`,

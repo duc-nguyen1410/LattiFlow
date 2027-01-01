@@ -1,4 +1,6 @@
-# Streaming — `include/lattiflow/detail/cell/streaming.hpp`
+# Streaming
+
+Source: `include/lattiflow/detail/cell/streaming.hpp`
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision)
 

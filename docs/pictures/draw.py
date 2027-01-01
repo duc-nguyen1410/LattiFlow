@@ -1038,14 +1038,14 @@ def user_guide_map():
          "Grid refinement", "finer cells where they are needed", ""),
         (GREEN, ('sim.add_scalar(kappa, buoyancy=(0, 1), name="T")', "sim.set_body_force((ax, ay))"),
          "Equations and their terms", "one call for each term",
-         "Scalars and buoyancy · Ice · Porous media · Two-phase flow"),
+         "Heat, salt and other scalars · Ice · Porous media · Two-phase flow"),
         (AMBER, ('sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))',
                  'sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)'),
-         "Boundary catalogue", "walls, inlets, outlets, fluxes of a scalar", "Open outlets and moving walls"),
+         "Walls, inlets and outlets", "profiles, pressure, fluxes of a scalar", "Open outlets and moving walls"),
         (RED, ("sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))",),
          "Bodies", "shapes, STL files, on springs, in free fall", "Dye and grains · Shapes on the grid"),
         (SLATE, ("print(lf.check(sim))",),
-         "Preflight checks", "is the setup inside the limits of the method?", ""),
+         "Checks before a run", "is the setup inside the limits of the method?", ""),
         (SLATE, ("run = runner.Runner(sim, stop_time=100.0)",
                  'run.add_output(runner.H5Series("out/flow", ["velocity"]),',
                  "               runner.EveryTime(1.0))", "run.run()"),
@@ -1068,7 +1068,7 @@ def user_guide_map():
             t = say(xp, ym - 0.13, "also:", GREY, 10.5)
             say(xp + size(t)[0] + 0.08, ym - 0.13, more, fs=10.5)
         y -= h + 0.12
-    say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
+    say(xc, 0.44, "The longer tutorials, which derive the methods step by step, fold out below their topic in the menu.", GREY, 10.5)
 
 
 @picture(3.85)

@@ -1,4 +1,4 @@
-# refined_ibm.hpp: immersed bodies on refined grids
+# Immersed bodies on refined grids
 
 Source: `include/lattiflow/detail/refined/refined_ibm.hpp`, hooks in
 `refined_impl.hpp` (`step_level`), `refined_bodies.hpp` (`ibm_forcing`, `add_geometry`) and

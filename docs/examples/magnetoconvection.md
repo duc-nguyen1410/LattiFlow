@@ -259,7 +259,7 @@ Mechanics* **976**, A4.
   background gradient; [equations and their terms](../user-guide/equations.md)
   for the terms of the momentum equation;
   [physical units](../units-guide.md), section 4;
-  [scalars and buoyancy](../user-guide/scalars.md).
+  [heat, salt and other scalars](../user-guide/scalars.md).
 - API: {py:class}`lattiflow.Simulation <lattiflow.units.Simulation>`,
   {py:meth}`add_scalar <lattiflow.units.Simulation.add_scalar>`,
   {py:meth}`set_boundary <lattiflow.units.Simulation.set_boundary>`,

@@ -315,6 +315,6 @@ three are up to you. What goes wrong when the answer is no is on the next page,
 - The [notebooks](../getting-started/student-quickstart.md#3-the-notebooks):
   N01 to N03 in order, then the topic you need.
 - [The LBM guide](../lbm-guide.md): the derivations behind formulas (2) to (5).
-- [Collision operators](../collision-guide.md): what to use instead of BGK, and
+- [Collision models](../collision-guide.md): what to use instead of BGK, and
   when.
 - [Glossary](glossary.md).

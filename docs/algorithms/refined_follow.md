@@ -1,4 +1,6 @@
-# Adaptive refinement — `detail/refined/refined_follow.hpp`, `detail/refined/refined_rebuild.hpp`, `detail/refined/refined_store.hpp`
+# Adaptive refinement
+
+Source: `detail/refined/refined_follow.hpp`, `detail/refined/refined_rebuild.hpp`, `detail/refined/refined_store.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md) · how to use it: [grid refinement guide](../user-guide/grid-refinement.md#adaptive-refinement)
 

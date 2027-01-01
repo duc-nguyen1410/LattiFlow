@@ -1,4 +1,6 @@
-# Two-phase physics of one cell — `include/lattiflow/detail/cell/phase_field.hpp`
+# Two-phase physics of one cell
+
+Source: `include/lattiflow/detail/cell/phase_field.hpp`
 
 [← index](README.md) · physics: [methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)
 

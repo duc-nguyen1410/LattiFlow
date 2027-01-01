@@ -1,4 +1,4 @@
-# Two-phase flow in brief
+# Two-phase flow
 
 ```{image} two_phase_map.png
 :alt: The phase-field equation, the momentum equation and a drop between two walls, with a box at each term that names the call of Solver that sets it

@@ -1,4 +1,4 @@
-# Collision operators in LattiFlow: a user guide
+# Collision models and turbulence
 
 This guide explains the five collision choices of LattiFlow — **BGK**, **TRT**,
 **MRT**, **HRR** and the **Smagorinsky LES** model, which works with the first three — and

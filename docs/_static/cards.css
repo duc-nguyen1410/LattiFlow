@@ -19,3 +19,12 @@
 /* The validation page: a card with a whole figure on white. */
 .bd-content .lf-plot .sd-card-img-top { height: 200px; object-fit: contain; background: #fff; padding: .5rem; }
 .bd-content .lf-plot .sd-card-title { font-size: 1rem; }
+
+/* The page "Models at a glance": a card with a picture over its whole width. */
+.bd-content .lf-model .sd-card-img-top { aspect-ratio: 16 / 9; height: auto; object-fit: cover; padding: 0; }
+.bd-content .lf-model .sd-card-title { font-size: 1rem; }
+
+/* The line below the title of the pages of a topic (topic_line in conf.py). */
+.lf-topic > p { display: flex; flex-wrap: wrap; gap: .1rem 1.1rem; margin: -.3rem 0 1.2rem; padding: .45rem .85rem;
+    color: var(--lf-mute); background: var(--lf-soft); border: 1px solid var(--lf-line); border-radius: .5rem; font-size: .92rem; }
+.lf-topic strong { color: var(--lf-ink); }

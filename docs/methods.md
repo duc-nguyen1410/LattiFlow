@@ -1,4 +1,4 @@
-# LattiFlow numerical methods
+# Numerical methods
 
 This document explains every algorithm in LattiFlow: what equation it solves, the
 formulas, and where the code is. It is written to be read next to the source.

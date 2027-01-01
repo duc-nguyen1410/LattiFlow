@@ -167,7 +167,7 @@ described by a porosity and a permeability per cell, see `sim.add_porous` in
 each with its own porosity, need one call each:
 `sim.add_geometry(shape, porosity=0.4, permeability=50.0)` marks the cells
 whose centre is inside the shape (the rule of the masks above) as a new porous
-zone ([Porous media in brief](user-guide/porous-media.md)).
+zone ([Porous media](user-guide/porous-media.md)).
 
 ## 5. Bodies from STL files
 

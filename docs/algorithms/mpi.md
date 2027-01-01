@@ -1,4 +1,6 @@
-# MPI domain decomposition — `src/mpi.cpp`, `include/lattiflow/detail/uniform/halo.hpp`
+# MPI domain decomposition
+
+Source: `src/mpi.cpp`, `include/lattiflow/detail/uniform/halo.hpp`
 
 [← index](README.md) · uses: [streaming.md](streaming.md), [solver.md](solver.md)
 

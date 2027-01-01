@@ -1,4 +1,6 @@
-# Ice that melts and freezes — `detail/uniform/solver_ice.hpp`, `detail/refined/refined_ice.hpp`
+# Ice that melts and freezes
+
+Source: `detail/uniform/solver_ice.hpp`, `detail/refined/refined_ice.hpp`
 
 `add_ice()` keeps the heat of each cell and gets the temperature and the share of water from it. The flow sees
 ice cells as walls at rest.

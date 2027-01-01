@@ -225,7 +225,7 @@ theory written out under [Reference](#reference).
 
 - Guides: the [source and sponge guide](../source-sponge-guide.md), sections
   1.2 and 1.4, for a scalar about a background gradient;
-  [scalars and buoyancy](../user-guide/scalars.md);
+  [heat, salt and other scalars](../user-guide/scalars.md);
   [physical units](../units-guide.md), section 4, for `add_scalar` and
   equations made dimensionless;
   [equations and their terms](../user-guide/equations.md).

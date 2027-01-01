@@ -1,4 +1,4 @@
-# Post-processing in LattiFlow: a guide
+# Tutorial: post-processing
 
 A simulation gives you populations, density and velocity on a grid. What
 you usually want is something else: a wall shear stress, a vortex to look
@@ -73,7 +73,7 @@ Each figure script writes a CSV (or .npz) file and a PNG next to itself;
 `--plot` redraws the figure without running.
 
 **Units.** With `lf.Simulation` the same calls take metres and seconds and return SI units
-([Post-processing in brief](user-guide/post-processing.md)). This guide uses `lf.Solver`, where
+([Post-processing](user-guide/post-processing.md)). This guide uses `lf.Solver`, where
 everything is in lattice units, $\Delta x = \Delta t = 1$, unless
 you pass a grid spacing `dx`. Derivatives then scale with $1/\Delta x$ and
 integrals with $\Delta x^d$.

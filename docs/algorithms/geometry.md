@@ -1,4 +1,6 @@
-# Bodies: STL meshes and polygons — `src/geometry.cpp`
+# Bodies: STL meshes and polygons
+
+Source: `src/geometry.cpp`
 
 [← index](README.md) · physics: [methods §10](../methods.md#10-bodies-rasterisation-of-stl-meshes-and-polygons) · API: `include/lattiflow/geometry.hpp`
 

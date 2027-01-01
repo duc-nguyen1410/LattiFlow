@@ -239,7 +239,7 @@ Fluid Mechanics* **64**, 97–110.
 
 ## See also
 
-- Guides: [using the adjoint](../workflows/adjoint-usage.md); the
+- Guides: [adjoint optimization](../workflows/adjoint-usage.md); the
   [adjoint guide](../adjoint-guide.md), section 15, for shape sensitivities,
   their checks and the comparison with Pironneau; the
   [algorithm page of the adjoint](../algorithms/adjoint.md).

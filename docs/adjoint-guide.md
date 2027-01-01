@@ -1,4 +1,4 @@
-# The discrete adjoint of the lattice Boltzmann method: a tutorial
+# Tutorial: the discrete adjoint of the lattice Boltzmann method
 
 This guide teaches how to compute **gradients of an LBM simulation with respect
 to many parameters at once**, the basis of shape and topology optimization,

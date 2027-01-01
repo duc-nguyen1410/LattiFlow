@@ -134,23 +134,28 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
 
 @media (max-width: 575.98px) {
     .bd-footer .bd-footer__inner { flex-direction: column; align-items: flex-start; }
+    .bd-article :is(p, li):not(td *) code .pre { white-space: normal; overflow-wrap: anywhere; }     /* a file name longer than the line */
 }
 @media (max-width: 960px) {
     .bd-header .bd-header__inner, .bd-footer .bd-footer__inner { padding-inline: 16px; }
     .bd-sidebar-primary { padding-left: 1rem; }
 }
 
-/* With the version menu the bar needs 1180 px. Below that: smaller gaps, and the search as an icon. */
-@media (min-width: 960px) and (max-width: 1199.98px) {
+/* With the version menu the bar needs 1252 px, and a scroll bar 17. Below that: smaller gaps, and the search as an icon. */
+@media (min-width: 960px) and (max-width: 1279.98px) {
     .bd-header .bd-header__inner { padding-inline: 16px; }
     .bd-header .navbar-header-items, .bd-header .navbar-header-items__end { column-gap: .4rem; padding-left: 0; }
     .bd-header ul.navbar-nav { gap: 0; }
     .bd-header ul.navbar-nav li .nav-link, .bd-header ul.navbar-nav .dropdown-toggle, .bd-header .version-switcher__button { font-size: 13.8px; }
     .bd-header .search-button__default-text { display: none; }
 }
-@media (min-width: 960px) and (max-width: 1045px) {     /* pages with a side bar have one more button */
+@media (min-width: 960px) and (max-width: 1085px) {     /* pages with a side bar have one more button */
     .bd-header ul.navbar-nav > li.nav-item > .nav-link { margin-inline: 3px; }
     .bd-header .navbar-icon-links { display: none; }
+}
+@media (min-width: 960px) and (max-width: 1012px) {
+    .bd-header ul.navbar-nav > li.nav-item > .nav-link { margin-inline: 1px; }
+    .bd-header ul.navbar-nav li .nav-link, .bd-header ul.navbar-nav .dropdown-toggle, .bd-header .version-switcher__button { font-size: 13px; }
 }
 /* The menu on a phone: the version menu, the light and dark switch and the link to GitHub fit in one row. */
 .bd-sidebar-primary .version-switcher__button { font-size: 14px; }

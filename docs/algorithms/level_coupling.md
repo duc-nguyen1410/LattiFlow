@@ -1,4 +1,6 @@
-# Level coupling — `detail/refined/refined_moments.hpp`, `detail/refined/level_coupling.hpp`
+# Level coupling
+
+Source: `detail/refined/refined_moments.hpp`, `detail/refined/level_coupling.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver)
 

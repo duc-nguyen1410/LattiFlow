@@ -1,4 +1,4 @@
-# Exact coherent structures in brief
+# Steady states and stability (exact coherent structures)
 
 ```{image} ../user-guide/ecs_map.png
 :alt: First guess, steady state by Newton and stability by Arnoldi with the call of each step, and a diagram of stable and unstable states followed in a parameter

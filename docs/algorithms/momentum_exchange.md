@@ -1,4 +1,6 @@
-# Force and torque on walls — `include/lattiflow/detail/uniform/momentum_exchange.hpp`
+# Force and torque on walls
+
+Source: `include/lattiflow/detail/uniform/momentum_exchange.hpp`
 
 [← index](README.md) · physics: [methods §12](../methods.md#12-force-and-torque-by-momentum-exchange)
 

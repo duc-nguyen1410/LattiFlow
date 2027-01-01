@@ -1,4 +1,6 @@
-# Velocity sets — `include/lattiflow/detail/cell/stencils.hpp`
+# Velocity sets
+
+Source: `include/lattiflow/detail/cell/stencils.hpp`
 
 [← index](README.md) · physics: [methods §2](../methods.md#2-velocity-sets)
 

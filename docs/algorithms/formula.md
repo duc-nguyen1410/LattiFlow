@@ -1,4 +1,6 @@
-# Functions of the user in every cell — `include/lattiflow/detail/formula/`
+# Functions of the user in every cell
+
+Source: `include/lattiflow/detail/formula/`
 
 A reaction, a viscosity, a force or a source can be a Python function
 ([write your own terms](../user-guide/own-terms.md)). This page explains how such a function

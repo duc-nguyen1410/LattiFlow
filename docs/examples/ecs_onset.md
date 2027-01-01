@@ -104,7 +104,7 @@ and Chandrasekhar (1961) for this value, listed under
 
 | Quantity | Grid | LattiFlow | Linear theory | Difference | Number from |
 |---|---|---|---|---|---|
-| growth rate at Ra = 1500, in $\kappa / H^2$ | 32 × 16, the default | −1.715 | −1.6370 | −0.078 | printed output in [ECS in brief](../workflows/ecs-usage.md) |
+| growth rate at Ra = 1500, in $\kappa / H^2$ | 32 × 16, the default | −1.715 | −1.6370 | −0.078 | printed output in [Steady states and stability](../workflows/ecs-usage.md) |
 | growth rate at Ra = 1900, in $\kappa / H^2$ | 32 × 16 | +1.354 | +1.4353 | −0.081 | the same |
 | Rayleigh number of zero growth, line through the two rates | 32 × 16 | 1724 | 1707.92 | +0.9 % | the same |
 | the same, from five Rayleigh numbers with `docs/ecs/onset_rbc.py` | 32 × 16 | 1718.6 | 1707.92 | +0.62 % | [ECS guide, section 4.7](../ecs-guide.md#47-validation) |
@@ -168,7 +168,7 @@ python examples/ecs_onset.py
 The docstring names no longer run. The longer script for the same box prints
 the growth rate at several Rayleigh numbers, the critical one, and the
 convection roll at Ra = 2500 by Newton (about a minute on a GPU,
-[ECS in brief](../workflows/ecs-usage.md)):
+[Steady states and stability](../workflows/ecs-usage.md)):
 
 ```bash
 python examples/ecs_rbc_validation.py --H 16
@@ -208,10 +208,10 @@ problem. *The Physics of Fluids* **1**(2), 102–110.
 
 ## See also
 
-- Guides: [exact coherent structures in brief](../workflows/ecs-usage.md) for
+- Guides: [steady states and stability](../workflows/ecs-usage.md) for
   the order of the calls; the [ECS guide](../ecs-guide.md) for the flow map
   (section 2), Newton–Krylov (section 3), Arnoldi (section 4) and this
-  validation (section 4.7); [scalars and buoyancy](../user-guide/scalars.md)
+  validation (section 4.7); [heat, salt and other scalars](../user-guide/scalars.md)
   for the buoyancy force.
 - API: {py:mod}`lattiflow.ecs`, {py:class}`lattiflow.ecs.FlowMap`,
   {py:func}`lattiflow.ecs.newton`, {py:func}`lattiflow.ecs.stability`,

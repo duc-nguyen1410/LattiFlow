@@ -1,4 +1,6 @@
-# A scalar on finer cells than the flow — `detail/uniform/solver_fine_scalar.hpp`
+# A scalar on finer cells than the flow
+
+Source: `detail/uniform/solver_fine_scalar.hpp`
 
 `add_scalar(D, scheme="weno5", finer=2)` (or 4) puts one [finite-volume scalar](weno_scalar.md) on cells $r$ times finer in
 each direction than those of the flow. Salt diffuses about 100 times more slowly than heat, so its layers are about 10

@@ -1,4 +1,4 @@
-# Exact coherent structures with the lattice Boltzmann method: a guide
+# Tutorial: exact coherent structures with the lattice Boltzmann method
 
 This guide explains how LattiFlow finds **exact coherent structures** (ECS):
 steady states, travelling waves and periodic orbits of a flow, stable or
@@ -18,7 +18,7 @@ stepping.
 
 Short versions of this material: [methods §17](methods.md#17-exact-coherent-structures-newton-arnoldi-continuation),
 [algorithms/ecs.md](algorithms/ecs.md) and
-[Exact coherent structures in brief](workflows/ecs-usage.md). The
+[Steady states and stability](workflows/ecs-usage.md). The
 algorithms are a serial port of `ecs_core` in
 [DECS](https://github.com/duc-nguyen1410/decs); parameter names and defaults
 follow DECS.
@@ -1067,7 +1067,7 @@ mode, against the envelope $e^{\operatorname{Re}\lambda\,t}$ from Arnoldi.*
 spectral-element code [nekecs](https://github.com/duc-nguyen1410/nekecs) on
 the same domain: recirculation length 6.35 D (nekecs 6.19 D, +2.6 %), leading
 eigenvalue $0.1242 \pm 0.7311i$ U/D against $0.1270 \pm 0.7407i$ (growth
-−2.2 %, frequency −1.3 %) ([Exact coherent structures in brief](workflows/ecs-usage.md)). The shedding
+−2.2 %, frequency −1.3 %) ([Steady states and stability](workflows/ecs-usage.md)). The shedding
 orbit (`examples/ecs_cylinder_orbit.py`, §3.7) has period 5.9995 D/U against
 5.9842 (0.26 %).
 

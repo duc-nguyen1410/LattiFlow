@@ -66,7 +66,7 @@ second order in time. Half of the force of one step belongs to the velocity.
 [LBM guide, section 7](../lbm-guide.md#7-forces-the-guo-scheme).
 
 **HRR.** Hybrid recursive regularized collision: more robust than BGK close to
-$\tau = \tfrac12$. [Collision operators](../collision-guide.md).
+$\tau = \tfrac12$. [Collision models](../collision-guide.md).
 
 **Immersed boundary method (IBM).** A body represented by points that push on
 the fluid, used for moving bodies.
@@ -81,7 +81,7 @@ density are 1. `Solver` uses them; `Simulation` converts from and to yours.
 
 **LES, Smagorinsky.** A model for turbulence that the grid does not resolve: it
 adds viscosity where the flow is strongly sheared. `smagorinsky=0.17`.
-[Collision operators](../collision-guide.md).
+[Collision models](../collision-guide.md).
 
 **Link.** The line from a cell to a neighbour along one of the velocities
 $\mathbf c_i$. Bounce-back works link by link.
@@ -98,7 +98,7 @@ momentum that the populations hand over when they bounce back. No gradient at
 the surface is needed. Notebook N06.
 
 **MRT.** Multiple-relaxation-time collision: different quantities relax at
-different rates. [Collision operators](../collision-guide.md).
+different rates. [Collision models](../collision-guide.md).
 
 **Nusselt number.** The heat that crosses a layer divided by what conduction
 alone would carry. Notebook N04.
@@ -123,7 +123,7 @@ velocity $\mathbf c_i$. Also called distribution functions.
 
 **Preflight check.** `lattiflow.check(sim)`: looks at relaxation time, Mach
 number, grid and memory before a run.
-[Preflight checks](../user-guide/preflight.md).
+[Checks before a run](../user-guide/preflight.md).
 
 **Reference velocity, reference length.** The values given as `ref_velocity` and
 `ref_length`. They fix the units of the run. The velocity should be the largest

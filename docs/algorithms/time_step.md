@@ -1,4 +1,6 @@
-# One time step — `detail/cell/flow_cell.hpp`, `detail/uniform/time_step.hpp`
+# One time step
+
+Source: `detail/cell/flow_cell.hpp`, `detail/uniform/time_step.hpp`
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision)
 

@@ -1,4 +1,4 @@
-# Scalars and buoyancy in brief
+# Heat, salt and other scalars
 
 Temperature, salinity, concentration, dye.
 

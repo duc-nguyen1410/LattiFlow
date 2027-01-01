@@ -1,4 +1,6 @@
-# Equilibrium — `include/lattiflow/detail/cell/equilibrium.hpp`
+# Equilibrium
+
+Source: `include/lattiflow/detail/cell/equilibrium.hpp`
 
 [← index](README.md) · physics: [methods §1](../methods.md#1-the-lattice-boltzmann-method), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 

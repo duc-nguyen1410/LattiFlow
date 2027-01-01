@@ -1,4 +1,6 @@
-# Reductions, diagnostics and time averages — `include/lattiflow/detail/output/reductions.hpp`
+# Reductions, diagnostics and time averages
+
+Source: `include/lattiflow/detail/output/reductions.hpp`
 
 [← index](README.md) · physics: [methods §19](../methods.md#19-post-processing) ·
 operators: [derivatives.md](derivatives.md) · spectra, PDFs: [statistics.md](statistics.md) ·
@@ -64,7 +66,7 @@ $\Delta V = \Delta x^{d}$ (`options.dx`), sums over the region $\mathcal R$:
 | `surface_integral` | $\sum f_c\,\Delta x^{d-1}$ over the plane `index` normal to `axis` |
 
 $|f|$ is the magnitude over components. The field is a name or an array
-(see [Post-processing in brief](../user-guide/post-processing.md)); a name such as `"vorticity"` is computed first
+(see [Post-processing](../user-guide/post-processing.md)); a name such as `"vorticity"` is computed first
 ([derivatives.md](derivatives.md)). Python: `integrate`, `mean`, `norm(ord)`,
 `rms`, `max`, `min`, `plane_average`, `surface_integral`, `flux_through`,
 each with `region=` a box `((x0, y0), (x1, y1))` or a mask.

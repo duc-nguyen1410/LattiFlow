@@ -146,7 +146,7 @@ Stommel, H. (1949). Trajectories of small bodies sinking slowly through convecti
 
 - Guides: [dye and grains](../user-guide/particles.md) for `add_particles`, its range and its limits;
   [particles in the flow](../algorithms/particles.md) for the forces that are kept and left out, with references;
-  [scalars and buoyancy](../user-guide/scalars.md) for the convection.
+  [heat, salt and other scalars](../user-guide/scalars.md) for the convection.
 - API: {py:meth}`add_particles <lattiflow.units.Simulation.add_particles>`,
   {py:meth}`set_gravity <lattiflow.units.Simulation.set_gravity>`,
   {py:class}`Particles <lattiflow.particles.Particles>`.

@@ -1,4 +1,6 @@
-# ParaView output — `src/vtk.cpp`
+# ParaView output
+
+Source: `src/vtk.cpp`
 
 [← index](README.md) · details: [methods §15](../methods.md#15-output-vtk-files) · API: `include/lattiflow/vtk.hpp`
 

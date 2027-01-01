@@ -1,4 +1,6 @@
-# Exact coherent structures — `python/lattiflow/ecs.py`
+# Exact coherent structures
+
+Source: `python/lattiflow/ecs.py`
 
 [← index](README.md) · details: [methods §17](../methods.md#17-exact-coherent-structures-newton-arnoldi-continuation) · examples: `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py`
 

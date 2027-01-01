@@ -1,4 +1,6 @@
-# Spectra, PDFs and time series — `python/lattiflow/post.py`
+# Spectra, PDFs and time series
+
+Source: `python/lattiflow/post.py`
 
 [← index](README.md) · operators: [derivatives.md](derivatives.md) ·
 integrals, Nusselt, time averages: [reductions.md](reductions.md) ·

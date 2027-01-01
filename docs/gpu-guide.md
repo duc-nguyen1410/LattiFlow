@@ -1,4 +1,4 @@
-# LattiFlow on GPUs and CPUs: a performance guide
+# GPUs and CPUs: a performance guide
 
 This guide explains how LattiFlow runs on a GPU and on CPU cores, and how
 fast. It covers:

@@ -348,7 +348,7 @@ yet.
 
 - Examples: [melting ice](../examples/melting_ice.md) above warm water, fresh or salty, and [ice in a
   current](../ice/ice_current.md).
-- [Scalars and buoyancy](scalars.md) for the temperature and the salinity, and
+- [Heat, salt and other scalars](scalars.md) for the temperature and the salinity, and
   [ready formulas for the sea](ready-formulas.md#the-sea-surface-ocean).
 - API: [`add_ice`](#lattiflow.units.Simulation.add_ice),
   [`liquid_fraction`](#lattiflow.units.Simulation.liquid_fraction),

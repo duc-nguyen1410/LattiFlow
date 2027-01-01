@@ -1,4 +1,6 @@
-# Discrete adjoint — `detail/adjoint/adjoint_cell.hpp`, `adjoint_step.hpp`, `adjoint_solver.hpp`, `unsteady_adjoint.hpp`, `shape_adjoint.hpp`
+# Discrete adjoint
+
+Source: `detail/adjoint/adjoint_cell.hpp`, `adjoint_step.hpp`, `adjoint_solver.hpp`, `unsteady_adjoint.hpp`, `shape_adjoint.hpp`
 
 [← index](README.md) · theory: [adjoint guide](../adjoint-guide.md) · use: [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
 

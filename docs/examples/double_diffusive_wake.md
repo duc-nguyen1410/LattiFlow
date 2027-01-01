@@ -321,7 +321,7 @@ The page uses no value from the literature.
 
 - Guides: [source terms and sponge layers](../source-sponge-guide.md) for the
   background gradients and `sponge_ramp`;
-  [scalars and buoyancy](../user-guide/scalars.md);
+  [heat, salt and other scalars](../user-guide/scalars.md);
   [grid refinement](../user-guide/grid-refinement.md);
   [equations and their terms](../user-guide/equations.md); the algorithm pages
   on the [WENO5-Z scalar](../algorithms/weno_scalar.md) and the

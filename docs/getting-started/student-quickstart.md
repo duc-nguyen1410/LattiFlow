@@ -123,7 +123,7 @@ python run_notebooks.py N01 N02      # without a name: all seven
 
 A lattice Boltzmann run has three numbers that decide whether the result can
 be trusted. `print(sim)` shows the first two; `lattiflow.check(sim)` tests all
-three and proposes a fix ([Preflight checks](../user-guide/preflight.md)).
+three and proposes a fix ([Checks before a run](../user-guide/preflight.md)).
 
 | Number | What it is | Keep it |
 |---|---|---|
@@ -159,7 +159,7 @@ The derivation is in the
 - [Running a simulation](../user-guide/running.md): schedules, output files
   and checkpoints for longer runs.
 - [Plotting](../viz-guide.md): the functions of `lattiflow.viz`.
-- [The lattice Boltzmann method in LattiFlow](../lbm-guide.md): the method
+- [The lattice Boltzmann method: fundamentals](../lbm-guide.md): the method
   from the Boltzmann equation to the Navier–Stokes equations.
 - [Examples](../examples/index.md): scripts for more flows, with a GPU when
   you have one ([Installation](installation.md)).

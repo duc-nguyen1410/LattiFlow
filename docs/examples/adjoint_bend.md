@@ -245,7 +245,7 @@ pages from memory, as the guide notes).
 
 ## See also
 
-- Guides: [using the adjoint](../workflows/adjoint-usage.md); the
+- Guides: [adjoint optimization](../workflows/adjoint-usage.md); the
   [adjoint guide](../adjoint-guide.md), sections 8 and 9 for steady problems
   and topology optimization, section 12 for the calls and the double pipe;
   the [algorithm page of the adjoint](../algorithms/adjoint.md).

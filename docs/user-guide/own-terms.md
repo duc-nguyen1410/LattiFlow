@@ -238,7 +238,7 @@ of the weight left in, the density changes by 16 %. With the whole weight the ru
 write `T - 0.5`, not `T`, for a temperature from 0 to 1.
 
 A run warns once when the constant part changes the density by more than 5 %, and says what to subtract
-([preflight checks](preflight.md)).
+([checks before a run](preflight.md)).
 
 For a density that is a straight line in the temperature take [`buoyancy=`](equations.md#terms-of-the-momentum-equation) of
 `add_scalar`. For fresh water and seawater as they are, take [`ocean.buoyancy`](ready-formulas.md#the-sea-surface-ocean).
@@ -336,7 +336,7 @@ A reaction adds 31 % on the GPU, and 9 % as a ready law of `lf.reactions` (`deca
 ## When the run becomes unstable
 
 - **Call `print(lf.check(sim))` first.** It names the values that are out of range
-  ([preflight checks](preflight.md)).
+  ([checks before a run](preflight.md)).
 - **The term is too fast for the time step.** Keep the largest rate times `sim.units.dt`
   below 0.2; the error of a reaction is then below 1 %. Above 1 the run warns once, and a
   decay above 2 blows up. More `cells` or a smaller `lattice_velocity` (default 0.05) make

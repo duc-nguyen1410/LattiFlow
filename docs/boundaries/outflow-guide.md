@@ -27,7 +27,7 @@ The code is in `include/lattiflow/detail/cell/boundary.hpp` (short reference:
 ```
 
 *The four kinds of open outlet at a glance. This guide is about the third one, the convective
-outflow; the others are in the [boundary catalogue](boundary-guide.md#5-zero-gradient-outlet-and-pressure-inlet)
+outflow; the others are in the [walls, inlets and outlets](boundary-guide.md#5-zero-gradient-outlet-and-pressure-inlet)
 and in [methods §6](../methods.md#6-boundary-conditions). Click the picture to enlarge it.*
 
 **Contents**

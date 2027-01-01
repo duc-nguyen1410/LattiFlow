@@ -244,7 +244,7 @@ The page uses no value from the literature.
 - Guides: the [GPU guide](../gpu-guide.md) for what limits the speed;
   [GPU and MPI](../getting-started/gpu-mpi.md) for the build and the memory a
   grid needs; the [performance page](../resources/performance-details.md);
-  [scalars and buoyancy](../user-guide/scalars.md).
+  [heat, salt and other scalars](../user-guide/scalars.md).
 - Related: [flow past a cylinder](cylinder.md);
   [Rayleigh–Bénard convection](rayleigh_benard.md);
   [salt fingers](salt_fingers.md).

@@ -1,44 +1,27 @@
-# Resources
+# Status and news
 
-Project records:
-
-- [Feature status](../feature-status.md): which features are stable, which
-  are experimental, and what is not included.
-- [Changelog](changelog.md): the changes that alter results.
-- [Decision log](../decisions.md): the decisions on scope and design.
-- [Known issues and limits](../known-issues.md), with the test or guide for
-  each.
-- [Baseline](../baseline.md): test counts and run times of the present code.
-- [Feature catalogue](../feature-catalogue.md): for each feature, the test or
-  script that validates it.
-
-Results:
-
-- [Validation](validation.md): every validation case with its reference and
-  result.
+- [Feature status](../feature-status.md): which features are stable, which are experimental, and what is not
+  included.
+- [Known issues and limits](../known-issues.md), with the test or guide for each.
 - [Performance](performance.md): speed of the releases on a GPU and a CPU.
 - [More speed measurements](performance-details.md): single features and other computers.
-
-Also:
-
-- The guides as one PDF:
-  [Lattiflow_documentation.pdf](../Lattiflow_documentation.pdf).
+- [Changelog](changelog.md): what each version added, changed and repaired.
 - [Roadmap](roadmap.md): what is done and the next steps of each line.
 - [Logo](logo.md): the LattiFlow logo and icon to download, as SVG and PNG.
+- The guides as one PDF: [Lattiflow_documentation.pdf](../Lattiflow_documentation.pdf).
+
+Comparisons with published results are on the page [Validation](validation.md). The records of the project
+(decisions, audits, design notes) are on the page [Developer](../developer/index.md).
 
 ```{toctree}
 :hidden:
 :maxdepth: 1
 
 Feature status <../feature-status>
-changelog
-Decision log <../decisions>
 Known issues and limits <../known-issues>
-Baseline <../baseline>
-Feature catalogue <../feature-catalogue>
-validation
-performance
-performance-details
-roadmap
-logo
+Performance <performance>
+More speed measurements <performance-details>
+Changelog <changelog>
+Roadmap <roadmap>
+Logo <logo>
 ```

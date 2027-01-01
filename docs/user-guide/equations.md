@@ -121,7 +121,7 @@ says so.
 | surface of [ice that melts slowly](ice.md#flat-ice-that-melts-slowly): $T = T_m(S)$, the heat from the water melts the ice, the meltwater has no salt | `sim.add_ice("y+", temperature="T", salt="S", latent_heat=L, melting_point=f)` |
 
 With several scalars, give the values by name: `scalar={"T": 1.0, "S": 0.0}`. All
-kinds and their accuracy: [boundary catalogue](../boundaries/boundary-guide.md).
+kinds and their accuracy: [walls, inlets and outlets](../boundaries/boundary-guide.md).
 Bodies in the flow: [bodies](bodies.md), also [warm ones](scalars.md#a-shape-that-is-warm-or-gives-heat).
 
 ## Initial conditions
@@ -199,7 +199,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
 
 Where each term works (regular grid, refined grid, MPI, CPU and GPU):
-[features at a glance](features.md). Two-phase flow and porous media have their own
+[models at a glance](features.md). Two-phase flow and porous media have their own
 pages, each with a picture like the ones above: [two-phase](two-phase.md),
 [porous media](porous-media.md). Formulas and
 accuracy of sources, sponge, drag and rotation:
