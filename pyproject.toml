@@ -10,7 +10,7 @@ readme = "readme.md"
 requires-python = ">=3.10"
 dependencies = ["numpy"]
 license = {text = "MIT"}
-authors = [{name = "Duc Nguyen"}]
+authors = [{name = "Van Duc Nguyen"}]
 keywords = ["lattice Boltzmann", "computational fluid dynamics", "GPU", "Kokkos"]
 classifiers = [
   "Development Status :: 4 - Beta",
