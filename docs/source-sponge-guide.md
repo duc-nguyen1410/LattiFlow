@@ -614,6 +614,16 @@ What the numbers say:
 
 ## 8. Wind and waves on a flat surface
 
+```{image} pictures/wind_and_waves.png
+:alt: Left: below waves three parcels of water circle and drift along, most near the surface. Middle: a flat surface with arrows for the wind above it and the profile of the drift below. Right: rolls that turn against each other, with water sinking below lines of foam
+:width: 100%
+:target: _images/wind_and_waves.png
+```
+
+*Left: waves move the water along, most near the surface (the Stokes drift). Middle: the solver gets a flat surface, the
+stress of the wind and this drift. Right: rolls that grow when wind and waves are strong enough (§8.6). A sketch, not a
+computed flow. Click the picture to enlarge it.*
+
 Two inputs of `Simulation` for a layer of water under a flat surface, on a
 uniform or a refined grid (§8.7): the stress of the wind on a free-slip face, and the Stokes drift
 of the surface waves (Craik-Leibovich equations). The surface itself stays

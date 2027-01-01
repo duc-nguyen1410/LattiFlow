@@ -3834,6 +3834,71 @@ def scalar_levels():
     arrow((7.78, 2.60), (8.02, 2.60), INK, lw=1.8)
 
 
+@picture(4.55)
+def wind_and_waves():
+    """The Stokes drift of surface waves, the flat surface that stands for them, and the rolls that wind and waves make together
+    (section 8 of source-sponge-guide.md). A sketch, not a computed flow."""
+    band(0.15, 4.40, "Wind and waves on a flat surface")
+    w, low, top = 3.55, 1.45, 3.05                               # a panel, the bottom and the surface of the water
+    for x, colour, title, *lines in (
+            (0.40, BLUE, "1  Waves carry water along", "A parcel of water circles, but the circle", "does not close: it drifts with the waves."),
+            (4.22, GREEN, "2  What the solver gets", "The surface stays flat. The waves are", "there only through their drift."),
+            (8.05, AMBER, "3  Wind and waves make rolls", "Langmuir cells, seen along the wind.", "Water sinks below the lines of foam.")):
+        ax.add_patch(FancyBboxPatch((x, 0.40), w, 3.45, zorder=1, fc=tint(colour, 0.05), ec=colour, lw=1.6, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + w / 2, 3.60, title, INK, 12.5, ha="center", weight="bold")
+        say(x + w / 2, 1.05, lines[0], GREY, 10.8, ha="center")
+        say(x + w / 2, 0.76, lines[1], GREY, 10.8, ha="center")
+    k, a = 1.15, 0.20                                            # the wave number per inch and the height of the waves
+    drift = lambda d: np.exp(-2 * k * d)                         # the drift at the depth d, 1 at the surface
+
+    x0, x1 = 0.60, 3.75                                          # 1: the waves and three parcels of water
+    s = np.linspace(x0, x1, 300)
+    surface = top - 0.10 + a * 0.75 * np.cos(2 * np.pi * (s - x0) / 1.05)
+    ax.fill_between(s, low, surface, color=tint(BLUE, 0.16), lw=0, zorder=2)
+    ax.plot(s, surface, color=BLUE, lw=1.8, zorder=4)
+    for d in (0.46, 0.90, 1.32):
+        angle = np.linspace(0, 6 * np.pi, 400)
+        r, go = 1.05 * a * np.exp(-k * (d - 0.46)), 0.48 * drift(d - 0.46)
+        px = 0.98 + go * angle / (2 * np.pi) + r * np.sin(angle)
+        py = top - 0.10 - d + r * np.cos(angle)
+        ax.plot(px, py, color=INK, lw=1.3, zorder=5)
+        ax.plot(px[0], py[0], "o", color=INK, ms=4, zorder=6)
+        arrow((2.75, top - 0.10 - d), (2.75 + 0.95 * drift(d - 0.46) + 0.06, top - 0.10 - d), BLUE, lw=2.2)
+    say(3.02, top - 0.10 - 0.69, "drift", BLUE, 11, ha="left", weight="bold")
+
+    x0, x1 = 4.42, 7.57                                          # 2: a box of water with the wind and the drift
+    ax.add_patch(Rectangle((x0, low), x1 - x0, top - low, fc=tint(BLUE, 0.16), ec="none", zorder=2))
+    ax.plot([x0, x1], [top, top], color=BLUE, lw=2.2, zorder=4)
+    for i in range(4):
+        arrow((x0 + 0.12 + 0.42 * i, top + 0.14), (x0 + 0.46 + 0.42 * i, top + 0.14), GREEN, lw=2.0)
+    say(x1, top + 0.16, "wind:  stress=", GREEN, 10.3, ha="right", **MONO)
+    z = np.linspace(0, top - low, 100)
+    ax.plot([x0 + 0.35] * 2, [low, top], color=GREY, lw=1.0, zorder=4)
+    ax.plot(x0 + 0.35 + 1.15 * drift(z), top - z, color=BLUE, lw=2.0, zorder=5)
+    for d in (0.02, 0.22, 0.45, 0.72, 1.05):
+        arrow((x0 + 0.35, top - d), (x0 + 0.35 + 1.15 * drift(d), top - d), BLUE, lw=1.3)
+    say(x0 + 1.15, low + 0.62, r"$u_s(z)$", BLUE, 15, ha="left")
+    say(x1 - 0.08, low + 0.25, "set_stokes_drift()", BLUE, 10.3, ha="right", **MONO)
+
+    x0, x1 = 8.25, 11.40                                         # 3: four rolls, the wind towards the reader
+    ax.add_patch(Rectangle((x0, low), x1 - x0, top - low, fc=tint(BLUE, 0.16), ec="none", zorder=2))
+    ax.plot([x0, x1], [top, top], color=BLUE, lw=2.2, zorder=4)
+    e, mid, high = (x1 - x0) / 4, (low + top) / 2, (top - low) / 2
+    t = np.linspace(0.12 * np.pi, 1.90 * np.pi, 200)
+    for i in range(4):
+        turn = 1 if i % 2 == 0 else -1                           # neighbours turn against each other
+        cx = x0 + e * (i + 0.5)
+        for f in (0.42, 0.82):
+            px, py = cx + turn * f * e / 2 * np.sin(t), mid + f * high * np.cos(t)
+            ax.plot(px, py, color=AMBER, lw=1.7, zorder=5)
+            arrow((px[-2], py[-2]), (px[-1], py[-1]), AMBER, lw=1.7)
+    for i in (1, 3):
+        ax.add_patch(Rectangle((x0 + e * i - 0.10, top - 0.03), 0.20, 0.08, fc="white", ec=INK, lw=0.9, zorder=8))
+        arrow((x0 + e * i, top - 0.10), (x0 + e * i, low + 0.28), INK, lw=1.5)
+    say(x0 + e, top + 0.20, "foam", INK, 10.5, ha="center")
+    say(x0 + 3 * e, top + 0.20, "foam", INK, 10.5, ha="center")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]
