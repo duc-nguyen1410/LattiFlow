@@ -388,6 +388,15 @@ $$
 
 (the buoyancy terms are explained in §8, the IBM field in §13).
 
+```{image} pictures/force_path.png
+:alt: Four boxes, a uniform body force, the buoyancy of each scalar, a force for each cell and immersed bodies, add up to the body force of a cell. A plain cell uses it as it is, a sponge layer and a porous zone add a drag that depends on the velocity. Half of the force goes into the velocity, the other half into the collision
+:width: 100%
+:target: _images/force_path.png
+```
+
+*What adds up to the force of a cell, and the two places where it enters the step. Click the picture to
+enlarge it.*
+
 **Code:** `Forcing` and `guo_force()` in `forcing.hpp`; `collide()` in `collision.hpp`.
 
 Why the half force is needed, with a derivation: [lbm-guide.md §7](lbm-guide.md#7-forces-the-guo-scheme).
@@ -1616,6 +1625,15 @@ solves $(DF^T - I)\,\delta x = x - F^T(x)$ (Viswanath 2007):
   actual / predicted reduction: doubled above 0.75 (step on the boundary),
   halved below 0.25.
 
+```{image} pictures/newton_step.png
+:alt: A plane of states. A run of T steps from the state x ends at another point, and the gap between them is b. Small changes of x, each with its own run, show how the gap changes. The step goes to a new x closer to the steady state and is not longer than the radius r
+:width: 100%
+:target: _images/newton_step.png
+```
+
+*One Newton step in the space of states: the residual, the Krylov vectors, and the step inside the trust
+region. Click the picture to enlarge it.*
+
 **Periodic orbits** solve $x = F^T(x)$ with the period $T$ unknown. $T$ is a
 real number of steps: with $n_0$ odd and $T - n_0 \in [2, 4)$, $F^T(x)$ is the
 cubic through $F^{n_0}(x), F^{n_0+2}(x), F^{n_0+4}(x), F^{n_0+6}(x)$ at $T$ (error
@@ -1712,6 +1730,15 @@ and extra time-derivative terms; LattiFlow uses the Fakhari et al. (2017)
 form. Derivations, parameter choice and runnable checks:
 [multiphase-guide.md](multiphase-guide.md).
 
+```{image} pictures/phase_interface.png
+:alt: Left, a heavy drop on a grid of cells with a blurred edge. Right, the phase field along a cut through the edge: it rises from 0 in the light fluid to 1 in the heavy fluid, and from 0.12 to 0.88 over the width W of 4 cells
+:width: 100%
+:target: _images/phase_interface.png
+```
+
+*The layer between the two fluids on the grid, and $\phi$ along a cut through it. Click the picture to enlarge
+it.*
+
 **Interface (conservative Allen–Cahn).**
 
 $$
@@ -1720,8 +1747,18 @@ $$
 
 The counter term keeps the profile $\phi = ½ + ½\tanh(2d/W)$ ($d$: signed
 distance to the interface) against diffusion, and the equation conserves
-$\int\phi$ exactly. Lattice Boltzmann form, on the flow lattice (D2Q9, D3Q19,
-D3Q27):
+$\int\phi$ exactly.
+
+```{image} pictures/interface_balance.png
+:alt: Three plots of the phase across the interface, from 0 to 1. With diffusion alone the layer gets wider. With the second flux alone it becomes a sharp step. With both it stays as it was, with the width W
+:width: 100%
+:target: _images/interface_balance.png
+```
+
+*Solutions of this equation in one dimension, without a flow: the start (dashed), and the layer after 0.05 and
+0.25 of the time $W^2/M$. Click the picture to enlarge it.*
+
+Lattice Boltzmann form, on the flow lattice (D2Q9, D3Q19, D3Q27):
 
 $$
 h_i^* = h_i - \omega_\phi(h_i - h_i^{eq}) + \left(1 - \tfrac{\omega_\phi}{2}\right)R_i,\qquad
@@ -1812,6 +1849,14 @@ $\nabla\rho = (\rho_H - \rho_L)\nabla\phi$. A wall neighbour counts with the
 value behind the wall (below). $\phi$ is the
 only non-local quantity; one extra kernel computes it per step before the
 fused stream–collide kernel ([algorithms/phase_step.md](algorithms/phase_step.md)).
+
+```{image} pictures/phase_order.png
+:alt: Three steps on the same cells above a wall. PhaseSum: the phase of every fluid cell is the sum of its populations h after streaming. wall_phase: the phase behind the wall from the contact angle, only for cells beside a wall. PhaseStreamCollide: the gradients of the phase from the eight neighbours, surface tension, and the collision of g and h
+:width: 100%
+:target: _images/phase_order.png
+```
+
+*The kernels of one step. The one in the middle runs only if there are walls. Click the picture to enlarge it.*
 
 **Walls.** Half-way bounce-back: $g_i = g^*_{\bar i} + 6w_i\mathbf c_i\cdot\mathbf u_w$,
 $h_i = h^*_{\bar i}$ (no flux of $\phi$).
