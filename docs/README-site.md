@@ -56,5 +56,7 @@ from the Python sources alone and say so.
   opens the page on the site and the notebook on GitHub. A new notebook needs a place in
   the `toctree` and a card in `docs/getting-started/student-quickstart.md`;
   `docs/pictures/notebook_tiles.py` cuts the picture of the card from a figure of the notebook.
+- The reference to cite, with the version and the year, stands in `readme.md` and in
+  `docs/resources/citing.md`. Change both with every new version.
 - Check a change with `sphinx-build -b html -W --keep-going docs build/site`,
   which fails on any warning.

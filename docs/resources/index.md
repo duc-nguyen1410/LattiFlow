@@ -7,6 +7,7 @@
 - [More speed measurements](performance-details.md): single features and other computers.
 - [Changelog](changelog.md): what each version added, changed and repaired.
 - [Roadmap](roadmap.md): what is done and the next steps of each line.
+- [How to cite](citing.md): the DOI of LattiFlow and an entry for BibTeX.
 - [Logo](logo.md): the LattiFlow logo and icon to download, as SVG and PNG.
 - The guides as one PDF: [Lattiflow_documentation.pdf](../Lattiflow_documentation.pdf).
 
@@ -23,5 +24,6 @@ Performance <performance>
 More speed measurements <performance-details>
 Changelog <changelog>
 Roadmap <roadmap>
+How to cite <citing>
 Logo <logo>
 ```

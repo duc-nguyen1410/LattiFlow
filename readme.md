@@ -17,6 +17,7 @@ It sets up the lattice Boltzmann solver for you.
 <a href="https://duc-nguyen1410.github.io/LattiFlow/"><img alt="Documentation" src="https://img.shields.io/badge/docs-online-0B7A73.svg"></a>
 <a href="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml/badge.svg?branch=development"></a>
 <a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0B7A73.svg"></a>
+<a href="https://doi.org/10.5281/zenodo.25783574"><img alt="DOI: 10.5281/zenodo.25783574" src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25783574-0B7A73.svg"></a>
 </p>
 
 <p align="center">
@@ -158,5 +159,23 @@ The solver on a regular grid, its boundaries, scalars and buoyancy are checked a
 benchmarks. Refined grids are newer, and some features have no reference comparison yet; the
 [feature status page](https://duc-nguyen1410.github.io/LattiFlow/feature-status.html) says which.
 
-LattiFlow is free software under the [MIT license](https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE). To cite it, name
-<https://github.com/duc-nguyen1410/LattiFlow> and the version you used.
+LattiFlow is free software under the [MIT license](https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE).
+
+## How to cite
+
+There is no paper on LattiFlow yet. If you use it in your work, please cite the software on Zenodo, with the version
+you used:
+
+```bibtex
+@software{lattiflow,
+  author    = {Nguyen, Duc},
+  title     = {{LattiFlow}: fluid flow simulation from {Python} with the
+               lattice {Boltzmann} method, on {CPUs} and {GPUs}},
+  year      = {2027},
+  version   = {0.6.0},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25783574}
+}
+```
+
+This DOI stands for all versions. Each version since 0.5.0 also has its own, listed on the [Zenodo page](https://doi.org/10.5281/zenodo.25783574).
