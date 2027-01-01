@@ -6,7 +6,8 @@
 The look is that of docs/user-guide/equations_map.py. refined_blocks.txt holds the blocks of
 the example of the grid refinement guide, as sim.blocks() returns them. gpu_transfers reads the
 measured times of docs/gpu/results/transfers_gpu.csv, first_channel the velocities that
-first_channel_run.py writes into first_channel.csv.
+first_channel_run.py writes into first_channel.csv, outlet_pulse the pressures that
+outlet_pulse_run.py writes into outlet_pulse.csv.
 """
 import csv
 import re
@@ -3897,6 +3898,37 @@ def wind_and_waves():
         arrow((x0 + e * i, top - 0.10), (x0 + e * i, low + 0.28), INK, lw=1.5)
     say(x0 + e, top + 0.20, "foam", INK, 10.5, ha="center")
     say(x0 + 3 * e, top + 0.20, "foam", INK, 10.5, ha="center")
+
+
+@picture(3.85)
+def outlet_pulse():
+    """A weak pulse of pressure before and after it meets an outlet (section 1.1 of boundaries/outflow-guide.md).
+    The curves are computed: outlet_pulse_run.py."""
+    band(0.15, 3.70, "A pulse of pressure meets an outlet")
+    with open(HERE / "outlet_pulse.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    w, high = 5.20, 0.62                                         # a strip, and the height of the pulse at the start
+    for x0, colour, kind, title, after in (
+            (0.50, RED, "pressure", "Pressure outlet", "after:  62 % of it comes back, upside down"),
+            (6.30, GREEN, "outflow", "Convective outflow", "after:  18 % of it comes back, then a low tail")):
+        code_after(x0, 3.07, title, f'"{kind}"', colour)
+        for step_, zero, text, c in (("150", 2.00, "before:  the pulse runs to the outlet", BLUE), ("650", 1.12, after, colour)):
+            line = [(float(r["x"]), float(r[kind])) for r in rows if r["step"] == step_]
+            x, p = np.array(line).T
+            x = x0 + (x - 360) / (599 - 360) * w
+            up = step_ == "150"
+            ax.add_patch(Rectangle((x0, zero - (0.14 if up else 0.52)), w, 1.02 if up else 0.94, fc="white", ec="none", zorder=1))
+            ax.plot([x0, x0 + w], [zero, zero], color=GREY, lw=1.0, zorder=3)
+            ax.fill_between(x, zero, zero + high * p, color=tint(c, 0.25), lw=0, zorder=2)
+            ax.plot(x, zero + high * p, color=c, lw=2.2, zorder=4)
+            say(x0 + 0.08, zero + (0.70 if up else 0.27), text, c, 11.3, weight="bold")
+            peak = np.argmax(np.abs(p))
+            if up:
+                arrow((x[peak] + 0.35, zero + 0.30), (x[peak] + 1.15, zero + 0.30), c, lw=2.4)
+            else:
+                arrow((x[peak] + 1.45, zero - 0.32), (x[peak] + 0.65, zero - 0.32), c, lw=2.4)
+        ax.plot([x0 + w] * 2, [0.56, 2.90], color=INK, lw=4, zorder=5, solid_capstyle="butt")
+        say(x0 + w, 3.04, "outlet", INK, 11, ha="center")
 
 
 if __name__ == "__main__":

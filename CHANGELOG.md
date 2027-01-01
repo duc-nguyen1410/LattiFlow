@@ -13,7 +13,8 @@ All notable changes to LattiFlow are listed here. The format follows
   fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid;
   the window of a finite-volume scalar, and what a block gets when the grid changes during a run; in the longer tutorials TRT and its wall, the
   eddy viscosity of a cell, and the bytes that a cell update moves; the adjoint of a time step; a scalar about a background gradient; the
-  balance of a finite-volume scalar at the edge between two levels; and wind and waves on a flat surface.
+  balance of a finite-volume scalar at the edge between two levels; wind and waves on a flat surface; and a pulse of pressure that meets
+  an outlet.
 - How to cite LattiFlow: the readme and the page "How to cite" (`docs/resources/citing.md`) give its DOI on Zenodo, 10.5281/zenodo.25783574, and an
   entry for BibTeX.
 - The page Validation (`docs/resources/validation.md`) opens with eight figures that compare results with published ones; the page on physical

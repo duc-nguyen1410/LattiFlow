@@ -58,6 +58,16 @@ test of §6 (a density bump of amplitude $\varepsilon/2$ running into the
 outlet at a mean flow of 0.05) the pressure outlet sends back **62 %** of
 the amplitude.
 
+```{image} ../pictures/outlet_pulse.png
+:alt: Two channels with an outlet on the right, each before and after a pulse of pressure meets the outlet. The pressure outlet sends back 62 percent of the pulse, upside down. The convective outflow sends back 18 percent and a low tail
+:width: 100%
+:target: ../_images/outlet_pulse.png
+```
+
+*The pressure along the last 240 cells of the channel, computed with the setup of §6.1: 150 steps after the start, and
+after 650 steps. Per cent of the height at the start; viscosity lowers the pulse on its way. Click the picture to
+enlarge it.*
+
 Sound in an LBM is not only a curiosity. Starting a simulation impulsively,
 vortex shedding, and any change of the inflow all make pressure waves. With
 a velocity inlet on one side (which reflects completely) and a pressure
