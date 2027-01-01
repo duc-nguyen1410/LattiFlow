@@ -22,7 +22,7 @@ again; the output quoted here is in [`docs/gpu/results/`](gpu/results/).
 
 Related: [lbm-guide §8](lbm-guide.md#8-precision-and-memory) (memory and
 precision from the numerical side), [mpi-guide](mpi-guide.md) (several
-GPUs), the [performance page](resources/performance.md) (the long benchmark sweep, also on
+GPUs), the [performance page](resources/performance-details.md) (the long benchmark sweep, also on
 an A100), [algorithms/time_step.md](algorithms/time_step.md).
 
 **Contents**
@@ -104,7 +104,7 @@ So the speed should be set by how fast the hardware moves bytes, not by how
 fast it computes. On the GPU this holds: in single precision LattiFlow runs
 at 97–98 % of the measured copy bandwidth (§3.4). A GPU has 5–10 times the
 memory bandwidth of a desktop CPU, which is why it is 5–30 times faster
-([performance page](resources/performance.md)). Three questions decide the speed:
+([performance page](resources/performance-details.md)). Three questions decide the speed:
 
 1. **How many bytes per cell update** must move between memory and the
    chip, and does the code move only those (§2, §3)?
@@ -801,7 +801,7 @@ What the numbers say:
   and the 3D rates fall faster than $1/Q$ (D2Q9 → D3Q19 is 2.1 times the
   bytes but 3.3–4.3 times slower). Single is no faster than double. Two cores
   cannot saturate the memory bus with this kernel; with all 24 cores of the
-  i9-14900 (32 threads) the [performance page](resources/performance.md) quotes 171 MLUPS for D2Q9 in double. Why the
+  i9-14900 (32 threads) the [performance page](resources/performance-details.md) quotes 171 MLUPS for D2Q9 in double. Why the
   CPU kernel is slow (vectorisation, the AoS layout and the `int` index
   arithmetic are candidates) was not investigated here.
 - Two of 84 GPU timings and one of 60 CPU timings in this run had a
@@ -935,9 +935,10 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
   extra time is 0.56 and 0.37.
 - **A porous zone** makes the kernel longer for every cell (§2.3) and adds two kernels for its surface (§6.1).
-  In double precision a step takes 2.0 to 2.6 times as long as in a periodic box without a zone (RTX 2000 Ada, 160³
-  cells; the zone is a quarter of the box, a ball or the whole box). With a quarter of the box, 2.5 % of the cells lie
-  at the surface, and its two kernels take 11 % of the step in double and 38 % in single precision.
+  In double precision a step takes 2.0 to 2.6 times as long as in a periodic box without a zone on an RTX 2000 Ada, and
+  1.2 to 1.9 times on an NVIDIA A100 (160³ cells; the zone is a quarter of the box, a ball or the whole box). With a
+  quarter of the box, 2.5 % of the cells lie at the surface; on the RTX 2000 Ada its two kernels take 11 % of the step
+  in double and 38 % in single precision.
 - **IBM costs 1.4 steps extra in 2D** (0.58 ms per step for one disc): 10
   small kernels, 6 deep copies and 24 fences per step (§6.4); with a fence
   the GPU idles while the host launches the next kernel.
@@ -1200,7 +1201,7 @@ Found while writing this guide. Item 1 is fixed since.
    also not with `device="cpu"`; use the CPU-only build (§2.1).
 7. **VTK output runs on one host core.** `write_vtk()` goes through the host
    getters and reorders the arrays in a serial loop (§5.4, §7.3).
-8. **The speed table of the [performance page](resources/performance.md) is older than this build.** It quotes, for
+8. **The speed table of the [performance page](resources/performance-details.md) is older than this build.** It quotes, for
    example, 783 MLUPS (D2Q9 4096², double) and 2689 (single) on the same
    GPU; §7.1 measures 705 and 2499, 10 % and 7 % less. The table was
 measured by an earlier version (and its own run); the page now says so.

@@ -369,6 +369,10 @@ between two layers at a diffusivity ratio of 0.01 (Rayleigh number $10^7$ of the
 How it works:
 [algorithms/weno_scalar.md](algorithms/weno_scalar.md#bounds-for-the-other-schemes).
 
+**Finer cells for one scalar.** With `finer=2` or `4` a scalar with `"weno5"` gets cells that many times finer than those of the
+flow, for salt that the grid of the flow does not resolve: [usage](user-guide/scalars.md#finer-cells-for-the-salt-alone),
+[method and accuracy](algorithms/fine_scalar.md).
+
 `lf.FiniteVolume` chooses others, for example
 `scheme=lf.FiniteVolume(advection=lf.UpwindBiased(order=3))`;
 [algorithms/weno_scalar.md](algorithms/weno_scalar.md#face-fluxes) lists them.

@@ -77,6 +77,7 @@ scalar takes the name, and `sim["T"]` is the field.
 | source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source("T", ...)` changes it during a run | scalar unit per time |
 | reaction $R$, which depends on the scalars | `sim.set_reaction("T", f)` | [your function](own-terms.md) or a [ready law](ready-formulas.md) |
 | background gradient: $C = \mathbf{G}\cdot\mathbf{x} + C'$, solved for $C'$ | `sim.add_scalar(kappa, background_gradient=(Gx, Gy))` | $\mathbf{G}$ |
+| latent heat $-L\,\partial\varphi/\partial t$ of [ice that melts and freezes](ice.md), with the share of water $\varphi$ | `sim.add_ice(region, temperature="T", latent_heat=L)` | latent heat $L$ over the heat capacity of the water |
 | sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars={"T": Tt})` | the same $\sigma(\mathbf{x})$ as for the velocity |
 
 **Drag or sponge?** Both slow the flow. A *drag* is part of your equations and
@@ -117,10 +118,11 @@ says so.
 | scalar: given value | `scalar=1.0` in the same call |
 | scalar: given flux | `scalar=q, scalar_bc="flux"` |
 | scalar: exchange with the surroundings | `scalar=C_out, scalar_bc="robin", scalar_transfer=h` |
+| surface of [ice that melts slowly](ice.md#flat-ice-that-melts-slowly): $T = T_m(S)$, the heat from the water melts the ice, the meltwater has no salt | `sim.add_ice("y+", temperature="T", salt="S", latent_heat=L, melting_point=f)` |
 
 With several scalars, give the values by name: `scalar={"T": 1.0, "S": 0.0}`. All
 kinds and their accuracy: [boundary catalogue](../boundaries/boundary-guide.md).
-Bodies in the flow: [bodies](bodies.md).
+Bodies in the flow: [bodies](bodies.md), also [warm ones](scalars.md#a-shape-that-is-warm-or-gives-heat).
 
 ## Initial conditions
 
@@ -188,7 +190,9 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | Model | Own units (`Simulation`) | Refined grid |
 |---|---|---|
 | Flow, scalars and every term on this page, bodies at rest | yes | yes |
-| [Moving and spring-mounted bodies](bodies.md) | yes | yes |
+| [Moving, spring-mounted and free bodies](bodies.md) | yes | yes |
+| [Dye and grains](particles.md) | yes | yes |
+| [Ice that melts and freezes](ice.md) | yes | yes, with [small cells at the ice](ice.md#small-cells-only-at-the-ice); [flat ice](ice.md#flat-ice-that-melts-slowly) on every level |
 | [Porous media](porous-media.md) | yes | yes |
 | [Two-phase flow](two-phase.md) | yes | yes, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |

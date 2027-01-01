@@ -31,11 +31,11 @@ GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/col
                        "docs/boundaries/boundary-guide.md",
                        "docs/refined-ibm-guide.md",
                        "docs/user-guide/equations.md", "docs/user-guide/own-terms.md", "docs/user-guide/ready-formulas.md",
-                       "docs/units-guide.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
+                       "docs/units-guide.md", "docs/user-guide/domains.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
                        "docs/viz-guide.md",
                        "docs/user-guide/running.md", "docs/user-guide/preflight.md",
                        "docs/user-guide/checkpoint.md", "docs/user-guide/scalars.md",
-                       "docs/user-guide/bodies.md", "docs/user-guide/porous-media.md",
+                       "docs/user-guide/ice.md", "docs/user-guide/bodies.md", "docs/user-guide/particles.md", "docs/user-guide/porous-media.md",
                        "docs/user-guide/two-phase.md", "docs/user-guide/grid-refinement.md",
                        "docs/user-guide/post-processing.md", "docs/user-guide/paraview-output.md")
           if (ROOT / g).exists()]
@@ -43,6 +43,8 @@ DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"] + GUIDES
         + [f"docs/algorithms/{n}.md" for n in ALG])
 OUT_HTML = ROOT / "build" / "docs_pdf" / "lattiflow_docs.html"
 OUT_PDF = ROOT / "docs" / "Lattiflow_documentation.pdf"
+SITE = "https://duc-nguyen1410.github.io/LattiFlow/"
+CODE = "https://github.com/duc-nguyen1410/LattiFlow/"
 
 
 def doc_id(path):
@@ -50,6 +52,14 @@ def doc_id(path):
 
 
 IDS = {(ROOT / d).resolve(): doc_id(ROOT / d) for d in DOCS}
+
+
+def online(file, target):
+    """Address of a page or a file that is not in the PDF: on the site, or on GitHub."""
+    path = file.relative_to(ROOT).as_posix()
+    if path.startswith("docs/") and path.endswith(".md"):
+        return SITE + path[len("docs/"):-len(".md")] + ".html" + target[len(target.split("#")[0]):]
+    return f"{CODE}{'tree' if file.is_dir() else 'blob'}/main/{path}"
 
 
 def prepare(path):
@@ -62,18 +72,25 @@ def prepare(path):
 
     text = re.sub(r"```\{image\} *(\S+)\n(.*?)```", picture, text, flags=re.S)
     text = text.replace(" Click the picture to enlarge it.", "")
+    # Badges of the readme (they change with time) and label lines of the site.
+    text = re.sub(r'<a href="[^"]*"><img alt="[^"]*" src="[^"]*(?:shields\.io|badge\.svg)[^"]*"></a>\n?', "", text)
+    text = re.sub(r"^\([\w-]+\)=\n", "", text, flags=re.M)
 
-    def link(m):
-        bang, label, target = m.group(1), m.group(2), m.group(3)
+    def image(m):  # absolute file URL
+        alt, target = m.groups()
+        return m.group(0) if re.match(r"[a-z]+:", target) else f"![{alt}]({(path.parent / target).resolve().as_uri()})"
+
+    def link(m):  # only the target: the label can hold code or a formula, which are not in this part
+        target = m.group(1)
         if re.match(r"[a-z]+:", target) or target.startswith("#"):
             return m.group(0)
         file = (path.parent / target.split("#")[0]).resolve()
-        if bang:  # image: absolute file URL
-            return f"![{label}]({file.as_uri()})"
-        if file in IDS:
-            return f"[{label}](#{IDS[file]})"
-        return m.group(0)
+        return f"](#{IDS[file]})" if file in IDS else f"]({online(file, target)})"
 
+    # A box of the site: its title in bold, its text as a quotation.
+    text = re.sub(r"^:::\{admonition\} (.+)\n(?::class:.*\n)?(.*?)^:::$",
+                  lambda m: "\n".join("> " + line for line in f"**{m.group(1)}**\n\n{m.group(2).strip()}".split("\n")),
+                  text, flags=re.S | re.M)
     # Keep code (fenced and inline) out of link and math processing.
     parts = re.split(r"(```.*?```|`[^`\n]*`)", text, flags=re.S)
     math = []
@@ -83,10 +100,10 @@ def prepare(path):
         return f"MATHPH{len(math) - 1}X"
 
     for k in range(0, len(parts), 2):
-        s = re.sub(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)", link, parts[k])
+        s = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)\)", image, parts[k])
         s = re.sub(r"\$\$(.+?)\$\$", stash, s, flags=re.S)
-        s = re.sub(r"(?<![\\$])\$([^$\n]+?)\$", stash, s)
-        parts[k] = s
+        s = re.sub(r"(?<![\\$])\$((?:[^$\n]|\n(?!\s*\n))+?)\$", stash, s)
+        parts[k] = re.sub(r"\]\(([^)\s]+)\)", link, s)
     return "".join(parts), math
 
 
@@ -174,7 +191,7 @@ for (const d of DOCS) {
     `<li><a href="#${d.id}">${h ? h.textContent : d.path}</a> <span class="path">${d.path}</span></li>`);
 }
 mermaid.initialize({startOnLoad: false, theme: "neutral", flowchart: {htmlLabels: false}});
-mermaid.run({querySelector: ".mermaid"}).then(() => { document.title = "ready"; });
+mermaid.run({querySelector: ".mermaid"});
 </script></body></html>
 """
 

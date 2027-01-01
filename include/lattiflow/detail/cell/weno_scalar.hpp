@@ -125,6 +125,11 @@ struct WenoFaces {
                    : weno5z_face(v[5], v[4], v[3], v[2], v[1]);
   }
 };
+// WenoFaces for a part of a window: a scalar on cells finer than those of the flow.
+struct FineWenoFaces : WenoFaces {
+  static constexpr bool parts = true;
+  static constexpr const char* label = "lattiflow::fine_weno_stage";
+};
 // All other schemes: one kernel, since they are cheap beside the rest of it.
 struct MusclFaces {
   static constexpr int reach = 2;
@@ -165,6 +170,9 @@ inline std::string fv_name(ScalarScheme scheme) {  // for messages
   return std::string("ScalarScheme::") + names[int(scheme)];
 }
 
+// Largest CFL number of a window of Weno5. Not more: from 0.65 on, round-off grows at a front that moves with the
+// stream (three stages; at 0.8 to 3e-3 and at 1 to 0.3 of a step), far below the 1.43 of a single wave.
+constexpr double kFvCfl = 0.5;
 // Largest (C_f - c) / (c - b) of muscl_face; at the face of a finer level with the
 // distance of c to the nearest value around it instead: 0.3 + 0.663 * 0.6 = 0.698 (FvBoundCoarse).
 constexpr double kFvUp = 0.663, kFvSlope = 0.703;
@@ -440,19 +448,19 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_anti(int dim, const FvAxis<Real, R> (&axis)[
 // steps. Q = rate + g . j + q(x) (set_scalar_source; j: mean flux of the cell).
 // Boundary cells copy c. Eddy: FvNoEddy or FvEddy.
 template <class Faces, class Real, class CView, class UView, class RView, class FlagView,
-          class TableView, class BcView, class Eddy = FvNoEddy>
+          class TableView, class BcView, class Eddy = FvNoEddy, class ExView = CView>  // ExView: fields per cell of the flow
 struct ScalarStage {
   static constexpr bool kEddy = Eddy::on, kParts = Faces::parts || kEddy;
   Faces faces;
   CView c0, c, out;
   UView js;       // (x, y, z, axis): mass through the lower faces in the window
   RView r0, r1;   // density at its start and end
-  CView ex;       // mass that left through the boundaries of the cell
+  ExView ex;      // mass that left through the boundaries of the cell
   FlagView flags;
   TableView table;
-  CView q;  // per-cell source, or empty
+  ExView q;  // per-cell source, or empty
   BcView bc_u;    // (x, y, z, a): velocities of the inlets with a profile, or empty
-  CView sig, tf;  // sponge layer: rate per step, target field (or empty: target)
+  ExView sig, tf;  // sponge layer: rate per step, target field (or empty: target)
   int n[3] = {1, 1, 1};
   int dim = 2;
   int s = 0;
@@ -462,6 +470,7 @@ struct ScalarStage {
   UView anti;       // a scalar with bounds: the sums of fv_beyond_upwind() (scalar_bounds.hpp), or empty
   Real weight = 1;  // of the stage (fv_weight)
   Eddy eddy;
+  Real face = 1;  // area of a face of the cell over its volume: r for cells r times finer than those of the flow
 
   // D times dt for the fluxes of cell (x, y, z): one number, or with an eddy diffusivity FvCellD.
   template <int R>
@@ -505,8 +514,10 @@ struct ScalarStage {
           const CellId id = flags(p[0], p[1], p[2]);
           if (is_boundary(id)) {
             (side < 0 ? a.lo : a.hi) = k;
-            (side < 0 ? a.wlo : a.whi) =
-                fv_wall(table(id), s, dt, dt * wall_velocity(id, ax, p0, side * k));
+            auto& wall = side < 0 ? a.wlo : a.whi;
+            wall = fv_wall(table(id), s, dt, dt * wall_velocity(id, ax, p0, side * k));
+            wall.q *= face;
+            wall.h *= face;
             break;
           }
           a.v[R + side * k] = c(p[0], p[1], p[2]);

@@ -3,7 +3,8 @@
 `lattiflow.check(sim)` looks at a simulation before a long run and returns a
 list of findings, each with a suggested fix. It reads values the solver
 already has: it changes nothing, runs no step and prints nothing unless
-asked. It is never called automatically.
+asked. It is never called automatically. A run makes only the checks `drag`,
+`constant_force` and `reaction` itself, once for each formula, when it starts.
 
 ```python
 import numpy as np
@@ -50,8 +51,8 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"combination"`, `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"drag"`, `"reaction"`, `"contact_angle"`, `"memory"`, `"updates"` or `"grid"` |
-| `value` | the number that was checked: tau, Mach number, lattice diffusivity, false stress over friction, part lost per time step, bytes, cell updates, cells |
+| `check` | `"combination"`, `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"drag"`, `"constant_force"`, `"reaction"`, `"contact_angle"`, `"memory"`, `"updates"` or `"grid"` |
+| `value` | the number that was checked: tau, Mach number, lattice diffusivity, false stress over friction, part lost per time step, change of the density, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
 
@@ -80,6 +81,7 @@ All values are in lattice units.
 | `scalar` | for each scalar, the distance of its mean from its `reference`, and the spread of its values | distance above 20 times the spread: [give the constant part](scalars.md#give-a-large-constant-part-as-the-reference) as `reference=` | – |
 | `force` | with buoyancy or a force per cell, `forcing="guo"` and tau above 1: the false stress over the friction, $3\nu U k$ | | above 0.001 |
 | `drag` | the part of the velocity that a [force formula](own-terms.md#a-force-a-flow-that-swings-back-and-forth) takes away per time step, at rest and at the largest speed expected | above 0.33; above 0.2 with tau above 1.5; with BGK above 2 (tau − ½); with TRT and MRT above 0.2 + 40 (tau − ½) | – |
+| `constant_force` | how much the mean of a [force formula](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c) changes the density across the box, along an axis that is not periodic: $3Fn$ with the mean force $F$ and $n$ cells | above 0.05 (5 %) | – |
 | `reaction` | the largest rate of the [reactions](own-terms.md) times the time step | above 1 | – |
 | `contact_angle` | the [contact angle](two-phase.md#the-contact-angle-at-a-wall) of each wall | outside 30 to 150 degrees, the tested range; any but 90 degrees without two fluids, where it has no effect | – |
 | `memory` | `sim.memory_bytes` | | always |
@@ -163,6 +165,19 @@ All values are in lattice units.
 
   Ignore the note if the force changes faster than friction acts (waves,
   a start from rest): `"guo"` is the better term there.
+- **Constant part of a force formula.** Between two walls a constant force
+  changes only the pressure, not the flow. But on the lattice pressure is
+  density, $p = \rho/3$: across $n$ cells a force $F$ changes the density by
+  $3Fn$. Subtract the mean in the formula. 5 % is about as much as in a flow at
+  Mach 0.3. Measured in convection between two plates, with a constant part
+  that changes the density by 15 %: a steady flow was 0.1 % faster, but while a
+  flow developed, its speed was up to 9 % and its heat flux up to 15 % off.
+
+  The mean can change during a run. In water of 10 °C that melts
+  [a bar of ice](ice.md#fresh-water-is-heaviest-at-4-c) the change of the
+  density grew from 0 to 11 % in 10 minutes, because the water cooled. The run
+  saw nothing at its start; `lf.check(sim)` after it did. A `ref_velocity` as
+  large as the fastest water brought it down to 4 %.
 - **Memory.** The solver's own count: populations, cell ids and scalars. The
   arrays of immersed bodies are not counted. The free memory of a GPU cannot
   be read from Python, so the number is reported without a comparison.

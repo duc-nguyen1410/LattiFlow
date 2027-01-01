@@ -14,6 +14,8 @@ the two work together.
 What holds for scalars holds for everything that needs a scalar, such as a reaction. One rule is
 not in the table: all scalars of one reaction are lattice scalars, or all are finite-volume scalars.
 
+Not tested yet: [flat ice](ice.md#flat-ice-that-melts-slowly) with `lattiflow.ecs`.
+
 Point at a mark to read the reason. The full text is [below](#reasons-and-ways-out).
 
 ```{include} ../api/generated/combinations-matrix.md
@@ -39,12 +41,14 @@ It prints
 
 ```text
 the Smagorinsky model (LES) cannot be combined with a viscosity per cell
-(set_viscosity): both set the viscosity of a cell. Way out: put the eddy viscosity
-into the formula.
+(set_viscosity): both set the viscosity of a cell. Way out: put the eddy
+viscosity into the formula.
 ```
 
-`print(lf.combinations.table())` prints the whole table, and
-[`lf.check(sim)`](preflight.md) reads it too.
+On a refined grid the message may come only at the first `run()`, because the grid is built then.
+To see it before a run, call [`lf.check(sim)`](preflight.md).
+
+`print(lf.combinations.table())` prints the whole table.
 
 ## Reasons and ways out
 

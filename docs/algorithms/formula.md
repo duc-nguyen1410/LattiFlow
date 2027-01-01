@@ -72,6 +72,8 @@ per time step, at most 0.33; with TRT up to 0.25 at $\tau = 0.501$ and 0.33 from
 `set_drag` solves for the velocity of the new level and is stable up to 2. The analysis is in the
 [source and sponge guide](../source-sponge-guide.md#the-limit-of-a-drag-that-is-a-formula). A run warns above
 the limit: `drag_rate()` (`reactions.py`) takes the slope of the function at rest and at the largest speed.
+A second warning is about the mean of the force: `constant_force()` finds how much it changes the density between
+two walls ([why](../user-guide/preflight.md#the-checks-and-their-thresholds)).
 
 A finite-volume scalar has new values only at the ends of its window of $m$ steps. Its extrapolation goes to
 the mean time of the forces in the window, $(m + 1)/2$ steps after its start, and one step less if the

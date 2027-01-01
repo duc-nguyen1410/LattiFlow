@@ -765,7 +765,8 @@ convection (salt fingers).
 
 A density that is not a straight line enters through a formula for the body force, $\mathbf F = \mathbf g\,(\rho(T, S) - \rho_0)$,
 which each cell evaluates itself: `lattiflow.ocean.buoyancy` for seawater and for fresh water with its largest density
-at 4 °C ([example](examples/cold_water.md)).
+at 4 °C ([example](examples/cold_water.md)). Take $\rho_0$ near the mean density: what is left of the constant part changes the
+density on the lattice ([own terms](user-guide/own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c)).
 
 In the code the reference values are folded into the uniform part:
 $\mathbf{F} = \mathbf{f} + \sum_s \mathbf{b}_s C_s(\mathbf{x})$ with
@@ -1084,52 +1085,80 @@ m\,\ddot x + c\,\dot x + k\,x = F_h, \qquad c = 2\zeta\sqrt{km},
 $$
 
 with $x$ the displacement from where the body was added. The other axes and
-the rotation keep their prescribed motion. In lattice units (fluid density
+the rotation keep their prescribed motion, unless the flow turns the body (below). In lattice units (fluid density
 1, $\Delta t = 1$; 2D: per unit length) the mass ratio is
 $m^* = m/(\rho_f V_b)$ and the natural frequency in vacuum
 $f_n = \sqrt{k/m}/2\pi$, so a reduced velocity $U^* = U/(f_n D)$ gives
 $k = m\,(2\pi U/(U^* D))^2$.
 
 **Hydrodynamic force and the fluid inside the body.** The markers force
-the fluid inside the body as well as outside, so (§13, Uhlmann 2005, eq. 13)
+the fluid inside the body as well as outside. So the force of the fluid
+around the body is that of the markers plus the change of the momentum of the
+fluid inside, which is summed,
 
 $$
-F_h = F_{ibm} + m_f\,\ddot x, \qquad F_{ibm} = -\sum_m F_m w_m,\quad m_f = \rho_f V_b,
+F_h = F_{ibm} + S + J, \qquad F_{ibm} = -\sum_m F_m w_m,\quad
+S = \sum_{\mathbf x} \chi\, f, \quad
+J = \sum_{\mathbf x} \left[\chi\,(j + F_{other}) - \chi^{n-1}\, j^*\right].
 $$
 
-where the second term is the momentum change of the enclosed fluid,
-assumed to move with the body (Uhlmann's rigid-body approximation; $V_b$ =
-number of cells inside the body). Without it the body would carry the
-enclosed fluid as extra mass. LattiFlow lags the term by one step,
+$S$ is what the marker forces $f$ give to the fluid inside in this step, $J$ what
+streaming and the other forces give it: $j$ is the momentum of a cell after
+streaming, $j^*$ that after the collision of the step before.
+$\chi(\mathbf x) = \sum_p \delta(\mathbf x - \mathbf X_p)$ is 1 inside and falls to 0
+over the surface; the points $\mathbf X_p$ are the centres of the cells inside the
+body when it was added, and move with it: $\chi^{n-1}$ is $\chi$ one step before, so $S + J$ is
+exactly the change of $\sum \chi\, j$. With $\chi$ in both places the stream through the smooth
+edge would count as a force. Without $S + J$ the body would carry the fluid inside as extra mass.
+
+A check that needs no reference: a body released with $v_0$ in a periodic box of fluid at rest,
+without a spring, keeps $m v$ plus the momentum of the fluid outside equal to $m v_0$ (better than 1 % for
+$m^* = 2$ and 10, `test_ibm.py`).
+
+**The force at the new velocity.** The markers react within the step to the
+velocity of the body, and linearly, so with $v$ and $v'$ the velocity before and
+after the step
 
 $$
-m\,\ddot x^{\,n} + c\,\dot x + k\,x = F^n_h = F^n_{ibm} + m_f\,a^{n-1},
-\qquad a^{n-1} = (v^n - v^{n-1})/\Delta t .
+F_h(v') = F_h(v) - r\,(v' - v), \qquad r = R - S_R > 0 ,
 $$
 
-Uhlmann instead moves it to the left side, $(m - m_f)\ddot x = F_{ibm}$.
-With multi-direct forcing that form is unstable for light bodies: the
-marker force reacts within the same step to a change of body velocity,
-$\delta F_{ibm} \approx -\mu\,\delta v$, with $\mu$ of the order of the
-enclosed fluid mass ($\mu \approx 1.45\,m_f$ measured at $D = 24$), so a
-velocity error is multiplied by about $\mu/(m - m_f)$ each step. In the
-lagged form the same error is multiplied by about $|m_f - \mu|/m$, which
-is far smaller. The coupling is still explicit (weak): $F_{ibm}$ of a step
-comes from the body position and velocity at the start of that step, and
-lighter bodies need sub-iterations or implicit coupling, which LattiFlow
-does not have. Measured limit (cylinder released in fluid at rest in a
-closed box as in test 6 below, $D = 12$ and 24, $\tau = 0.52$ and 0.6):
-$m^* = 0.5$ always diverges, $m^* = 1$ diverges at $\tau = 0.52$, $m^* = 2$
-is stable in every case. Use $m^* \ge 2$. (Uhlmann 2005, §4, reports his explicit scheme
-stable down to density ratios of about 1.05 for disks; his forcing is a
-single direct-forcing pass.)
+where $R$ is the force of the markers on a fluid at rest for a body velocity of 1,
+and $S_R$ the part of it that acts inside. $R$ and $S_R$ come from a second pass of
+the forcing. The equation of motion is solved for $v'$ with this force, and the
+markers then impose $v'$: $(v' - v)$ times the marker forces of the second pass
+are added to those of the first. Body and fluid see the same force, with no
+iteration.
+
+**Why both parts are needed.** Up to version 0.5 the force was that at the old
+velocity, and the fluid inside was taken as rigid, with the acceleration of the step
+before, $F_h = F_{ibm}(v) + m_f a^{n-1}$ (after Uhlmann 2005; $m_f = \rho_f V_b$).
+Light bodies were unstable for two reasons, which the response of the marker force to
+a sudden velocity of the body shows (`F_ibm` for the 3000 steps after it, put into the
+equation of motion):
+
+- The marker force of the first step is $g_0 m_f$ per unit of velocity, with
+  $g_0 \approx 17/D$ for a cylinder of $D$ cells (2.06, 1.39, 0.73 and 0.37 at
+  $D$ = 8, 12, 24 and 48): the forced layer is a few cells thick at any $D$. With the
+  force at the old velocity a small body then changes the sign of its acceleration in
+  every step, with a growing size.
+- The fluid inside does not follow at once: sound must cross the body first. A
+  rigid mass $m_f$ gives it momentum that it does not have yet. For $m < m_f$ this is
+  unstable with the force at the new velocity as well.
+
+The momentum of the fluid inside alone, with the force at the old velocity, does not
+help small bodies. With both parts the coupling is stable at $m^* = 0.5$ and 1 for
+$D$ = 8 to 48 and $\tau$ = 0.505 to 1; at $m^* = 0.1$ it is not for $D \le 12$ and
+$\tau = 0.505$, and at $D = 24$, $\tau = 0.52$ the sound inside (below) grows slowly. Without flow the old coupling also gave a wrong first swing: a body
+released with $v_0$ in fluid at rest moved as if it had the momentum
+$(m - m_f)\,v_0$.
 
 **Time integration.** Newmark's average-acceleration method
-($\beta = 1/4$, $\gamma = 1/2$; Newmark 1959) with the force held constant
-over the step. For a linear spring this is the trapezoidal rule:
+($\beta = 1/4$, $\gamma = 1/2$; Newmark 1959). For a linear spring this is the
+trapezoidal rule:
 
 $$
-m\,(v^{n+1} - v^n) = \Delta t\left[F^n_h - c\,\frac{v^n + v^{n+1}}{2} - k\,\frac{x^n + x^{n+1}}{2}\right],
+m\,(v^{n+1} - v^n) = \Delta t\left[F_h(v^{n+1}) - c\,\frac{v^n + v^{n+1}}{2} - k\,\frac{x^n + x^{n+1}}{2}\right],
 \qquad
 x^{n+1} = x^n + \Delta t\,\frac{v^n + v^{n+1}}{2},
 $$
@@ -1137,35 +1166,103 @@ $$
 solved for $v^{n+1}$ in closed form,
 
 $$
-v^{n+1} = \frac{(m - h)\,v^n + \Delta t\,(F^n_h - k x^n)}{m + h}, \qquad h = \tfrac12 c\,\Delta t + \tfrac14 k\,\Delta t^2 .
+v^{n+1} = \frac{(m - h + r\Delta t)\,v^n + \Delta t\,(F_h(v^n) - k x^n)}{m + h + r\Delta t}, \qquad h = \tfrac12 c\,\Delta t + \tfrac14 k\,\Delta t^2 .
 $$
 
-It is second order, unconditionally stable and adds no numerical damping
+Without fluid it is second order, unconditionally stable and adds no numerical damping
 (a free undamped spring keeps its amplitude exactly); the period is too
 long by $(\omega\Delta t)^2/12$ (for $\omega\Delta t \ll 1$). With
 $f_n \sim U/(5D)$ and $D \ge 20$ cells, $\omega\Delta t < 10^{-2}$, so the
-integrator error is below $10^{-5}$ and the fluid coupling dominates.
+integrator error is below $10^{-5}$ and the fluid dominates.
 
-**One time step** (after stream–collide, in `ibm_move()`):
+**A body that the flow turns** (2D, `inertia`, `torsion`). The angle $\theta$ is one more free axis,
 
-1. reduce $F_{ibm} = -\sum_m F_m w_m$ over the body's markers (kernel
-   `IbmBodyForce`);
-2. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
-   only needs the force and $\Delta t$, not the grid);
-3. move the markers rigidly by $x^{n+1} - x^n$ and set the body velocity
-   $V = v^{n+1}$, which the next step's forcing imposes on the markers.
+$$
+I\,\ddot\theta + c_t\,\dot\theta + k_t\,\theta = T_h, \qquad c_t = 2\zeta\sqrt{k_t I},
+$$
 
-`boundary_force()` and `body_history()` report $F_h = F_{ibm} + m_f a^{n-1}$.
+with the torque about the centre $\mathbf c$ of the body from the same sums, the moments of
+$F_{ibm}$, $S$ and $J$. The terms $\chi^n (j + F)$ and $\chi^{n-1} j^*$ of $J$ take their moments about
+one point, the centre of step $n$, so $S + J$ is the change of the angular momentum of the
+fluid inside about a fixed point. With $q = (v, \omega)$ the number $r$ becomes a matrix,
+$F_h(q') = F_h(q) - A\,(q' - q)$: the forces and the torque for a velocity of 1 and for an angular
+velocity of 1 (one more pass of the forcing). The equations of all free axes are solved
+together for $q'$. For a shape with a centre of symmetry the entries that join shift and turn are small.
+
+Checks (`test_body_turns.py`). A cylinder ($R = 8$, $\tau = 0.52$) released with a spin
+in fluid at rest keeps $I\omega$ plus the angular momentum of the fluid outside to 0.6 % after 2000 steps and 0.1 % after
+4000, for $I$ of 0.1, 0.5, 1 and 10 times that of the fluid it displaces; early on the sum is up to 5 % too large, because
+it takes the fluid inside as rigid, which lags while the body slows down. An ellipse with half axes $a$ and $a/2$, held at its
+centre in shear flow $u = Gy$, turns by half a turn in $\pi (r + 1/r)/G$, $r = 2$, without inertia (Jeffery 1922, whose equation for a
+spheroid holds for an elliptic cylinder too). At a Reynolds number $Ga^2/\nu$ of 0.1, in a box 16 $a$ wide and high,
+the half turn takes 5.4 % longer than that with $a = 8$ cells and 2.8 % longer with $a = 16$ ($\tau = 1$): the body acts a little larger than
+its markers, as every body of this method, and the error halves with the cells. A box of 24 $a$ (5.8 %) and a Reynolds number of 0.02 (4.5 %)
+change little at $a = 8$. $\omega$ stays within 0.03 $G$ and 0.017 $G$ of Jeffery's equation.
+
+**A free body** (`density`). With the density ratio $s = \rho_b/\rho$, the volume $V$ and the moment of inertia
+$\mathbf I$ about the centre of mass (from the polygon or the triangles, density the same everywhere)
+
+$$
+s\rho V\,\dot{\mathbf v} = \mathbf F_h + (s - 1)\rho V\,\mathbf g, \qquad
+\frac{d}{dt}(\mathbf I\,\boldsymbol\omega) = \mathbf T_h .
+$$
+
+The pressure of the solver holds no hydrostatic part, so $\mathbf F_h$ has no lift and the weight is that less the
+weight of the displaced fluid. In 3D $\mathbf I = \mathbf Q\,\mathbf I_0\,\mathbf Q^T$ turns with the rotation
+$\mathbf Q$ of the body; $\mathbf I^{n+1}$ and $\boldsymbol\omega^{n+1}$ are found by four repetitions, which keeps
+$\mathbf I\boldsymbol\omega$ without a torque. The run stops when the delta function of a marker reaches a boundary cell or a
+marker comes within 3 cells of the marker of another body: no contact model.
+
+Checks (`test_free_bodies.py`): in a periodic box the body and the fluid outside keep $(s-1)\rho V\mathbf g\,t$ to 0.2 % along $\mathbf g$ (cylinder,
+$s$ of 0.5 and 2). A brick $10^6$ times heavier than the fluid that tumbles about its middle axis follows Euler's equations, the rotation to
+0.002 after 12 rad. A sphere of 15 mm and 1120 kg/m³ that starts 120 mm above the bottom of a closed box of
+100 × 100 × 160 mm (ten Cate et al. 2002), largest speed in m/s:
+
+| Fluid | measured, end speed | measured, largest | 9 cells per diameter | 12 cells | 18 cells |
+|---|---|---|---|---|---|
+| 970 kg/m³, 0.373 Pa s, Re 1.4 | 0.038 | 0.036 | 0.0332 | 0.0339 | 0.0344 |
+| 960 kg/m³, 0.058 Pa s, Re 30 | 0.128 | 0.120 | 0.1146 | 0.1171 | 0.1197 |
+
+The measured values are those of Table 1 of arXiv:2601.19804, which cites the paper: $u_t$, and $u_t$ times its $u_{max}/u_t$ (0.95 and
+0.94). The speed rises with the cells, about in first order: a coarse body acts larger than it is.
+
+**Sound inside the body.** The fluid inside can slosh: sound runs to and fro in it, with
+a period of about $2\pi R / (1.84\,c_s)$ for a cylinder of radius $R$ (71 steps at
+$R = 12$). Through the smooth edge of $\chi$ the body feels a little of it, and a light body
+answers: such an oscillation grew by $2\cdot10^{-4}$ per step at $m^* = 0.5$, $D = 24$,
+$\tau = 0.52$ until the run was useless after 15 000 steps. So a spring-mounted body also has
+markers inside it (`add_inner_markers()`), one per $2^d$ cells in the middle of the body (about a
+quarter of its size away from the surface), with the small weight 0.0125 per cell. They hold the
+fluid there to the body. Their force is in
+$F_{ibm}$ and with the other sign in $S$, so it is not part of $F_h$.
+The damping is weak. After a release at $m^* = 0.5$ the oscillation decays for $\tau = 0.52$, but at
+$\tau = 0.505$ it stays at 10 to 20 % of the release velocity (runs of 10 000 to 18 000 steps, $D$ = 8 to 24).
+
+**One time step** (`spring_coupling()` in `spring_coupling.hpp`, at the end of the
+forcing, before stream–collide):
+
+1. sum $F_{ibm}$, $S$ and $J$ for the velocity $v^n$ (`IbmBodyForce`, `IbmInnerSum`);
+2. a second pass of the forcing for the velocity 1 in a fluid at rest, which gives $R$
+   and $S_R$ (one more for a body that turns);
+3. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
+   does not know the grid);
+4. add $(v^{n+1} - v^n)$ (and $\omega^{n+1} - \omega^n$) times the forces of the second pass to the markers and the
+   force field;
+5. after stream–collide, move the markers rigidly by $x^{n+1} - x^n$.
+
+The second pass and the sums run only when there is a spring-mounted body.
+`boundary_force()` and `body_history()` report $F_h$.
 
 **Validation.** `tests/test_ibm.cpp` (5) checks the integrator alone against
 the exact damped oscillator: frequency, logarithmic decrement, energy and
 second order. Test 6 releases a cylinder ($D = 24$, $m^* = 2$) in fluid at
 rest inside a circular wall of radius $R_2 = 5R_1$ and measures the added
-mass from the period, $C_A = ((T/T_n)^2 - 1)\,m^*$, against potential flow
-in the annulus, $(R_2^2 + R_1^2)/(R_2^2 - R_1^2)$, plus the Stokes–Wang
-viscous term $4/\sqrt{\pi\beta}$ (Wang 1968), $\beta = D^2/(\nu T)$ (the term is for
-an unbounded fluid and $\beta \gg 1$; here $\beta \approx 20$, so the
-check is loose). The vortex-induced vibration sweep is in the
+mass from the period, $C_A = ((T/T_n)^2 - 1)\,m^*$: 1.754. The exact linear flow between
+the two cylinders, with the same start and the period taken in the same way, gives 1.669.
+The usual estimate is potential flow in the annulus, $(R_2^2 + R_1^2)/(R_2^2 - R_1^2)$,
+plus the Stokes–Wang viscous term $4/\sqrt{\pi\beta}$ (Wang 1968), $\beta = D^2/(\nu T)$:
+1.576. It is only rough here, because that term is for an unbounded fluid and
+$\beta \gg 1$, and $\beta \approx 20$. The vortex-induced vibration sweep is in the
 [validation table](resources/validation.md).
 
 ## 14. Grid refinement (RefinedSolver)
@@ -1391,7 +1488,7 @@ $\sigma_{f\to c}$.
 
 Measured cost: on a GPU a refined run of version 0.4.0 reaches 62–71 % of the regular solver's
 speed per cell update in 2D and 41–62 % in 3D (NVIDIA A30,
-[performance](resources/performance.md)): more kernel launches and the interface
+[performance](resources/performance-details.md)): more kernel launches and the interface
 work. Later versions store the blocks in another way and are faster.
 
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
@@ -1934,6 +2031,9 @@ quantities.
   method-based large eddy simulation. *J. Turbulence* 19, 1051–1076.
   doi:10.1080/14685248.2018.1540879 (title, authors, year, DOI checked;
   volume and pages unverified).
+- Jeffery G. B. (1922) The motion of ellipsoidal particles immersed in a viscous
+  fluid. *Proc. R. Soc. Lond. A* 102, 161. (Title, year, DOI
+  10.1098/rspa.1922.0078 checked; the equation of an elliptic cylinder from memory.)
 - Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
   Practice.* Springer. (General reference for §1–§6.)
 - Lallemand P., Luo L.-S. (2000) Theory of the lattice Boltzmann method:
@@ -1991,6 +2091,10 @@ quantities.
   Boltzmann method. *Phys. Rev. E* 48, 4823.
 - Smagorinsky J. (1963) General circulation experiments with the primitive
   equations. *Mon. Weather Rev.* 91, 99. (Checked.)
+- ten Cate A., Nieuwstad C. H., Derksen J. J., Van den Akker H. E. A. (2002) Particle
+  imaging velocimetry experiments and lattice-Boltzmann simulations on a single sphere
+  settling under gravity. *Phys. Fluids* 14, 4012. (DOI 10.1063/1.1512918; measured
+  speeds read in Table 1 of arXiv:2601.19804.)
 - Uhlmann M. (2005) An immersed boundary method with direct forcing for the
   simulation of particulate flows. *J. Comput. Phys.* 209, 448. (DOI
   10.1016/j.jcp.2005.03.017; eq. 13 and the density-ratio limits of §4 read

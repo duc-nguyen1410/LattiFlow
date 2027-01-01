@@ -69,11 +69,16 @@ using React = typename SolverT<Exec>::SrcReactT;
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::means(int, SolverT<Exec>::Weno::Field&,                     \
                                            const SolverT<Exec>::FView&);                         \
+  template void SolverT<Exec>::Weno::copy_halo(int, const SolverT<Exec>::FView&);                \
   template void SolverT<Exec>::Weno::close_eddy(int);                                            \
   template void SolverT<Exec>::Weno::face_mass(int);                                             \
   template double SolverT<Exec>::Weno::outflow(int) const;                                       \
   template void SolverT<Exec>::Weno::step(int, int, double,                                      \
                                           const SolverT<Exec>::Weno::Source&, double,            \
+                                          const SolverT<Exec>::TableView&);                      \
+  template void SolverT<Exec>::Weno::step_parts(int, int, double, const SolverT<Exec>::Weno::Source&, \
+                                                int, const SolverT<Exec>::TableView&);           \
+  template void SolverT<Exec>::Weno::take(int, int, const SolverT<Exec>::FView&, int, bool,      \
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::finish(int, const SolverT<Exec>::TableView&);
 // two fluids: the collision model is chosen in the kernels. set_phase() changes the blocks with the
@@ -89,6 +94,7 @@ using React = typename SolverT<Exec>::SrcReactT;
   template void SolverT<Exec>::advance_two_fluids(int);                              \
   template void SolverT<Exec>::phase_values(int, int, const SolverT<Exec>::ValuesView&) const; \
   template void SolverT<Exec>::find_interface(int, int);                             \
+  template std::vector<RefineBox> SolverT<Exec>::surface_boxes(const ScalarFn&, double) const; \
   template void SolverT<Exec>::phase_transfer(const TransferPlan<@LF_LATTICE@::dim>&, \
                                               const std::vector<SolverT<Exec>::PhaseMoves>&, \
                                               SolverT<Exec>::PhaseRoom&,             \

@@ -72,12 +72,16 @@ listed in the [changelog](../CHANGELOG.md).
 | 62 | Up to 0.4.0: adaptive refinement with a moving body on a finer level than the flow may reach, and a force that is a function of time: an `IndexError` at the start. | fixed | `test_between_runs.py::test_adaptive_refinement_with_a_body_and_a_force_of_the_time` |
 | 63 | Up to 0.4.0, adjoint: a wall under `set_shape_links` that `update_boundary()` sets in motion, or turns into another kind of boundary, is not noticed, and the gradient is wrong. | fixed: an error | `test_refusals.py::test_a_wall_under_shape_links_that_starts_to_move` |
 | 64 | A porous shape that moves (`velocity=`, `spring=`), porosity below 1, in faster flow: the pressure lost where the fluid enters the pores, and gained where it leaves them, is too small: 0.80 to 0.85 of ρ u² (1/ε² − 1)/2 at porosity 0.25 and 0.85 to 0.96 at 0.4. The edge of such a shape is always one cell wide, so a finer grid does not help. A zone at rest has a sharp edge and the exact value (1.00 to 1.02). Force on a disc against the same disc as a zone at rest, at a Reynolds number of 13 and 16, 32 and 64 cells across: 3, 2 and 2 % too high at porosity 0.4 and 16, 10 and 13 % at 0.25. In slow flow the difference is 3 to 5 % with 16 cells and becomes smaller on finer grids. | open. For a shape that stays at rest leave out `velocity=`: that is the zone at rest | `test_porous_motion.py::test_pressure_at_the_faces_of_a_slab`, `test_faster_flow_through_a_moving_shape` |
+| 65 | In 0.5.0: two fluids on a refined grid (`add_phase_field` with `refine=`), with `collision="trt"` or `"mrt"`, end in NaN without a message at a small relaxation time, although the regular grid of the finest cells runs. Seen in a dam break at a Reynolds number of 500 and 1000 with 32 fine cells per width of the column. A 3D dam break on two adaptive levels stopped with "the interface ... is at the edge of the finest level" for the same reason. Regular grids are not affected. In 0.5.0: refine less, or use more cells. | fixed: Λ ≤ s(½ + 20 s) instead of s(1/10 + 20 s), and an error when the flow is not finite | `test_refined_two_fluids.py::test_a_dam_breaks_on_adaptive_blocks` |
+| 66 | Refined grid: the total of a lattice scalar is not kept where flow crosses the edges of the levels. Heat that a warm cylinder gives to a stream at a Reynolds number of 40 and 100, against the heat that passes planes downstream: 0 to 0.35 % too much with 16 to 48 cells per diameter, 0.5 to 0.9 % with 64 cells and a fourth level whose edge lies half a diameter from the body. `scalar_flux` at the body itself is not affected. | open. Keep the edges of the levels away from thin layers of the scalar; with `scheme="weno5"` the heat was right to 0.25 % at 2 and 5 diameters in the same case | - |
+| 67 | Up to 0.5.0: a moving body (`velocity=`, `spring=`) that lies across a periodic side of the box when it is added: the fluid inside it is counted only up to the side, although its surface goes on beyond it. The force is wrong whenever the velocity of the body changes, and a body on a spring moves wrongly. A body that crosses the side later is not affected. In these versions add the body clear of the sides. | fixed: the cells inside a body are found beyond the side too | `test_free_bodies.py::test_a_body_across_a_periodic_side` |
+| 68 | Up to 0.5.0, `Simulation` on a refined grid: a scalar source or the velocity of a face given as a function of the position keeps the solver in memory after its last use, until Python ends. A script that builds many such simulations one after the other uses more and more memory. | fixed: the function no longer holds the simulation | `test_ice.py::test_the_simulation_is_freed` |
 
 ## 2. Documentation and comments
 
 | No. | Issue | Status |
 |---|---|---|
-| 16 | [Performance page](resources/performance.md): "On the CPU both precisions run at about the same speed (memory-bound)", and a speed table 7 to 10 % above later measurements. | text corrected (the CPU step is limited by computation, [GPU guide, section 7.1](gpu-guide.md)); the table now names its age, measuring it again is open |
+| 16 | [Performance page](resources/performance-details.md): "On the CPU both precisions run at about the same speed (memory-bound)", and a speed table 7 to 10 % above later measurements. | text corrected (the CPU step is limited by computation, [GPU guide, section 7.1](gpu-guide.md)); the table now names its age, measuring it again is open |
 | 17 | [Quick start](getting-started/quickstart.md#using-it-from-python): the description of field getters understated the copies made per call. | fixed: text compared with the code, cost of a call added |
 | 18 | The default lattice differed between C++ (`Config`: D2Q9, also with `nz > 1`) and Python (D3Q19 in 3D). | fixed: `Config::lattice` defaults to `Lattice::Auto`, D2Q9 when `nz` is 1 and D3Q19 otherwise ([decision 13](decisions.md)); test in `test_taylor_green.cpp` |
 | 19 | `boundary.hpp`: the header comment for the zero-gradient outlet did not match the code. | fixed (comment only) |
@@ -107,6 +111,12 @@ These are properties of the methods as implemented. They are not errors in the c
   that grow afterwards need a fine grid: the second peak is 6 % below the mean of the reference codes with
   128 cells across the bubble and 5 % below it with 256. See the
   [multiphase guide](multiphase-guide.md).
+- **Ice** (`add_ice`): a flat surface at rest stands on an edge between two cells, up to half a cell from its exact place (seen: 0.0059 of the
+  height with 85 cells). In single precision a slow or steady case loses some heat: conduction through water and ice differed by 1.5 % between the two
+  plates with 80 cells (double: 0.03 % or less). Use `precision="double"` there.
+- **Flat ice** (`add_ice` with a face): the volume of the melt water is left out, so it is for water up to about 1 K above the melting point (an
+  estimate from the 1D solution). On a refined grid whose levels meet at the ice, with salt, the heat that the water loses and the heat that the ice takes differ by 0.15 %
+  in 2D and 0.04 % in 3D, up to twice as much as beside a wall of a fixed temperature.
 - **ECS**: by default a continuation keeps the parameter fixed while Newton corrects the state, so a
   branch stops at a fold; `arclength=True` goes around it. See the [ECS guide](ecs-guide.md).
 - **Optimization**: the heat-sink example does not converge at conductivity ratios of $10^3$ and
@@ -119,6 +129,9 @@ These are properties of the methods as implemented. They are not errors in the c
 - On a GPU, `compute_moments` writes with a strided layout and is about 3 times slower than it
   could be.
 - IBM: three full-grid arrays are zeroed each step, and there are host-to-device copies per step.
+- Porous zones on a GPU (A100, 160³ cells, double precision): the step takes 1.09 ms where the zone fills the box and 1.44 to
+  1.80 ms with a zone whose two faces cross it, against 0.94 ms without a zone (0.4.0: 0.95 to 0.99 ms, with a wrong pressure at the
+  faces). The work at the faces costs this, most where they are normal to x.
 - VTK output reorders the data in a serial loop on the host.
 - `memory_bytes()` does not count the IBM arrays. `add_scalar` checks the free GPU memory first; on a
   refined grid the check is made when the grid is built, with the scalars added before, and not for a

@@ -22,6 +22,7 @@ LattiFlow/
 ├── python/lattiflow/units.py        Simulation: inputs in SI or dimensionless units
 ├── python/lattiflow/reactions.py     functions of the user as formulas, and ready laws of reactions
 ├── python/lattiflow/combinations.py  the table of what works together
+├── python/lattiflow/particles.py     dye and grains: positions, files for ParaView
 ├── python/lattiflow/<field>.py       ready formulas: bio, rheology, materials, chemistry, ecology, patterns,
 │                                     ocean, geo, atmosphere, energy, porous, microfluidics
 ├── python/lattiflow/preflight.py    lattiflow.check: checks of a setup before the run

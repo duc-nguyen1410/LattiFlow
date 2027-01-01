@@ -164,11 +164,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::find_interface(int L, int first) {
                            Real(std::ldexp(follow_.rule.every, L))});
 }
 
-// The blocks for the start: the finest level around the interface of the function phi. phi is looked
+// The boxes for the start: the finest level around the interface of the function phi. phi is looked
 // at in all cells that this level would have on the whole grid, one row of blocks after the other, so
 // no drop is too small to be seen.
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
+std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::surface_boxes(const ScalarFn& phi, double margin) const {
   constexpr int R = B + 1;  // the cells of a row of blocks along x, with those below it and behind it
   const int M = follow_.rule.max_level;
   const int n[3] = {cfg_.nx, cfg_.ny, D == 3 ? cfg_.nz : 1};  // cells of level 0
@@ -192,10 +192,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
     return phase_interface(here) > 0.0 ||
            std::max({std::abs(here - left), std::abs(here - below), std::abs(here - behind)}) > 1.0 - 2.0 * kPhaseEdge;
   };
-  BlockTree<D> tree(nb_);
-  tree.whole = follow_.whole;
-  for (const BlockKey& k : follow_.base) tree.make(k);
-  bool any = false;
+  std::vector<RefineBox> out;
   int at[3];  // the first cell of a block
   for (at[2] = 0; at[2] < (D == 3 ? n[2] << M : 1); at[2] += B)
     for (at[1] = 0; at[1] < n[1] << M; at[1] += B) {
@@ -216,24 +213,33 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
           }
         }
         if (hi[0] < 0) continue;
-        any = true;
         for (int s = 0; s < (D == 3 ? 27 : 9); ++s) {  // also the part beyond one end, which lies at the other end
           const int go[3] = {s % 3 - 1, s / 3 % 3 - 1, s / 9 - 1};
           RefineBox box;
           box.level = M;
           bool inside = true;
           for (int a = 0; a < D; ++a) {
-            box.lo[a] = go[a] * n[a] + (at[a] + lo[a] - kPhaseMargin) * h;
-            box.hi[a] = go[a] * n[a] + (at[a] + hi[a] + 1 + kPhaseMargin) * h;
+            box.lo[a] = go[a] * n[a] + (at[a] + lo[a] - margin) * h;
+            box.hi[a] = go[a] * n[a] + (at[a] + hi[a] + 1 + margin) * h;
             inside = inside && (go[a] == 0 || follow_.wraps[a]) && box.lo[a] < n[a] && box.hi[a] > 0;
           }
-          if (inside) tree.refine(box, B);
+          if (inside) out.push_back(box);
         }
       }
     }
-  if (!any)
+  return out;
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
+  BlockTree<D> tree(nb_);
+  tree.whole = follow_.whole;
+  for (const BlockKey& k : follow_.base) tree.make(k);
+  const std::vector<RefineBox> boxes = surface_boxes(phi, kPhaseMargin);
+  if (boxes.empty())
     throw std::invalid_argument("lattiflow::RefinedSolver::set_phase: no interface for "
                                 "set_adaptive_refinement(), phi is 0 or 1 everywhere");
+  for (const RefineBox& box : boxes) tree.refine(box, B);
   tree.balance();
   set_at_ = -1;  // what change_blocks() moves is not used
   change_blocks(tree, false);

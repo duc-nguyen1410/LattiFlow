@@ -167,6 +167,20 @@ def test_drop_on_a_wall(tmp_path):
     picture(tmp_path / "drop_on_a_wall.png")
 
 
+def test_dam_break(tmp_path):
+    out = run(tmp_path, "dam_break.py", "--cells", "16", "--reynolds", "200", "--time", "3")
+    front, change = numbers(rf"Z = {NUM}; the amount of water changed by {NUM} %", out)
+    assert 3.2 < front < 3.6 and abs(change) < 1e-9         # measured 3.377
+    picture(tmp_path / "build" / "dam_break.png")
+
+
+def test_dam_break_3d(tmp_path):
+    out = run(tmp_path, "dam_break.py", "--cells", "12", "--reynolds", "150", "--time", "1.5", "--width", "0.5")
+    front, change = numbers(rf"Z = {NUM}; the amount of water changed by {NUM} %", out)
+    assert 1.5 < front < 1.61 and abs(change) < 1e-9        # measured 1.555 (2D, without side walls: 1.683)
+    picture(tmp_path / "build" / "dam_break.png")
+
+
 def test_rising_bubble(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--cells", "16", "--time", "1")
     speed, _, _, _, height, _, round_start = numbers(
@@ -244,13 +258,30 @@ def test_ecs_rbc_validation(tmp_path):
     assert roll["success"] and abs(roll["nu_newton"] - roll["nu_dns"]) < 1e-3     # measured 1.482494, 1.482364
 
 
+def test_dye_in_convection(tmp_path):
+    out = run(tmp_path, "dye_in_convection.py", "--cells", "16", "--time", "10", "--particles", "500")
+    mean, largest = numbers(rf"off their streamline: mean {NUM}, largest {NUM}", out)
+    assert mean < 5e-3 and largest < 0.03                  # measured 1.9e-3 and 9.5e-3
+    assert "into the other roll: 0 of 1000" in out
+    picture(tmp_path / "dye_in_convection.png")
+
+
+def test_settling_grains(tmp_path):
+    out = run(tmp_path, "settling_grains.py", "--cells", "16", "--spin-up", "200", "--time", "300", "--grains", "16")
+    silt, sand = (numbers(rf"\n{name}, .*mm/s: {NUM} % still up after 300 s, closed lines hold {NUM} %", out)
+                  for name in ("silt", "sand"))
+    assert 20 < silt[0] < 60 and abs(silt[0] - silt[1]) < 5 and sand == [0, 0]
+    picture(tmp_path / "settling_grains.png")
+
+
 def test_viv_cylinder(tmp_path):
-    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", timeout=400)
+    # at 40 time units the motion still grows, and the two grids start it at slightly different times
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "100", timeout=900)
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
-    assert 0.17 < amplitude < 0.25                         # measured 0.210
-    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine", timeout=400)
+    assert 0.45 < amplitude < 0.57                         # measured 0.509
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "100", "--refine", timeout=900)
     (refined,) = numbers(rf"A/D = {NUM}", out)
-    assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.211
+    assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.513
 
 
 def test_cylinder_refined(tmp_path):
@@ -470,3 +501,19 @@ def test_gif(tmp_path):
     run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "1", "--gif", "movie.gif")
     with Image.open(tmp_path / "movie.gif") as movie:
         assert movie.format == "GIF" and movie.n_frames > 1    # 13 frames
+
+
+def test_heated_cylinder(tmp_path):
+    out = run(tmp_path, "heated_cylinder.py", "--cells", "16", "--time", "20")
+    (nusselt,) = numbers(rf"Nusselt number {NUM}", out)
+    assert 5.2 < nusselt < 5.8                             # measured 5.480; 5.26 with 32 cells, published 5.02 and 5.09
+    picture(tmp_path / "heated_cylinder.png")
+
+
+@pytest.mark.parametrize("salinity", ["0", "0.5"])
+def test_melting_ice(tmp_path, salinity):
+    out = run(tmp_path, "melting_ice.py", "--cells", "32", "--time", "8", "--salinity", salinity)
+    (melted,), (share,) = numbers(rf"ice melted: {NUM} %", out), numbers(rf"heat lost by the water: {NUM}", out)
+    assert 2 < melted < 6 and abs(share - 1) < 1e-3           # measured 3.10 without salt, 3.71 with it
+    assert all(float(v) < 1e-10 for v in re.findall(rf"changed by {NUM}", out))
+    picture(tmp_path / "melting_ice.png")

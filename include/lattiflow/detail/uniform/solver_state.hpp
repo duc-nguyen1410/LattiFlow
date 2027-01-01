@@ -59,6 +59,7 @@ void KokkosSolver<S, Exec, Real>::set_populations(const std::vector<double>& val
 template <class S, class Exec, class Real>
 std::vector<double> KokkosSolver<S, Exec, Real>::fv_state(int s) const {
   const ScalarField& sc = fv_field(s, "fv_state");
+  if (sc.fine.data()) throw std::logic_error("lattiflow::fv_state: not for a scalar on finer cells (finer of add_scalar)");
   std::vector<double> out(2 * std::size_t(cells_));
   ScalarView d("lattiflow::fv_state", cfg_.nx, cfg_.ny, cfg_.nz);
   for (int k = 0; k < 2; ++k) {
@@ -72,6 +73,7 @@ std::vector<double> KokkosSolver<S, Exec, Real>::fv_state(int s) const {
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_fv_state(const std::vector<double>& values, int s) {
   ScalarField& sc = fv_field(s, "set_fv_state");
+  if (sc.fine.data()) throw std::logic_error("lattiflow::set_fv_state: not for a scalar on finer cells (finer of add_scalar)");
   if (values.size() != 2 * std::size_t(cells_))
     throw std::invalid_argument("lattiflow::set_fv_state: got " + std::to_string(values.size()) +
                                 " values, expected 2*nx*ny*nz = " + std::to_string(2 * cells_));
@@ -146,10 +148,13 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
   w.header("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
-  w.header("boundary cells", static_cast<long long>(bc.size()));
+  if (tracers_.any()) w.header("particles", tracers_.summary());
+  if (ice_.on) w.header("ice", "on");  // the cells that are ice change: they are in the file
+  else w.header("boundary cells", static_cast<long long>(bc.size()));
   w.header("immersed bodies", static_cast<long long>(ibm_.size()));
   w.header("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
   w.value(std::int64_t(time_step_));
+  if (ice_.on) write_view(w, flags_), write_view(w, ice_.phi);
   save_buffers(w, f_, f_next_, bc);
   w.array(state_forcing_.f, 3);  // the force of the last step (output_forcing())
   w.value(state_forcing_.n);
@@ -176,7 +181,8 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
     w.array(b.inertia, 3);
     w.array(b.dyn.x, 3);
     w.array(b.dyn.v, 3);
-    w.array(b.dyn.a, 3);
+    w.array(b.dyn.turn, 3);
+    if (b.spring) w.array(b.dyn.w, 3), w.array(&b.dyn.Q[0][0], 9);
     w.value(std::uint64_t(b.history.size()));
     w.array(b.history.data(), b.history.size());
   }
@@ -200,6 +206,7 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
     write_view(w, avg_.sum1);
     write_view(w, avg_.sum2);
   }
+  tracers_.save(w);
   checkpoint_viscosity(w, viscosity());
   w.close();
 }
@@ -208,17 +215,27 @@ template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   no_fv_scalars("load_checkpoint", "checkpoints");
   CheckpointReader r(path);
-  const std::vector<index_t> bc = boundary_cells();
+  std::vector<index_t> bc = boundary_cells();
   check_header(r, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
                precision_name(sizeof(Real)), 1);
   r.expect("scalars", static_cast<long long>(scalars_.size()));
   r.expect("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
-  r.expect("boundary cells", static_cast<long long>(bc.size()));
+  if (tracers_.any()) r.expect("particles", tracers_.summary());
+  if (ice_.on) r.expect("ice", "on");
+  else r.expect("boundary cells", static_cast<long long>(bc.size()));
   r.expect("immersed bodies", static_cast<long long>(ibm_.size()));
   r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
   time_step_ = flow_step_ = r.value<std::int64_t>();
+  if (ice_.on) {
+    read_view(r, flags_, "cells of ice");
+    read_view(r, ice_.phi, "share of water");
+    ids_host_ = geometry();
+    ids_changed();
+    bc = boundary_cells();
+  }
+  forget_fluxes();
   load_buffers(r, f_, f_next_, bc, "flow populations");
   mark_state();
   r.array(state_forcing_.f, 3, "force of the last step");
@@ -250,7 +267,8 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
     r.array(b.inertia, 3, "body inertia");
     r.array(b.dyn.x, 3, "spring displacement");
     r.array(b.dyn.v, 3, "spring velocity");
-    r.array(b.dyn.a, 3, "spring acceleration");
+    r.array(b.dyn.turn, 3, "body rotation");
+    if (b.spring) r.array(b.dyn.w, 3, "spring angular velocity"), r.array(&b.dyn.Q[0][0], 9, "body rotation");
     b.history.resize(std::size_t(r.value<std::uint64_t>()));
     r.array(b.history.data(), b.history.size(), "body history");
     ib_state_host_(k) = b.s;
@@ -277,6 +295,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   } else {
     reset_averaging();  // the samples taken so far are of another history (as RefinedSolver)
   }
+  tracers_.load(r);
   Kokkos::fence();
 }
 

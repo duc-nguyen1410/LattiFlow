@@ -40,7 +40,9 @@ speed = (g * light * H) ** 0.5
 sim = lf.Simulation((H, H), ref_length=H, cells=args.cells, ref_velocity=0.1 * speed, viscosity=nu,
                     periodic=(False, False), device=args.device)
 sim.add_scalar(kappa, name="T", reference=4.0, scheme="weno5")
-sim.set_body_force_field(acceleration=ocean.buoyancy((0.0, -g), temperature=4.0))
+# The weight is counted from the water at 4 + dT / 4 degrees, not at 4: that changes only the pressure and keeps its
+# mean small. A large mean would change the density on the lattice, and the run would warn.
+sim.set_body_force_field(acceleration=ocean.buoyancy((0.0, -g), temperature=4.0 + dT / 4))
 sim.set_boundary("y-", "wall", scalar=dT)
 sim.set_boundary("y+", "wall", scalar=0.0)
 sim.set_scalar(lambda x, y: dT * (1 - y / H + 0.05 * np.cos(np.pi * x / H) * np.sin(np.pi * y / H)), "T")

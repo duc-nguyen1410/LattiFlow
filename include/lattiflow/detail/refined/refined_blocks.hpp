@@ -168,4 +168,19 @@ KOKKOS_FORCEINLINE_FUNCTION Real pull_scalar(const H& h, const FlagView& flags,
   return c;
 }
 
+// Cell c of block b in the block of the same level that holds it. Where there is none it stays a halo cell of b.
+template <int Dim, int B, class NbrView>
+struct CellHome {
+  NbrView nbr;
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(int (&c)[3], int& b) const {
+    int d[3] = {0, 0, 0};
+    for (int a = 0; a < Dim; ++a) d[a] = c[a] < 0 ? -1 : c[a] >= B ? 1 : 0;
+    if (d[0] == 0 && d[1] == 0 && d[2] == 0) return;
+    const int nb = nbr((d[0] + 1) + 3 * (d[1] + 1) + 9 * (d[2] + 1), b);
+    if (nb < 0) return;
+    for (int a = 0; a < Dim; ++a) c[a] -= d[a] * B;
+    b = nb;
+  }
+};
+
 }  // namespace lattiflow::detail

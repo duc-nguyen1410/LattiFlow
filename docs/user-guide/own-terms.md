@@ -173,7 +173,7 @@ across the channel at these times. The fluid near the walls moves first, the mid
 follows late. The dots of the run lie on the exact lines (largest difference 0.08 %).*
 
 A force can also read the velocity, for example the turning of the wind on a rotating
-Earth, `lambda y, u, v: (f(y) * v, -f(y) * u)`.
+Earth, `lambda y, u, v: (f(y) * v, -f(y) * u)`, or a scalar, as in [the next section](#a-buoyancy-water-that-is-heaviest-at-4-c).
 
 A **drag** as a formula has a limit: in one time step it can take away 33 % of the velocity.
 Above it small errors grow until the run fails. BGK holds less, the part
@@ -183,6 +183,65 @@ too strong ([where the limit comes from](../source-sponge-guide.md#the-limit-of-
 
 For a drag $-k\,\mathbf{u}$ with a constant $k$ use `sim.set_drag(k)`, which has no such
 limit, and [a porous zone](porous-media.md) for plants or a filter.
+
+## A buoyancy: water that is heaviest at 4 °C
+
+A force that reads the temperature is a buoyancy, and the density can follow any law. Fresh water is heaviest
+at 4 °C and gets lighter on both sides:
+
+$$
+\rho = \rho_4\,\bigl(1 - \beta\,(T - 4)^2\bigr)
+$$
+
+```python
+import lattiflow as lf
+import numpy as np
+
+g = 9.81                         # gravity (m/s2)
+beta = 8e-6                      # how fast the water gets lighter (1/K2)
+H = 0.04                         # height of the water (m)
+
+def lift(T):                     # force per mass, zero at 4 °C
+    return 0.0, g * beta * (T - 4)**2
+
+def start(x, y):                 # 8 °C at the floor, 0 °C at the top
+    wave = np.cos(2 * np.pi * x / H) * np.sin(np.pi * y / H)
+    return 8 * (1 - y / H) + 0.1 * wave
+
+sim = lf.Simulation((H, H), ref_length=H, cells=64, ref_velocity=0.003,
+                    viscosity=1.57e-6, density=1000.0, periodic=(True, False))
+sim.add_scalar(1.36e-7, name="T")
+sim.set_boundary("y-", "wall", scalar={"T": 8.0})
+sim.set_boundary("y+", "wall", scalar={"T": 0.0})
+sim.set_scalar(start, "T")
+
+sim.set_body_force_field(acceleration=lf.formula(lift))        # your term
+
+sim.run(time=600.0)                                            # 10 minutes
+print(f"{100 * (sim['T'] < 4).mean():.0f} % of the water is colder than 4 °C")
+```
+
+It prints `13 % of the water is colder than 4 °C`. At the start it was half of the water.
+
+```{image} ../pictures/own_terms_buoyancy.png
+:alt: Left, the lift over the temperature, a parabola that is zero at 4 degrees. Middle, the temperature after 10 minutes, warm water circulates below a thin cold layer that lies calmly at the top. Right, the density over the height, nearly the same everywhere for this script, and 16 percent larger at the floor when a small part of the weight is left in the formula
+:width: 100%
+```
+
+*Left: your term. Middle: the water after 10 minutes. The black line is at 4 °C. The colder water above it stays
+calm, as under the ice of a lake. Right: how much the density on the lattice changes over the height.*
+
+**Write the difference, not the whole weight.** The weight of this water is `-g * (1 - beta * (T - 4)**2)`. Leave out
+the constant part `-g`. Between walls it moves nothing, because the pressure holds it. But on the lattice
+[pressure is density](../lbm-guide.md#54-the-result), so a constant force makes the fluid denser towards the floor. With 1/2000
+of the weight left in, the density changes by 16 %. With the whole weight the run fails. In the same way
+write `T - 0.5`, not `T`, for a temperature from 0 to 1.
+
+A run warns once when the constant part changes the density by more than 5 %, and says what to subtract
+([preflight checks](preflight.md)).
+
+For a density that is a straight line in the temperature take [`buoyancy=`](equations.md#terms-of-the-momentum-equation) of
+`add_scalar`. For fresh water and seawater as they are, take [`ocean.buoyancy`](ready-formulas.md#the-sea-surface-ocean).
 
 ## Force and source: with or without `lf.formula`
 

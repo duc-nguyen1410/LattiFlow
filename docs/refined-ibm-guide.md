@@ -433,11 +433,12 @@ grid with the fine cell size:
 
 | Case | Quantity | Refined | Uniform |
 |---|---|---|---|
-| Cylinder released in fluid at rest, $D = 24$ fine cells, $m^* = 2$ (`test_refined_ibm`) | period $T/T_n$ | 1.3739 | 1.3734 |
-| | logarithmic decrement | 0.5668 | 0.5671 |
-| Vortex-induced vibration, Re 100, $m^* = 10$, $U^* = 5$, $D = 16$ fine cells, 60 $D/U$ (56 036 cells against 152 004) | $A/D$ | 0.4360 | 0.4356 |
-| | $f/f_n$ | 0.9561 | 0.9559 |
-| The same with $D = 48$ fine cells, 100 $D/U$, GPU (499 876 cells against 1 377 604; 124 s against 368 s) | $A/D$ | 0.5417 | 0.5418 |
+| Cylinder released in fluid at rest, $D = 24$ fine cells, $m^* = 2$ (`test_refined_ibm`) | period $T/T_n$ | 1.3759 | 1.3755 |
+| | logarithmic decrement | 0.5642 | 0.5647 |
+| Vortex-induced vibration, Re 100, $m^* = 10$, $U^* = 5$, $D = 16$ fine cells, 100 $D/U$ (56 036 cells against 152 004) | $A/D$ | 0.5560 | 0.5561 |
+| | $f/f_n$ | 0.9657 | 0.9656 |
+| | $C_D$ | 2.2102 | 2.2094 |
+| The same with $D = 48$ fine cells, GPU (499 876 cells against 1 377 604; 124 s against 368 s), before the change of the coupling in 0.6.0 | $A/D$ | 0.5417 | 0.5418 |
 | | $f/f_n$ | 0.9735 | 0.9734 |
 | | $C_D$ | 2.2175 | 2.2171 |
 
@@ -625,8 +626,8 @@ const auto f = sim->boundary_force(cyl, sim->body_position(cyl));  // Fx, Fy, Fz
 - **Fixed blocks do not follow the body**: cover its whole path with a
   `RefineBox`, or turn on adaptive refinement (`set_adaptive_refinement()`),
   which makes the blocks of the body's level around it and moves them with it.
-- **No free rotation.** A spring mount moves the body along its free axes;
-  its rotation stays prescribed, as on the uniform grid.
+- **Free rotation on a spring in 2D only**, as on the uniform grid; a free body
+  (`density=`) turns in 3D too.
 - **Two bodies closer than about four cells** of their level interact
   through overlapping delta functions, as on the uniform grid.
 - **No MPI** for the refined solver.

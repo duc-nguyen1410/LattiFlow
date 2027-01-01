@@ -497,6 +497,34 @@ def test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid(collision, phase, 
     assert np.abs(two - one).max() < 0.01
 
 
+def dam_break(reynolds, device):
+    """A column of water, 1 wide and 2 high, beside air in a box 8 x 3; finest cells 1/32."""
+    sim = lf.Simulation((8.0, 3.0), ref_length=1.0, cells=16, ref_velocity=1.0, lattice_velocity=0.02, viscosity=1 / reynolds,
+                        collision="trt", periodic=(False, False), refine=[], device=device)
+    sim.add_phase_field(density=(1.2, 1000.0), viscosity=(15 / reynolds, 1 / reynolds), surface_tension=1.12, scheme="weno5")
+    sim.set_gravity((0.0, -0.5))
+    sim.set_adaptive_refinement(max_level=1)
+    sim.set_phase(distance=lambda x, y: np.minimum(1.0 - x, 2.0 - y))
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_dam_breaks_on_adaptive_blocks(device):
+    """With the limit of Lambda for one fluid the air became NaN at time 0.6, on a regular grid it does not."""
+    sim = dam_break(1000.0, device)
+    sim.run(time=1.0)
+    speed = np.hypot(*sim.velocity()).max()
+    print("largest speed", speed)
+    assert speed < 3.0  # sqrt(2 g h) = 1.4
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_run_that_fails_says_so(device):
+    sim = dam_break(1e5, device)
+    with pytest.raises(RuntimeError, match="not finite"):
+        sim.run(time=2.5)
+
+
 @both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 def test_a_box_may_end_at_the_walls(scheme, device):

@@ -38,6 +38,7 @@ FEATURES = {
     "scalars": ("scalars", lambda s: s._c.num_scalars > 0),
     "fv": ('a finite-volume scalar (scheme="fv", "weno5", ...)',
            lambda s: bool(getattr(s, "_weno_scalars", ()))),
+    "finer": ("a scalar on finer cells (finer= of add_scalar)", _used("finer")),
     "reaction": ("a reaction (set_reaction)", lambda s: bool(s._reactions)),
     "source": ("a scalar source (set_scalar_source)", lambda s: any(s._sources.values())),
     "two_fluids": ("two fluids (a phase field, add_phase_field)", lambda s: s._c.has_phase_field),
@@ -55,6 +56,7 @@ FEATURES = {
     "interpolated": ("a shape with an interpolated wall (add_geometry)", _used("interpolated")),
     "porous": ("porous zones and porous shapes", _used("porous")),
     "moving_porous": ("a porous shape that moves", _used("moving_porous")),
+    "inlet": ('a "velocity" boundary (an inlet)', _kind("inlet")),
     "pressure": ("a pressure boundary", _kind("pressure")),
     "pressure_extrapolated": ('a "pressure_extrapolated" boundary', _kind("pressure_extrapolated")),
     "outflow": ('an "outflow" boundary', _kind("outflow")),
@@ -62,7 +64,11 @@ FEATURES = {
     "slip": ("a free-slip or partial-slip boundary", _kind("slip")),
     "profile": ("an inlet with a velocity profile", _used("profile")),
     "averages": ("time averages (start_averaging)", _used("averages")),
-    "moving": ("a body or a porous shape that moves (velocity=, angular_velocity= or spring= of add_geometry)",
+    "particles": ("particles (add_particles)", _used("particles")),
+    "grains": ("particles with a weight (diameter= and density= of add_particles)", _used("grains")),
+    "ice": ("ice that melts and freezes (add_ice)", _used("ice")),
+    "flat_ice": ("flat ice at a wall (add_ice with a face)", _used("flat_ice")),
+    "moving": ("a body or a porous shape that moves (velocity=, angular_velocity=, spring= or density= of add_geometry)",
                lambda s: bool(s._moving_bodies)),
     "timed": ("a force, a source or an inlet that depends on time",
               lambda s: bool(s._timed or s._amplitudes or s._timed_sources)),
@@ -79,8 +85,12 @@ _LAYER = "both act through the same force of the time step, not together"
 _NU = "it reads one viscosity for all cells"
 _ECS = "its state holds only the flow and the scalars, without it"
 _WALLS = 'use walls or periodic faces'
+_FINER = "the fluid that crosses the boundary has no value on the finer cells"
 _STAIRCASE = 'use method="staircase" for a shape at rest'
 _BGK = 'use collision="bgk" or "trt"'
+_ICE = "its cells change between water and ice, which the feature does not know"
+_HEAT = "the temperature and the salt of ice take no source"
+_ICE_FORCE = "the heat of the ice does not see a force that differs from cell to cell there"
 
 #: (feature, does not work with, grid ("" both, "regular" or "refined"; "2D": only there), reason, way out)
 NOT_TOGETHER = [
@@ -120,6 +130,13 @@ NOT_TOGETHER = [
     ("porous", "fv", "", "its fluxes do not see the porosity", 'use scheme="lattice"'),
     ("moving_porous", "fv", "", "its fluxes do not see the porosity", 'use scheme="lattice"'),
     ("brinkman", "fv", "", "its fluxes do not see the solid cells", 'use scheme="lattice"'),
+    # a scalar on finer cells
+    ("finer", "inlet", "", _FINER, _WALLS),
+    ("finer", "pressure", "", _FINER, _WALLS),
+    ("finer", "pressure_extrapolated", "", _FINER, _WALLS),
+    ("finer", "outflow", "", _FINER, _WALLS),
+    ("finer", "zero_gradient", "", _FINER, _WALLS),
+    ("finer", "ecs", "", "its state holds the scalars on the cells of the flow", "leave finer= out"),
     # sponge, drag, rotation
     ("sponge", "drag", "", _LAYER, ""),
     ("sponge", "rotation", "2D", _LAYER, ""),
@@ -154,6 +171,28 @@ NOT_TOGETHER = [
     ("pressure_extrapolated", "brinkman", "regular", _ADJOINT, 'use a "pressure" outlet'),
     ("slip", "brinkman", "regular", _ADJOINT, "use a wall or a periodic face"),
     ("profile", "brinkman", "regular", _ADJOINT, "use a uniform inlet"),
+    # particles
+    ("particles", "porous", "", "their velocity between the grains of a medium is not known", ""),
+    ("particles", "moving_porous", "", "their velocity between the grains of a medium is not known", ""),
+    ("particles", "brinkman", "", "its solid cells are not walls for them", "add a shape with add_geometry"),
+    ("grains", "two_fluids", "", "their weight and drag are those in one fluid", "leave diameter= and density= out"),
+    ("grains", "viscosity", "", _NU, "leave diameter= and density= out"),
+    ("grains", "rotation", "", "the Coriolis force on them is not there yet", "leave diameter= and density= out"),
+    ("grains", "buoyancy_field", "", "their weight has one direction", "use set_gravity and expansion="),
+    # ice
+    ("ice", "two_fluids", "", _FLUIDS, ""),
+    ("ice", "immersed", "", _ICE, _STAIRCASE),
+    ("ice", "interpolated", "", _ICE, _STAIRCASE),
+    ("ice", "porous", "", _ICE, ""),
+    ("ice", "moving_porous", "", _ICE, ""),
+    ("ice", "brinkman", "", _ICE, ""),
+    ("ice", "source", "", _HEAT, ""),
+    ("ice", "reaction", "", _HEAT, ""),
+    ("ice", "sponge_scalar", "", _HEAT, "relax only the velocity"),
+    ("ice", "particles", "", _ICE, ""),
+    ("ice", "flat_ice", "", "both set the state of the water at the ice", ""),
+    ("flat_ice", "two_fluids", "", _FLUIDS, ""),
+    ("flat_ice", "brinkman", "regular", _ADJOINT, ""),
     # lattiflow.ecs
     ("timed", "ecs", "", "it needs equations that do not change in time", ""),
     ("moving", "ecs", "", "its state does not hold the place of the body", ""),
@@ -164,8 +203,18 @@ NOT_TOGETHER = [
     ("viscosity", "ecs", "", _ECS, ""),
     ("sponge_scalar", "ecs", "", _ECS, "relax only the velocity"),
     ("two_fluids", "ecs", "", "the phase is not part of its state", ""),
+    ("particles", "ecs", "", "the positions are not part of its state", ""),
+    ("ice", "ecs", "", "the share of water is not part of its state", ""),
     # refined grids
     ("averages", "adaptive", "refined", "the blocks of the average would change", "use fixed boxes (refine=[...])"),
+    ("ice", "finer", "refined", "the ice has the cells of the flow, and the blocks must follow both", "use a regular grid, or leave finer= out"),
+    ("ice", "viscosity", "refined", _NU, "use a regular grid"),
+    ("ice", "sponge", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "drag", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "drag_per_axis", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "rotation", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "force_field", "refined", _ICE_FORCE, "use a regular grid"),
+    ("ice", "buoyancy_field", "refined", _ICE_FORCE, "use a regular grid"),
 ]
 
 
@@ -213,7 +262,7 @@ def conflicts(solver) -> list:
     return [row for row in NOT_TOGETHER if row[0] in now and row[1] in now and _applies(row[2], solver)]
 
 
-_KIND_KEYS = {"pressure": "pressure", "outlet": "pressure", "outflow": "outflow", "zero_gradient": "zero_gradient",
+_KIND_KEYS = {"velocity": "inlet", "inlet": "inlet", "pressure": "pressure", "outlet": "pressure", "outflow": "outflow", "zero_gradient": "zero_gradient",
               "pressure_extrapolated": "pressure_extrapolated", "free_slip": "slip", "symmetry": "slip",
               "stress_free": "slip", "partial_slip": "slip"}
 

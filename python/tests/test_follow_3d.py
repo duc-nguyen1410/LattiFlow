@@ -250,7 +250,7 @@ def test_simulation(device):
     body = sim.add_geometry(lf.sphere(centre=(0.0, 0.0, 0.0), radius=0.25))
     sim.set_adaptive_refinement(max_level=1)
     u = sim.units.lattice_velocity
-    assert sim.levels == 2 and sim.solver._follow == (0.1, u, round(2 / u), 1)
+    assert sim.levels == 2 and sim.solver._follow[:4] == (0.1, u, round(2 / u), 1)
     sim.run(steps=2 * round(2 / u))
     assert sim.solver._c.adaptive_report()["checks"] == 3
     assert sim.velocity().shape == (3, *(2 * n for n in sim.shape))

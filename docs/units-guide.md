@@ -155,10 +155,13 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
+| `add_scalar(diffusivity, scheme="weno5", finer=2)`: cells 2 (or 4) times [finer than those of the flow](user-guide/scalars.md#finer-cells-for-the-salt-alone) for this scalar; its values there are `scalar("S", finer=True)`, their positions `coordinates(finer=2)` | the scalar's unit; m | `add_scalar`, `scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
 | `add_phase_field(density, surface_tension, viscosity, width, mobility, scheme)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
 | `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
+| `add_ice(region, temperature, latent_heat=, melting_point=, conductivity=, heat_capacity=, salt=)`: [ice](user-guide/ice.md) in a region, or on a face such as `"y+"` | function of the position (m); K, the latent heat over the heat capacity of the water; K; no unit | `add_ice`, `add_flat_ice` |
+| `liquid_fraction()`; `melting_rate(face)` | share of water in a cell, 0 to 1; m/s | `liquid_fraction`; `melting_rate` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
 | `add_scalar(diffusivity, turbulent_prandtl=...)` | a pure number, with `smagorinsky`: the scalar diffuses with `diffusivity` + $\nu_t$ / `turbulent_prandtl` ([guide](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `add_scalar` |
@@ -191,7 +194,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `time_rms(name)`, `time_covariance(a, b)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
 | `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
 | `steps`, `num_cells`, `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape` | numbers of the run | |
-| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
+| `set_adaptive_refinement(vorticity, max_level, every, scalars)` | no unit, no unit, s, the scalar's unit | adaptive refinement, with `refine=`: the finer levels follow the flow and the scalars that you name, or with two fluids their interface (then without `vorticity` and `scalars`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
 All of these work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
@@ -250,14 +253,20 @@ The coefficients are plain numbers:
 | `stiffness` | k | N/m | N/m² |
 | `damping_coefficient` | c | kg/s | kg/(m s) |
 | `dof` | free axes: `"y"` (default), `"x"`, `"xy"`, ... | | |
+| `inertia` | moment of inertia about the centre: the flow turns the body | not yet | kg m |
+| `torsion` | spring against turning, torque per radian; default 0 | not yet | N |
 
 The keys of `Solver` without a unit work too: `mass_ratio` (m over the mass of
 the displaced fluid) in place of `mass`, `reduced_velocity` U/(f_n D) with `U`
 in m/s and `D` in m in place of `stiffness`, and the damping ratio
 `damping` = c/(2 √(k m)) in place of `damping_coefficient`.
 
+In place of `spring`, `density=` (kg/m³) makes a free body that falls or rises with the
+gravity of `set_gravity` (m/s²): [Bodies](user-guide/bodies.md#bodies-that-fall-or-rise-freely).
+
 `body_history(id)` returns the motion, one row per time step: `"time"` (s),
-`"displacement"` (m), `"velocity"` (m/s) and `"force"` (N, in 2D N/m).
+`"displacement"` (m), `"velocity"` (m/s), `"force"` (N, in 2D N/m), `"angle"` (rad),
+`"angular_velocity"` (rad/s) and `"torque"` about the centre (N m, in 2D N).
 
 ```python
 import numpy as np
@@ -832,7 +841,8 @@ sim.set_adaptive_refinement(vorticity=0.1, max_level=2)    # finer where the vel
 |---|---|---|
 | `vorticity` | none | the largest change of the velocity across one cell, as a part of `ref_velocity`; a smaller value refines more |
 | `max_level` | none | the finest level that may be used |
-| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level |
+| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level (with two fluids or ice: of the finest level) |
+| `scalars` | the scalar's unit | finer cells also where a scalar changes by more than this from one cell to the next, e.g. `{"S": 0.1}` ([salt](user-guide/grid-refinement.md#small-cells-where-a-scalar-changes-quickly)) |
 
 When it saves time, and what it does not work with yet, is in
 [adaptive refinement](user-guide/grid-refinement.md#adaptive-refinement).

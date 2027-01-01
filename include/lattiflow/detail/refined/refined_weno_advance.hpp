@@ -154,15 +154,6 @@ struct FvFromCoarse {
   }
 };
 
-// Block-local position of cell p of FvShape.
-template <int Dim, int B>
-KOKKOS_FORCEINLINE_FUNCTION void fv_coords(int p, int& x, int& y, int& z) {
-  constexpr int P = FvShape<Dim, B>::p;
-  x = p % P - kFvHalo;
-  y = (p / P) % P - kFvHalo;
-  z = Dim == 3 ? p / (P * P) - kFvHalo : 0;
-}
-
 // Smallest and largest value of scalar s around cell (q, b), for limited face values: those of
 // the fluid cells from `from` to `to` along every axis, and of the walls there with a fixed
 // value or a Robin condition (C_inf). lo, hi: a value to start with. at(n): value in cell n.
@@ -620,13 +611,21 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::face_flu
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
+void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::copy_halo(int L, const FView& v) {
+  const Level& l = levels[L];
+  const int nh = int(halo_.extent(0)), nc = int(v.extent(1));
+  Kokkos::parallel_for("lattiflow::fv_copy_halo", Range(0, index_t(nh) * l.nblocks),
+                       FvCopyHalo<Dim, B, FView, ListView, NbrView>{v, halo_, l.nbr, nh, nc});
+}
+
+template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
+          class TableView>
 void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::fill(
     int L, const FView& v, Field& f, const Field* coarse, double w, double theta, int s,
           const TableView& table) {
   Level& l = levels[L];
-  const int nh = int(halo_.extent(0)), nc = int(v.extent(1));
-  Kokkos::parallel_for("lattiflow::fv_copy_halo", Range(0, index_t(nh) * l.nblocks),
-                       FvCopyHalo<Dim, B, FView, ListView, NbrView>{v, halo_, l.nbr, nh, nc});
+  const int nc = int(v.extent(1));
+  copy_halo(L, v);
   if (l.fine.extent(0) > 0)
     Kokkos::parallel_for(
         "lattiflow::fv_from_fine", Range(0, l.fine.extent(0)),
@@ -804,6 +803,40 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
+void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step_parts(
+    int L, int s, double D, const Source& src, int parts, const TableView& table) {
+  Field& f = levels[L].sc[s];
+  f.D = D;
+  f.src = src;
+  step(FineWenoFaces{}, FvNoEddy{}, L, s, parts, table);
+}
+
+template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
+          class TableView>
+void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::take(
+    int L, int s, const FView& fine, int r, bool stepped, const TableView& table) {
+  Level& l = levels[L];
+  Field& f = l.sc[s];
+  if (stepped) std::swap(f.now, f.old);
+  const FView now = f.now;
+  const CutMean<Dim, B, FView> mean{{r}, fine};
+  Kokkos::parallel_for(
+      "lattiflow::fv_mean_of_finer", Range(0, index_t(Block::interior) * l.nblocks), KOKKOS_LAMBDA(const index_t idx) {
+        const int b = idx / Block::interior;
+        int x, y, z;
+        Block::coords(idx - b * Block::interior, x, y, z);
+        now(Shape::index(x, y, z), 0, b) = Real(mean(x, y, z, b));
+      });
+  if (L + 1 < int(levels.size())) means(L, f, levels[L + 1].sc[s].now);
+  const double t = l.t_now + (stepped ? l.m * std::ldexp(1.0, -L) : 0.0);
+  if (levels.size() > 1) halo(L, s, f.now, t, table);
+  if (!stepped) return;
+  std::swap(f.mean, f.last);
+  f.have_last = true;
+}
+
+template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
+          class TableView>
 template <class Faces, class Eddy>
 auto RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::new_stage(
     const Faces& faces, const Eddy& eddy, int L, int s, int parts, const TableView& table) const {
@@ -882,6 +915,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
     st.c = c;
     st.out = out;
     const double at = st.part.from + st.part.size * double(st.rk.at);  // within the window, 0 to 1
+    if (f.open <= 1) record_walls(st, L, fv_weight(k, stages), table);  // else finish() makes the window again
     run(st, L, l.t_now + at * length, to_fine, to_coarse);
   };
   f.open = finer && fv_limited(f.faces) ? parts : 0;
@@ -898,7 +932,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
     }
   } else if (f.open == 1) {
     stage(0, f.now, f.old, 1.0, 0.5);
-    if constexpr (Faces::parts) first_flux(faces, eddy, L, s, f.old, table);
+    if constexpr (Faces::parts && !std::is_base_of_v<WenoFaces, Faces>) first_flux(faces, eddy, L, s, f.old, table);
   } else {
     const double give = f.open ? 0.0 : 0.5;  // finish() makes an open step again
     for (int i = 0; i < parts; ++i) {  // f.now keeps the values at the start of the window
@@ -928,6 +962,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
   Level& up = levels[L + 1];
   bool any = false;  // for finish_limit()
   for (auto& [s, f] : l.sc) {
+    if (f.means) continue;
     // f.now: a closed step, or the first stage of two
     FvReflux<Dim, B, Real, FView, MeanView, FaceView, SumView, IndexView, PartView> r{
         f.now, f.old, f.old, l.r0, l.r1, l.to_fine, l.first, l.out[s], up.in[s], l.jout, up.jin,
@@ -952,6 +987,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
           st.out = r.c = out;
           r.rk = fv_rk<double>(k, 2);
           Kokkos::deep_copy(Exec(), l.out[s], 0.0);
+          record_walls(st, L, fv_weight(k, 2), table);
           run(st, L, l.t_old + (st.part.from + st.part.size * double(st.rk.at)) * (l.t_now - l.t_old), 1.0,
               0.5);
           correct();

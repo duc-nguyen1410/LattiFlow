@@ -75,6 +75,7 @@
 // cell; the records do not hold it (refined_moments.hpp).
 #pragma once
 
+#include "lattiflow/detail/refined/refined_ice_follow.hpp"
 #include "lattiflow/detail/refined/refined_impl.hpp"
 
 namespace lattiflow::detail {
@@ -1007,6 +1008,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
                              "blocks during a run give build() Refinement::adaptive");
   const char* no = ibm_.num_bodies() > 0 && call == std::string("rebuild") ? "immersed bodies (IBM)"
                    : !avg_.levels.empty()             ? "time averages (start_averaging)"
+                   : ice_.on && call == std::string("rebuild") ? "ice (add_ice; use set_adaptive_refinement)"
                                                       : nullptr;
   if (no != nullptr)
     throw std::logic_error(std::string("lattiflow::RefinedSolver::") + call +
@@ -1104,6 +1106,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
   for (int L = 0; L < nlev && !rep.changed; ++L) rep.changed = t[L].coords != levels_[L].coords;
   rep.leaves = lap();
   if (rep.changed || always) {
+    tracer_blocks_known_ = false;
     if (time_step_ <= set_at_)  // Level::old does not hold the step before
       throw std::logic_error("lattiflow::RefinedSolver::rebuild: run at least one step after the "
                              "state was set (start, checkpoint, another rebuild)");
@@ -1351,9 +1354,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         bounded += s.fv && s.bounded();
         eddy = eddy || (s.fv && s.prandtl > 0.0);
       }
+      const int finer = int(std::count_if(scalars_.begin(), scalars_.end(), [](const ScalarInfo& s) { return s.finer > 1; }));
       std::int64_t more = 0;
       for (int L = 0; L < nlev; ++L)
-        more += std::int64_t(Weno::bytes_per_block(count, bounded, eddy)) *
+        more += std::int64_t(Weno::bytes_per_block(count, bounded, eddy) + finer_bytes(finer)) *
                 (t[L].nblocks - (L < old_levels ? levels_[L].nblocks : 0));
       most += std::max<std::int64_t>(more, 0);
     }
@@ -1635,6 +1639,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
               FromCoarse<S, Real, B, MView, Rows<DeviceT, Plan::kRefine>>{
                   lists[L].refine, lists[L - 1].mom, lists[L].mom, change(L - 1, L)});
     }
+    std::vector<IceRows> ice;
+    if (ice_.on) ice = ice_transfer(moves, next);
     bool outflow = false;
     for (int id = 1; id < next_id_; ++id) outflow = outflow || table_host_(id).type == kBcOutflow;
     std::vector<std::vector<std::array<int, 3>>> coords;
@@ -1729,7 +1735,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
           continue;
         }
         if (scalar_room[at] > 0) now.h = renew_scalar(L, s, 0, was.h_old, was.h);
-        start("lattiflow::rebuild_scalar", t[L].nblocks * N,
+        if (is_ice(s) && !unused) ice_fill(L, moves[L], ice[L], was.h, was.c, now.h, now.c);
+        start("lattiflow::rebuild_scalar", is_ice(s) ? 0 : t[L].nblocks * N,
               FillScalars<S, Real, B, FView, CView, MView, Rows<DeviceT, 2>, SrcT, ReactionsT>{
                   lists[L].blocks, lists[L].mom, s, was.h, now.h, was.c, now.c, Real(1.0 / tau_s(s, L)), src,
                   scalars(L, L).per_nu[s], model(L), Real(tau_at(L)),
@@ -1741,7 +1748,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
               FillOutflow<S, Real, B, FView, FlagView, TableView, NbrView, Rows<DeviceT, 2>>{
                   lists[L].blocks, old.cur, l.cur, l.flags, table_, old.nbr, l.nbr});
       if (room[L] > 0) l.old = renew(L, 1, old.cur, l.cur);
-      if (ids)  // l.old may be the memory of old.cur, which is not read any more
+      if (ids || ice_.on)  // l.old may be the memory of old.cur, which is not read any more
         start("lattiflow::rebuild_same_boundaries", t[L].nblocks * N,
               CopyBoundaries<S, B, FView, FlagView>{l.flags, l.cur, l.old});
       if (l.links.row.data() != nullptr)
@@ -1770,19 +1777,31 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         fv_.levels[L].nbr = l.nbr;
       }
     } else if (finite) {  // their tables, and their values with the halo cells (see the head of this file)
-      fv_ = Weno{};
-      std::vector<NbrView> nbr;
-      for (const Level& l : levels_) nbr.push_back(l.nbr);
-      fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
-        return ids ? t[L].flags[std::size_t(b) * Shape::cells + Shape::index(x, y, z)] : kFluid;
-      });
+      const Weno was = finer_.fv;  // refined_fine_scalar.hpp
+      if (ice_.on) {
+        fv_tables();  // from the ids on the device, which hold the ice
+      } else {
+        fv_ = Weno{};
+        std::vector<NbrView> nbr;
+        for (const Level& l : levels_) nbr.push_back(l.nbr);
+        fv_.build(nb_, coords, nbr, [&](int L, int b, int x, int y, int z) {
+          return ids ? t[L].flags[std::size_t(b) * Shape::cells + Shape::index(x, y, z)] : kFluid;
+        });
+        finer_tables();
+      }
+      finer_walls();
       for (int s = 0; s < nsc; ++s) {
         if (!scalars_[s].fv) continue;
-        fv_.add(s, scalars_[s].scheme, scalars_[s].prandtl);
-        fv_.set_bounds(s, scalars_[s].lo, scalars_[s].hi);
+        if (!ice_.on) fv_add(s);
         for (int L = 0; L < nlev; ++L) {
           if (unused) Kokkos::deep_copy(Exec(), levels_[L].sc[s].c, Real(0));  // as after add_scalar()
           fv_copy(L, s, true);
+        }
+        if (scalars_[s].finer > 1 && unused) {
+          finer_fill(s);
+          finer_refresh(s);
+        } else if (scalars_[s].finer > 1) {
+          finer_transfer(s, was, next);
         }
         fv_.refresh(s, scalars_[s].diffusivity, table_);
       }
@@ -1816,12 +1835,13 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     for (int L = 0; L < std::min(nlev, old_levels); ++L) before_nbr[L] = next[L].nbr;
     next.clear();
     kept_ = std::move(kept);
-    has_boundaries_ = ids;
+    has_boundaries_ = ids || ice_.on;
     for (Level& l : levels_) {
       if (has_boundaries_ && kOnCpu<Exec>) find_near(l);
       l.jump_known = l.wall_phi_known = false;
       if constexpr (kOnCpu<Exec>) sort_records(l);
     }
+    if (ice_.on) count_ice();
     ibm_.built(coords, nb_);
     out_.clear();  // the buffers of device_density() etc.
     set_at_ = time_step_;

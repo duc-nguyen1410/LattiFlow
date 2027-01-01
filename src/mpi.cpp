@@ -145,6 +145,9 @@ class MpiSolver final : public Solver {
   double boundary_flow(CellId) const override {
     unsupported("boundary_flow");
   }
+  double scalar_flux(CellId, int) override {
+    unsupported("scalar_flux");
+  }
   void set_body_motion(CellId, std::array<double, 3>, std::array<double, 3>) override {
     unsupported("set_body_motion");
   }

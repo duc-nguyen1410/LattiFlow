@@ -181,6 +181,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
   if (any_fv()) w.header("scalar schemes", fv_schemes());
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
+  if (tracers_.any()) w.header("particles", tracers_.summary());
+  if (ice_.on) w.header("ice", salty() ? "in salt water" : "on");
   w.header("immersed bodies", ibm_.summary());
   w.value(std::int64_t(time_step_));
   w.value(state_force_);  // the force of the last step
@@ -200,6 +202,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
       write_blocks<Shape>(w, sc.c);
     }
     if (has_viscosity()) write_blocks<Shape>(w, l.rate), write_blocks<Shape>(w, l.shear);
+    if (ice_.on) write_view(w, l.flags, false), write_view(w, ice_.phi[&l - &levels_[0]], false);
+    if (salty()) write_view(w, ice_.salt[&l - &levels_[0]], false);
   }
   if (has_viscosity()) w.value(int(shear_known_));
   if (has_force_formula()) w.value(int(force_known_));
@@ -213,6 +217,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
   if (any_fv()) {
     w.value(fv_force_b_);
     fv_.each_state([&](const auto& v) { write_view(w, v, false); });
+    finer_.fv.each_state([&](const auto& v) { write_view(w, v, false); });
     for (const auto& l : fv_.levels) {
       w.value(l.history());
       w.value(l.t_now);
@@ -223,6 +228,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
       for (int a = 0; a < D && fv_force_b_.any; ++a) write_blocks<Shape>(w, l.force.f[a]);
   }
   ibm_.save(w);
+  tracers_.save(w);
   checkpoint_viscosity(w, (tau(0) - 0.5) / 3.0);
   w.close();
 }
@@ -247,8 +253,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
   if (any_fv()) r.expect("scalar schemes", fv_schemes());
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
+  if (tracers_.any()) r.expect("particles", tracers_.summary());
+  if (ice_.on) r.expect("ice", salty() ? "in salt water" : "on");
   r.expect("immersed bodies", ibm_.summary());
   time_step_ = r.value<std::int64_t>();
+  forget_fluxes();
   mark_state();
   state_force_ = r.value<Buoyancy<Real>>();
   for (std::size_t L = 0; L < levels_.size(); ++L) {
@@ -273,7 +282,15 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
       read_blocks<Shape>(r, sc.c, "scalar values");
     }
     if (has_viscosity()) read_blocks<Shape>(r, l.rate, "viscosity"), read_blocks<Shape>(r, l.shear, "shear rate");
+    if (ice_.on) {
+      read_view(r, l.flags, "cells of ice", false);
+      read_view(r, ice_.phi[L], "share of water", false);
+      if (salty()) read_view(r, ice_.salt[L], "salt in the ice", false);
+      if (kOnCpu<Exec>) find_near(l);
+    }
   }
+  if (ice_.on) count_ice();
+  if (salty()) fv_tables();  // for the ids of the file
   if (has_viscosity()) shear_known_ = r.value<int>() != 0;
   if (has_force_formula()) force_known_ = r.value<int>() != 0;
   if (has_force_formula())
@@ -287,11 +304,23 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
     update_fv_force(false);  // the arrays of the force
     const FvBuoyancy saved = r.value<FvBuoyancy>();
     fv_.each_state([&](const auto& v) { read_view(r, v, "finite-volume scalars", false); });
+    finer_.fv.each_state([&](const auto& v) { read_view(r, v, "scalars on finer cells", false); });
     for (auto& l : fv_.levels) {
       l.set_history(r.value<std::int64_t>());
       l.t_now = r.value<double>();
       l.t_old = r.value<double>();
       l.t_last = r.value<double>();
+    }
+    for (std::size_t L = 0; L < finer_.fv.levels.size(); ++L) {
+      auto &l = finer_.fv.levels[L];
+      const auto& of = fv_.levels[L];
+      for (auto& [s, f] : l.sc) {
+        f.have_last = of.sc.at(s).have_last;
+        f.D = std::ldexp(scalars_[s].diffusivity, int(L)) * finer_.r * finer_.r;
+      }
+      l.t_now = of.t_now;
+      l.t_old = of.t_old;
+      l.t_last = of.t_last;
     }
     std::vector<typename Level::ForceField> last;  // the force of the last step
     for (const Level& l : levels_) {
@@ -318,6 +347,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
     }
   }
   ibm_.load(r);
+  tracers_.load(r);
   if (!any_fv()) sync_sponge_state();  // not in the file: the sponge set now (as Solver)
   for (int L = 0; L < num_levels(); ++L) fill_sources(L, double(time_step_));
   reset_averaging();    // not in the file: sums of another history

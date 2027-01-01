@@ -21,13 +21,16 @@ void RefinedKokkosSolver<S, Exec, Real, B>::update_boundary(CellId id, const Bou
   if (id == kFluid || id >= next_id_)
     throw std::invalid_argument("lattiflow::update_boundary: id " + std::to_string(int(id)) +
                                 " was not returned by add_boundary()");
-  for (const auto& w : wall_bodies_)
-    if (w.id == id) require_at_rest(b);
+  bool interpolated = false;
+  for (const auto& w : wall_bodies_) interpolated = interpolated || w.id == id;
+  if (interpolated) require_at_rest(b);
+  require_interpolated(b, interpolated);
   const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
   table_host_(id) = make_bc_entry<Real>(b, D);
   table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
   Kokkos::deep_copy(table_, table_host_);
   two_.new_table = true;
+  tracer_blocks_known_ = false;
 }
 
 template <class S, class Exec, class Real, int B>
@@ -273,6 +276,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::init_moments() {
   for (int L = 0; L < num_levels(); ++L) {
     porous_jump(L, levels_[L].old, scalars_for(L, false));
     store_moments(L, levels_[L].old, scalars_for(L, false));
+    if (ice_.on) ice_records(L, levels_[L].mom_new);
     Kokkos::deep_copy(levels_[L].mom_old, levels_[L].mom_new);
   }
   Kokkos::fence();

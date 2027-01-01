@@ -578,7 +578,8 @@ $5\cdot10^{-3}$ of their difference (`"lattice"`: less than $10^{-5}$).
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not
 keep exactly: in closed boxes with a buoyant blob and two or three levels the total
-changed by $2\cdot10^{-6}$ to $5\cdot10^{-5}$ of its value. In a uniform flow, which has
+changed by $2\cdot10^{-6}$ to $5\cdot10^{-5}$ of its value, and with a box of fine cells across strong convection
+under ice by $1.1\cdot10^{-4}$, the same as the mass to $10^{-9}$. In a uniform flow, which has
 no such error, it is kept to round-off.
 
 The diffusivity of level $L$ is $2^L D$ in its own units, so the limit is

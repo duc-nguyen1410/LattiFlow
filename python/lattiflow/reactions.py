@@ -19,6 +19,9 @@ from . import _core
 __all__ = ["decay", "logistic", "michaelis_menten", "second_order"]
 
 _OP = _core.formula_operations()  # name -> number (Formula::Op of lattiflow.hpp)
+#: density change by the constant part of a force formula: a warning above it. As large as that of a flow at
+#: Mach 0.3, the limit of the Mach number in preflight.py (half its square)
+CONSTANT_FORCE = 0.05
 
 
 class _Law:
@@ -199,6 +202,23 @@ def drag_limit(solver) -> float:
     return min(limit, near.get(solver.collision, limit))
 
 
+def _force_inputs(solver):
+    """The values that the force formula of ``solver`` reads now, at about 10^5 cells (of level 0), without the
+    velocity: (the slices that pick the cells, a dictionary of values by argument name)."""
+    index, names, axes, _, dt, *_ = solver._force_inputs
+    reads = set(_inspect.signature(solver._force_formula.function).parameters)
+    refined = callable(solver.tau)
+    level = {"level": 0} if refined else {}
+    skip = max(1, int((_np.prod(solver.shape) / 1e5) ** (1 / solver.dim)))
+    some = (slice(None, None, skip),) * solver.dim
+    args = {n: solver.scalar(index(n), **level)[some] for n in names if n in reads}
+    x = _np.meshgrid(*(_np.arange(n)[::skip] + 0.5 * refined for n in solver.shape), indexing="ij")
+    args.update({a: axes[a][0] + axes[a][1] * p for a, p in zip("xyz", x) if a in reads and a in axes})
+    if "t" in reads and "t" not in args:
+        args["t"] = solver.time_step * dt
+    return some, args
+
+
 def drag_rate(solver) -> float:
     """The largest k of the force formula of ``solver``, per time step (of level 0): the decrease of a
     force component with its velocity component, -dF/du, at rest and at the largest speed expected (or
@@ -206,7 +226,7 @@ def drag_rate(solver) -> float:
     if solver._force_formula is None:
         return 0.0
     function = solver._force_formula.function
-    index, names, axes, factor, dt, unit, speed = solver._force_inputs
+    *_, factor, _, unit, speed = solver._force_inputs
     reads = set(_inspect.signature(function).parameters)
     letters = "uvw"[:solver.dim]
     if not reads & set(letters):
@@ -215,13 +235,7 @@ def drag_rate(solver) -> float:
     level = {"level": 0} if refined else {}
     if speed is None:
         speed = float(_np.nan_to_num(_np.abs(solver.velocity(**level)), posinf=0.0).max())  # also after a blow-up
-    skip = max(1, int((_np.prod(solver.shape) / 1e5) ** (1 / solver.dim)))
-    some = (slice(None, None, skip),) * solver.dim
-    args = {n: solver.scalar(index(n), **level)[some] for n in names if n in reads}
-    x = _np.meshgrid(*(_np.arange(n)[::skip] + 0.5 * refined for n in solver.shape), indexing="ij")
-    args.update({a: axes[a][0] + axes[a][1] * p for a, p in zip("xyz", x) if a in reads and a in axes})
-    if "t" in reads and "t" not in args:
-        args["t"] = solver.time_step * dt
+    some, args = _force_inputs(solver)
     step = 1e-3 * (speed or 1e-3)
     fluid = True if refined else (solver.geometry[some] == 0) | (solver.geometry[some] >= 128)
     k = 0.0
@@ -245,6 +259,56 @@ def warn_strong_drag(solver) -> None:
     k, limit = drag_rate(solver), drag_limit(solver)
     if k > limit:
         _warnings.warn(": ".join(strong_drag(k, limit, solver.collision)), stacklevel=4)
+
+
+def constant_force(solver) -> tuple[float, int, float]:
+    """The density difference that the mean of the force formula of ``solver`` makes between the two ends of a box
+    that is not periodic: (difference over the density, axis, mean of that component in the units of the formula),
+    for the axis where it is largest. (0, 0, 0) without a formula. The flow counts as at rest, so a drag is no part.
+
+    A constant force F per cell is held by a pressure that grows by F per cell, and on the lattice pressure is
+    density, p = rho / 3: over n cells the density changes by 3 F n."""
+    from .post import periodic_axes
+    worst = (0.0, 0, 0.0)
+    if solver._force_formula is None:
+        return worst
+    function = solver._force_formula.function
+    factor = solver._force_inputs[3]
+    some, args = _force_inputs(solver)
+    letters = set("uvw"[:solver.dim]) & set(_inspect.signature(function).parameters)
+    force = _call(function, {**{n: 0.0 for n in letters}, **args})
+    ids = solver.geometry
+    fluid = ((ids == 0) | (ids >= 128))[some]
+    for a in set(range(solver.dim)) - set(periodic_axes(solver)):
+        mean = float(_np.nanmean(_np.broadcast_to(force[a], fluid.shape)[fluid]))
+        layers = int(fluid.any(axis=tuple(b for b in range(solver.dim) if b != a)).sum()) * some[a].step
+        if "ice" in solver._in_use:  # all between the two walls: the ice can melt
+            layers = solver.shape[a] - 2
+        density = 3 * abs(mean) * factor * layers
+        if density > worst[0]:
+            worst = density, a, mean
+    return worst
+
+
+def warn_constant_force(solver) -> None:
+    """At the start of a run, once per formula: a warning if :func:`constant_force` of ``solver`` is above
+    ``CONSTANT_FORCE``."""
+    if solver._constant_seen:
+        return
+    solver._constant_seen = True
+    density, axis, mean = constant_force(solver)
+    if density > CONSTANT_FORCE:
+        _warnings.warn(": ".join(large_constant_force(density, axis, mean)), stacklevel=4)
+
+
+def large_constant_force(density, axis, mean) -> tuple[str, str]:
+    """What is wrong with a force formula of this ``mean`` along ``axis``, which changes the density by the part
+    ``density`` across the box, and what to change."""
+    letter = "xyz"[axis]
+    return (f"the force formula has a large constant part: its {letter} component is {mean:.3g} on average, which changes "
+            f"the density of the fluid by up to {100 * density:.2g} % across the box (above {100 * CONSTANT_FORCE:g} %)",
+            f"subtract {mean:.3g} from the {letter} component of the formula. Between walls a constant force changes only the "
+            "pressure, not the flow. If it has to stay, use a lower lattice_velocity")
 
 
 def strong_drag(k, limit, collision) -> tuple[str, str]:

@@ -8,14 +8,18 @@
 //                                 shorter than kIbmSpacing, one marker per
 //                                 piece, moved kIbmRetraction inwards
 //   merge_markers()               one marker per bin of size h
+//   cells_inside()                centres of the cells inside the body
 //   BodyState, step_rotation()    velocity and rotation of a body over a step
 #pragma once
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <map>
+#include <set>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "lattiflow/geometry.hpp"
@@ -58,6 +62,37 @@ inline MarkerSet merge_markers(const MarkerSet& in, double h) {
     out.weight.push_back(a.w);
   }
   return out;
+}
+
+inline const std::vector<std::array<double, 3>>& corners(const Mesh& m) { return m.vertices; }
+inline const std::vector<std::array<double, 2>>& corners(const Polygon& p) { return p.points; }
+
+// Centres of the cells inside a body, in cells of a lattice of `grid` cells. A body across a side of the box
+// keeps its cells beyond it, with coordinates outside the box as its markers have: the kernels wrap both. Only
+// a body longer than the box is cut there, because its cells would count twice.
+template <class Shape>
+std::vector<std::array<double, 3>> cells_inside(const Shape& shape, const Placement& place,
+                                                const std::array<int, 3>& grid) {
+  constexpr int dim = std::is_same_v<Shape, Mesh> ? 3 : 2;
+  const auto& points = corners(shape);
+  std::array<int, 3> lo{0, 0, 0}, n{1, 1, 1};
+  for (int a = 0; a < dim && !points.empty(); ++a) {  // rasterize() refuses a shape without points
+    double least = INFINITY, most = -INFINITY;
+    for (const auto& x : points) {
+      least = std::min(least, place.scale * x[a] + place.offset[a]);
+      most = std::max(most, place.scale * x[a] + place.offset[a]);
+    }
+    const bool cut = most - least > grid[a];
+    lo[a] = cut ? 0 : int(std::floor(least)) - 1;
+    n[a] = cut ? grid[a] : int(std::ceil(most)) + 1 - lo[a];
+  }
+  Directions rest;  // no links
+  rest.q = 1;
+  std::vector<std::array<double, 3>> cells;
+  for (const std::int64_t i : rasterize(shape, place, n, rest, lo, false, grid).inside)
+    cells.push_back({double(lo[0] + i / (std::int64_t(n[1]) * n[2])) + 0.5, double(lo[1] + i / n[2] % n[1]) + 0.5,
+                     double(lo[2] + i % n[2]) + 0.5});
+  return cells;
 }
 
 inline MarkerSet make_markers(const Mesh& mesh, const Placement& p, double max_spacing,
@@ -139,6 +174,99 @@ inline MarkerSet make_markers(const Polygon& poly, const Placement& p, double ma
     }
   }
   return merge_markers(m, max_spacing);
+}
+
+// Volume (2D: area), centre and moment of inertia about it of a shape of density 1 (lattice
+// coordinates): the sum over the simplices (triangles, tetrahedra) between its faces and its first point.
+struct ShapeMass {
+  double volume = 0;
+  std::array<double, 3> c{};
+  double I[3][3] = {};
+};
+inline ShapeMass shape_mass(const std::vector<std::array<std::array<double, 3>, 3>>& faces, int dim) {
+  ShapeMass s;
+  if (faces.empty()) return s;
+  const std::array<double, 3> o = faces[0][0];
+  double first[3] = {}, S[3][3] = {};  // integrals of x and x x from o
+  for (const auto& f : faces) {        // dim corners each
+    double v[3][3] = {}, sum[3] = {};
+    for (int k = 0; k < dim; ++k)
+      for (int a = 0; a < dim; ++a) sum[a] += v[k][a] = f[k][a] - o[a];
+    const double V = dim == 2 ? (v[0][0] * v[1][1] - v[0][1] * v[1][0]) / 2
+                              : (v[0][0] * (v[1][1] * v[2][2] - v[1][2] * v[2][1]) -
+                                 v[0][1] * (v[1][0] * v[2][2] - v[1][2] * v[2][0]) +
+                                 v[0][2] * (v[1][0] * v[2][1] - v[1][1] * v[2][0])) / 6;
+    s.volume += V;
+    for (int a = 0; a < 3; ++a) {
+      first[a] += V * sum[a] / (dim + 1);
+      for (int b = 0; b < 3; ++b) {
+        double t = sum[a] * sum[b];
+        for (int k = 0; k < dim; ++k) t += v[k][a] * v[k][b];
+        S[a][b] += V * t / ((dim + 1) * (dim + 2));
+      }
+    }
+  }
+  const double sign = s.volume < 0 ? -1 : 1;  // the other sense of rotation of the faces
+  for (int a = 0; a < 3; ++a)
+    for (int b = 0; b < 3; ++b) S[a][b] = sign * (S[a][b] - first[a] * first[b] / s.volume);
+  for (int a = 0; a < 3; ++a) {
+    s.c[a] = o[a] + first[a] / s.volume;
+    for (int b = 0; b < 3; ++b) s.I[a][b] = (a == b ? S[0][0] + S[1][1] + S[2][2] : 0.0) - S[a][b];
+  }
+  s.volume *= sign;
+  return s;
+}
+inline ShapeMass shape_mass(const Polygon& poly, const Placement& p) {
+  std::vector<std::array<std::array<double, 3>, 3>> f;
+  const std::size_t n = poly.points.size();
+  for (std::size_t k = 0; k < n; ++k) {
+    const auto &a = poly.points[k], &b = poly.points[(k + 1) % n];
+    f.push_back({{{p.scale * a[0] + p.offset[0], p.scale * a[1] + p.offset[1], 0.5},
+                  {p.scale * b[0] + p.offset[0], p.scale * b[1] + p.offset[1], 0.5}, {}}});
+  }
+  return shape_mass(f, 2);
+}
+inline ShapeMass shape_mass(const Mesh& mesh, const Placement& p) {
+  std::vector<std::array<std::array<double, 3>, 3>> f(mesh.triangles.size());
+  for (std::size_t t = 0; t < f.size(); ++t)
+    for (int k = 0; k < 3; ++k)
+      for (int a = 0; a < 3; ++a) f[t][k][a] = p.scale * mesh.vertices[mesh.triangles[t][k]][a] + p.offset[a];
+  return shape_mass(f, 3);
+}
+
+// Spring-mounted bodies: markers of a small weight on the fluid deep inside, one per 2^dim
+// cells (the delta function sums to 1 on that spacing too). They keep it from sloshing: sound
+// that runs to and fro inside the body, which the force on the body would feel through the
+// smooth surface; without them light bodies become unstable after some 10^4 steps. What they
+// give to the fluid inside is not part of the force on the body (spring_coupling.hpp).
+// inside: the centres of the cells inside; deep: the cells a quarter of the body (at least 3
+// cells) further along each axis are inside too. Nearer to the surface they would hold the
+// fluid there as well and change the motion of the body.
+inline constexpr double kInnerWeight = 0.0125;  // per cell
+inline void add_inner_markers(MarkerSet& ms, const std::vector<std::array<double, 3>>& inside, int dim) {
+  const auto cell = [](const std::array<double, 3>& p) {
+    return std::array<int, 3>{int(std::floor(p[0])), int(std::floor(p[1])), int(std::floor(p[2]))};
+  };
+  std::set<std::array<int, 3>> cells;
+  for (const auto& p : inside) cells.insert(cell(p));
+  int step[3] = {0, 0, 0};
+  for (int a = 0; a < dim && !inside.empty(); ++a) {
+    const auto [lo, hi] = std::minmax_element(inside.begin(), inside.end(),
+                                              [a](const auto& p, const auto& q) { return p[a] < q[a]; });
+    step[a] = std::max(3, int(((*hi)[a] - (*lo)[a] + 1) / 4));
+  }
+  for (const auto& p : inside) {
+    bool deep = true;
+    for (int a = 0; a < dim; ++a) {
+      std::array<int, 3> lo = cell(p), hi = lo;
+      lo[a] -= step[a];
+      hi[a] += step[a];
+      deep = deep && cell(p)[a] % 2 == 0 && cells.count(lo) && cells.count(hi);
+    }
+    if (!deep) continue;
+    ms.pos.push_back(p);
+    ms.weight.push_back(kInnerWeight * (1 << dim));
+  }
 }
 
 // Rigid motion of one body during the current time step.

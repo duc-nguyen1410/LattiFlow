@@ -121,7 +121,8 @@ def buoyancy(gravity, temperature: float, salinity: float | None = None, depth: 
     gravity : sequence of float
         Vector of gravity (m/s²), one number per axis.
     temperature, salinity : float
-        State without buoyancy, about the mean of the water. With a ``salinity`` the density is that of
+        State without buoyancy. Choose it so that its density is about the mean density of the water: the force
+        then has no large constant part, for which a run warns. With a ``salinity`` the density is that of
         :func:`seawater_density`; without it, that of :func:`freshwater_density`, and only the temperature is read.
     depth : float
         Depth (m) for :func:`seawater_density`, the same in the whole domain.

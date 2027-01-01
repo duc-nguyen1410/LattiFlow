@@ -232,6 +232,9 @@ sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0,
 | `freshwater_density(temperature)` | density of fresh water from 0 to 10 °C, largest at 4 °C | plots and checks |
 | `density_ratio(...)`, `turner_angle(...)`, `flux_ratio(...)` | the numbers of double diffusion from differences or fluxes of heat and salt | your results |
 
+Ice on the sea: [flat ice that melts slowly](ice.md#flat-ice-that-melts-slowly). Ice in a lake: [fresh water is heaviest at 4
+°C](ice.md#fresh-water-is-heaviest-at-4-c).
+
 ```{image} ../ocean_surface.png
 :alt: Left: vertical speed near the surface, in bands along the wind
 :width: 100%
@@ -249,12 +252,13 @@ the density itself into the force:
 # temperature in °C and salt in g/kg, both without expansion=
 sim.add_scalar(1.4e-7, name="T", reference=2.0)
 sim.add_scalar(1.0e-9, name="S", reference=34.0, scheme="weno5")
-# temperature=, salinity=: water like this feels no buoyancy
+# temperature=, salinity=: water of about the mean density, without buoyancy
 sim.set_body_force_field(acceleration=ocean.buoyancy(
     (0.0, -9.81), temperature=2.0, salinity=34.0))
 ```
 
-Without `salinity=` it is fresh water, and only the temperature is read.
+Without `salinity=` it is fresh water, and only the temperature is read. Between 0 and 8 °C take `temperature=6.0`: at 4 °C,
+the mean temperature, water is heaviest, and the force would have a [large constant part](own-terms.md#a-buoyancy-water-that-is-heaviest-at-4-c).
 
 ```{image} ../cold_water.png
 :alt: Temperature in a box with 0 degrees above and 8 below: warm water convects in the lower part, a cold layer lies calmly at the top

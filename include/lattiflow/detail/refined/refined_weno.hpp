@@ -46,7 +46,9 @@
 #include <vector>
 
 #include "lattiflow/detail/refined/refined_blocks.hpp"
+#include "lattiflow/detail/cell/fine_scalar.hpp"
 #include "lattiflow/detail/cell/scalar_bounds.hpp"
+#include "lattiflow/detail/cell/wall_flux.hpp"
 #include "lattiflow/detail/cell/weno_scalar.hpp"
 
 namespace lattiflow::detail {
@@ -70,6 +72,15 @@ struct FvShape {
   }
 };
 
+// Block-local position of cell p of FvShape.
+template <int Dim, int B>
+KOKKOS_FORCEINLINE_FUNCTION void fv_coords(int p, int& x, int& y, int& z) {
+  constexpr int P = FvShape<Dim, B>::p;
+  x = p % P - kFvHalo;
+  y = (p / P) % P - kFvHalo;
+  z = Dim == 3 ? p / (P * P) - kFvHalo : 0;
+}
+
 // Halo cell (p, b) fed by another level: from the coarse cell (q, qb), on its
 // side `sub` (bit a: + side of axis a), or from the fine cells (q + child(c), qb).
 struct FvLink {
@@ -78,6 +89,18 @@ struct FvLink {
 // Face of cell (p, b) towards another level: axis ax, side -1 or +1.
 struct FvFace {
   int p, b, ax, side;
+};
+
+// The mean of the finer cells of a cell of the flow (CutBlock).
+template <int Dim, int B, class FView>
+struct CutMean {
+  CutBlock<Dim, B> cut;
+  FView v;
+  KOKKOS_FUNCTION double operator()(int x, int y, int z, int b) const {
+    double sum = 0;
+    cut.each(x, y, z, b, [&](int part, const int(&c)[3]) { sum += double(v(FvShape<Dim, B>::index(c[0], c[1], c[2]), 0, part)); });
+    return sum / cut.parts();
+  }
 };
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
@@ -116,6 +139,7 @@ class RefinedWeno {
     Source src;
     int open = 0;  // > 0: left to finish(), in so many parts; 1: only its second stage
     double near = 0.25, give = kFvSlope;  // limits for the finer level in the last step (FvBoundCoarse)
+    bool means = false;  // the means of a scalar on finer cells, from take(): no steps of its own
   };
   struct Level {
     int nblocks = 0;
@@ -155,6 +179,8 @@ class RefinedWeno {
     }
   };
   std::vector<Level> levels;
+  FluxRecord* record = nullptr;  // of the solver, for record_walls()
+  double volume = 1;             // of a cell, in cells of the flow
 
   FView values(const char* label, int nc, int nblocks) const {
     return FView(std::string(label), Shape::cells, nc, nblocks);
@@ -367,10 +393,74 @@ class RefinedWeno {
   // The functions with kernels are defined in refined_weno_advance.hpp and compiled
   // in a unit of their own.
 
+  // What the wall `id` gives to scalar s with the values v in dt steps of level L (cell/wall_flux.hpp), in its
+  // cell volumes. D: diffusivity of the level; eddy: share of nut in it.
+  double wall_flux(int L, CellId id, int s, const FView& v, double dt, double D, double eddy,
+                   const TableView& table) const {
+    const Level& l = levels[L];
+    const FlagView flags = l.flags;
+    const FView nut = eddy > 0 ? l.nut : FView();
+    const Real step = Real(dt), d0 = Real(dt) * Real(D), share = Real(eddy);
+    double sum = 0;
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_wall_flux", Range(0, index_t(Block::interior) * l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx, double& acc) {
+          const int b = idx / Block::interior;
+          int x, y, z;
+          Block::coords(idx - b * Block::interior, x, y, z);
+          const int p = Shape::index(x, y, z);
+          if (is_boundary(flags(p, b))) return;
+          int faces = 0;
+          for (int a = 0; a < Dim; ++a)
+            faces += (flags(p - Shape::stride(a), b) == id) + (flags(p + Shape::stride(a), b) == id);
+          if (faces == 0) return;
+          const Real d = d0 + (nut.data() != nullptr ? share * nut(p, 0, b) : Real(0));
+          acc += faces * fv_wall_flux<Real>(table(id), s, v(p, 0, b), d, step);
+        },
+        sum);
+    return sum;
+  }
+  // What the bounds of scalar s held back of it, after limit().
+  double wall_held(int L, CellId id, int s) const {
+    const Level& l = levels[L];
+    const FlagView flags = l.flags;
+    const FView anti = l.sc.at(s).anti, down = l.c1, up = l.c2;
+    double sum = 0;
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_wall_held", Range(0, index_t(Block::interior) * l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx, double& acc) {
+          const int b = idx / Block::interior;
+          int x, y, z;
+          Block::coords(idx - b * Block::interior, x, y, z);
+          const int p = Shape::index(x, y, z);
+          if (is_boundary(flags(p, b))) return;
+          const Real d = down(p, 0, b), u = up(p, 0, b), one = 1;
+          for (int a = 0; a < Dim; ++a) {
+            if (flags(p - Shape::stride(a), b) == id)
+              acc -= fv_held(Real(anti(Block::index(x, y, z), a, b)), one, one, d, u);
+            if (flags(p + Shape::stride(a), b) == id)
+              acc += fv_held(Real(anti(Block::index(x + (a == 0), y + (a == 1), z + (a == 2)), a, b)), d, u, one, one);
+          }
+        },
+        sum);
+    return sum;
+  }
+  // The stage st of level L with this weight, for the fluxes that are kept.
+  template <class Stage>
+  void record_walls(const Stage& st, int L, double weight, const TableView& table) {
+    double eddy = 0;
+    if constexpr (Stage::kEddy) eddy = double(st.eddy.share);
+    record->add(true, st.s, [&](const FluxRecord::Entry& e) {
+      return std::ldexp(volume * weight * wall_flux(L, e.id, st.s, st.c, double(st.dt), double(st.D), eddy, table), -Dim * L);
+    });
+  }
+
   // Halo cells of v on level L. Linear in time: the coarser level is taken as
   // (1 - w) old + w now, the finer one as mean + theta (mean - last). s: the scalar.
   void fill(int L, const FView& v, Field& f, const Field* coarse, double w, double theta, int s,
             const TableView& table);
+  // Halo cells of v from the blocks beside on level L alone.
+  void copy_halo(int L, const FView& v);
   // Halo cells of the present values of scalar s on every level. D: diffusivity on level 0. nu_t of an
   // earlier run is not taken: it is no part of the state.
   void refresh(int s, double D, const TableView& table) {
@@ -397,6 +487,11 @@ class RefinedWeno {
   // bounds need; the values before it stay in `old`. D, src: per flow step of the level;
   // out: outflow(L), for limited face values or bounds.
   void step(int L, int s, double D, const Source& src, double out, const TableView& table);
+  // The step of a scalar on finer cells (refined_fine_scalar.hpp), with WENO5 in so many parts.
+  void step_parts(int L, int s, double D, const Source& src, int parts, const TableView& table);
+  // Scalar s on level L is the mean of `fine`, its values on cells r times finer: after a step of them (the
+  // values so far become `old`), or anew at the present time.
+  void take(int L, int s, const FView& fine, int r, bool stepped, const TableView& table);
   // After it for all scalars: the times of their values.
   void moved(int L) {
     Level& l = levels[L];

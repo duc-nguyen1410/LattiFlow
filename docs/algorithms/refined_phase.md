@@ -37,15 +37,21 @@ others change:
 `add_phase_field()` of `Solver` takes all values but the width in units of level 0.
 `Simulation` converts them.
 
-**TRT and MRT** limit Λ in every cell as for one fluid (`bounded_lambda()`,
-[level coupling](level_coupling.md)), on the finest level with the relaxation time of
-the cell (`PhaseCollision`). The regular solver with two fluids uses Λ as given, so the two
-differ where τ is below 0.6 (default Λ) on the finest level. Without the limit there, the
-odd relaxation time at τ = 0.52 is 10 in the fine cells and 0.8 in the coarse ones. Then 15
-of 45 random flows with τ from 0.502 to 0.510 on level 0, all of them finite with the finest
-level everywhere, ended in NaN on the blocks. With the limit none did, and each fluid alone
-flows as in the refined solver of one fluid (test
-`test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid`).
+**TRT and MRT** limit Λ in every cell, on the finest level with the relaxation time of
+the cell (`PhaseCollision`): Λ ≤ s(½ + 20 s) with s = τ − ½ (`bounded_lambda()` with
+`kLeastTwoFluids`). For one fluid the first number is 1/10
+([level coupling](level_coupling.md)). The regular solver with two fluids uses Λ as given.
+The limit lies between two faults, both seen in runs:
+
+| Limit | Dam break, 32 fine cells per width, one adaptive level | Edges of a level |
+|---|---|---|
+| s(1/10 + 20 s), up to 0.5.0 | NaN at Re 500, 1000 and 2000; the regular grid of fine cells runs at Re 500 and 1000 | good |
+| Λ as given | NaN at Re 500 | NaN: 15 of 45 random flows with τ from 0.502 to 0.510 on level 0 |
+| s(½ + 20 s) | runs at Re 500 and 1000; at Re 2000 NaN, as on the regular grid | good: no random flow in NaN that the regular grid of fine cells can run |
+
+Each fluid alone flows as in the refined solver of one fluid, to 0.3 % (TRT) and 0.5 % (MRT) of the speed of the wall (test
+`test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid`). `run()` stops with an error when the
+flow is not finite.
 
 ## Across the edge of a level
 

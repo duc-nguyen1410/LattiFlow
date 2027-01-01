@@ -187,6 +187,19 @@ A pipe at the bank releases a substance that bacteria remove. What is released e
 :::
 ::::
 
+::::{grid-item-card} Dam break
+:link: dam_break
+:link-type: doc
+:img-top: ../dam_break.gif
+:img-alt: A column of water falls and runs along the floor of a tank as a thin tongue
+:class-card: lf-short
+
+A column of water falls and runs along the floor. Water and air as two fluids: the front is 4.9 % behind the measurements of 1952 on average.
+:::{card-footer}
+`dam_break.py` · 20 s
+:::
+::::
+
 ::::{grid-item-card} Plankton that grows in the light
 :link: plankton_bloom
 :link-type: doc
@@ -197,6 +210,45 @@ A pipe at the bank releases a substance that bacteria remove. What is released e
 Plankton eats a nutrient where there is light. In still water it soon has no food left; slow rolls bring new nutrient up.
 :::{card-footer}
 `plankton_bloom.py` · 9 s
+:::
+::::
+
+::::{grid-item-card} Sand and silt in convection rolls
+:link: settling_grains
+:link-type: doc
+:img-top: ../settling_grains.gif
+:img-alt: Grains of three sizes in two convection rolls: the sand falls at once, a part of the silt goes round with the water
+:class-card: lf-short
+
+Quartz grains of three sizes in slowly turning water. The sand is on the floor within seconds, 44 % of the silt stays up for good.
+:::{card-footer}
+`settling_grains.py` · 15 s
+:::
+::::
+
+::::{grid-item-card} Melting ice
+:link: melting_ice
+:link-type: doc
+:img-top: ../melting_ice.gif
+:img-alt: Ice above warm water. Cold plumes sink from the ice, warm water rises between them, and the surface of the ice becomes wavy
+:class-card: lf-short
+
+Ice lies on warm water. Cold plumes sink, warm water rises and melts more ice. Fresh or salty water; checked with two papers.
+:::{card-footer}
+`melting_ice.py` · 1 min
+:::
+::::
+
+::::{grid-item-card} Ice in a current
+:link: ../ice/ice_current
+:link-type: doc
+:img-top: ../ice/ice_current.png
+:img-alt: Temperature and salinity of water that flows over ice, and how fast the ice melts along the current, on the line of a separate solution
+:class-card: lf-short
+
+Warm salty water flows over ice. Where it arrives the ice melts fast, further on more slowly, as in a separate solution.
+:::{card-footer}
+`docs/ice/ice_current.py` · 50 s
 :::
 ::::
 
@@ -418,7 +470,7 @@ Air warms up between two hot plates. The Nusselt number falls along the channel 
 :img-alt: Vorticity behind a spring-mounted cylinder that moves across the stream
 :class-card: lf-short
 
-The vortices behind a cylinder on a spring push it across the stream, by 0.42 diameters.
+The vortices behind a cylinder on a spring push it across the stream, by more than half a diameter.
 :::{card-footer}
 `viv_cylinder.py` · 30 s
 :::
@@ -624,6 +676,19 @@ A layer heated from below, given by the Rayleigh and Prandtl numbers. Prints the
 :::
 ::::
 
+::::{grid-item-card} Dye in convection rolls
+:link: dye_in_convection
+:link-type: doc
+:img-top: ../dye_in_convection.gif
+:img-alt: Two drops of dye are drawn out into spirals by two convection rolls
+:class-card: lf-short
+
+Two drops of dye, 20 000 particles each, are drawn out into spirals. None of them ever changes to the other roll.
+:::{card-footer}
+`dye_in_convection.py` · 1 min
+:::
+::::
+
 ::::{grid-item-card} Flow past a cylinder
 :link: cylinder
 :link-type: doc
@@ -634,6 +699,19 @@ A layer heated from below, given by the Rayleigh and Prandtl numbers. Prints the
 The vortex street behind a cylinder at Re = 100, with the drag and the frequency of the vortices.
 :::{card-footer}
 `cylinder.py` · 4 min
+:::
+::::
+
+::::{grid-item-card} Warm cylinder in a cool stream
+:link: heated_cylinder
+:link-type: doc
+:img-top: ../heated_cylinder.gif
+:img-alt: Temperature behind a warm cylinder, carried away in vortices
+:class-card: lf-short
+
+How much heat does a stream carry away from a warm cylinder? The Nusselt number at Re = 100 is 5.26, published values are 5.02 and 5.09.
+:::{card-footer}
+`heated_cylinder.py` · a few min
 :::
 ::::
 
@@ -877,15 +955,17 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | Feature | Example | Not shown by an example yet |
 |---|---|---|
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py`; an inlet profile in `river_outfall.py` and `smoke_plume.py`; openings in any direction in `branching_vessel.py` | partial slip (scripts in `docs/boundaries/`) |
-| Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D), `branching_vessel.py` (flow inside a surface, 3D) | a body that rotates |
-| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py`; the real density of water in `cold_water.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)) |
+| Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D), `branching_vessel.py` (flow inside a surface, 3D) | a body that rotates, that the flow turns, or that falls freely ([guide](../user-guide/bodies.md)) |
+| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py`, `heated_channel.py` and `capillary_pulse.py`; gravity towards a centre in `planet_core.py`; the real density of water in `cold_water.py`; a warm shape and the heat that leaves it in `heated_cylinder.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)), a shape with a given heat flux ([guide](../user-guide/scalars.md#a-shape-that-is-warm-or-gives-heat)) |
+| Particles | dye in `dye_in_convection.py`, grains with a weight in `settling_grains.py` | in 3D and on refined grids ([guide](../user-guide/particles.md)) |
+| Ice that melts and freezes | `melting_ice.py` (fresh water, or salty with `--salinity`); flat ice in a current in `docs/ice/ice_current.py` | freezing, SI units, water that is heaviest at 4 °C, small cells at the ice, flat ice on the sea (scripts in the [guide](../user-guide/ice.md)); ice in 3D |
 | Your own terms and ready formulas | a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py`, `blood_vessel.py`, `river_outfall.py` and `heart_waves.py`; a viscosity law in `blood_vessel.py`, `branching_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py`; a force that depends on the velocity in `wind_farm.py` | |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py`, `room_air.py` and `river_outfall.py` (a source in one place) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
-| Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` (`--scheme weno5`: the interface by finite volumes), `drop_on_a_wall.py` (contact angle) | a drop away from walls, layered channel flow (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` (two fluids, the finest level moves with the interface), `branching_vessel.py` (3D, only blocks with fluid are stored) | finer levels in 3D |
+| Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` (`--scheme weno5`: the interface by finite volumes), `drop_on_a_wall.py` (contact angle), `dam_break.py` (water and air, against measurements; `--width 1`: in 3D) | a drop away from walls, layered channel flow (scripts in `docs/multiphase/`) |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `heated_cylinder.py` (a warm shape), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` and `dam_break.py --adaptive` (two fluids, the finest level moves with the interface), `branching_vessel.py` (3D, only blocks with fluid are stored) | finer levels in 3D |
 | Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
-| Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
+| Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` and `heated_cylinder.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py`; HDF5: `long_run.py` | NumPy snapshots ([running a simulation](../user-guide/running.md)) |
 | Run manager and checkpoints | run manager in `cavity.py`, `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`, `lee_waves.py`; checkpoint and restart in `long_run.py` | wall-clock limit ([running a simulation](../user-guide/running.md)) |
 | Setup check | | all of it ([guide](../user-guide/preflight.md)) |
@@ -961,7 +1041,11 @@ ocean_surface
 langmuir_turbulence
 stokes_ekman
 river_outfall
+dam_break
 plankton_bloom
+settling_grains
+melting_ice
+../ice/ice_current
 cold_water
 salt_fingers
 salt_fingers_gradient
@@ -1016,7 +1100,9 @@ cavity
 channel_physical
 water_layer
 rayleigh_benard
+dye_in_convection
 cylinder
+heated_cylinder
 oscillating_cylinder
 taylor_green_turbulence
 ../turbulence/taylor_green_re1600

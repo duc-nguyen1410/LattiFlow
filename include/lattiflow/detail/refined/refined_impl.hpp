@@ -17,6 +17,7 @@
 //   refined_follow.hpp   adaptive refinement: where which level is wanted
 //   refined_phase_follow.hpp  the same for two fluids: the finest level around the interface
 //   refined_phase.hpp    two fluids (phase field), the interface on the finest level
+//   refined_ice.hpp      ice that melts and freezes; refined_ice_follow.hpp: blocks that follow its surface
 //
 // The cell physics is the regular solver's flow_cell(), so both solvers
 // compute exactly the same thing on a uniform grid; only the memory access
@@ -67,6 +68,8 @@
 #include "lattiflow/detail/bodies/ibm.hpp"
 #include "lattiflow/detail/bodies/porous_motion.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/cell/flat_ice.hpp"
+#include "lattiflow/detail/cell/ice.hpp"
 #include "lattiflow/detail/cell/boundary.hpp"
 #include "lattiflow/detail/cell/boundary_table.hpp"
 #include "lattiflow/detail/cell/collision.hpp"
@@ -83,6 +86,7 @@
 #include "lattiflow/detail/cell/step_cells.hpp"
 #include "lattiflow/detail/output/derivatives.hpp"
 #include "lattiflow/detail/output/reductions.hpp"
+#include "lattiflow/detail/particles.hpp"
 #include "lattiflow/detail/uniform/fields.hpp"
 #include "lattiflow/refined.hpp"
 
@@ -195,11 +199,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return n;
   }
   std::size_t memory_bytes() const override {
-    std::size_t blocks = 0, fv = 0, bounded = 0;
+    std::size_t blocks = 0, fv = 0, bounded = 0, finer = 0;
     bool eddy = false;  // eddy diffusivity of a finite-volume scalar
     for (const auto& l : levels_) blocks += std::size_t(l.nblocks);
     for (const auto& s : scalars_) fv += s.fv;
     for (const auto& s : scalars_) bounded += s.bounded();
+    for (const auto& s : scalars_) finer += s.finer > 1;
     for (const auto& s : scalars_) eddy = eddy || (s.fv && s.prandtl > 0.0);
     const std::size_t lattice = (scalars_.size() - fv) * (2 * SS::Q + 1) + fv;  // values per cell
     const std::size_t ids = has_boundaries_ ? 2 : 1;
@@ -207,7 +212,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const std::size_t phase = phase_volumes() ? kPhaseKept + 2 : 2 * S::Q + 1;
     return two * Shape::cells * phase * sizeof(Real) +
            blocks * (Shape::cells * (2 * S::Q * sizeof(Real) + ids + lattice * sizeof(Real)) +
-                     (fv > 0 ? Weno::bytes_per_block(int(fv), int(bounded), eddy) : 0));
+                     (fv > 0 ? Weno::bytes_per_block(int(fv), int(bounded), eddy) : 0) + finer_bytes(int(finer)));
   }
 
   // ---- setup ---------------------------------------------------------------
@@ -286,6 +291,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     CView phi[2];
   };
   void find_interface(int L, int first);
+  // The boxes of the finest level around the places where phi changes from 0 to 1.
+  std::vector<RefineBox> surface_boxes(const ScalarFn& phi, double margin) const;
   void phase_blocks(const ScalarFn& phi);
   void phase_transfer(const TransferPlan<D>& plan, const std::vector<PhaseMoves>& moves, PhaseRoom& room,
                       std::vector<Level>& next);
@@ -379,6 +386,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // 2^L times per level-0 step: factor 2^(-(dim - 1) L) to level-0 units.
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
   double boundary_flow(CellId id) const override;
+  double scalar_flux(CellId id, int s) override;
   // The drag that the medium of porous zone `id` took from the fluid at the end of the last
   // level-0 step and its moment about `centre`: the cells of every level with their volume
   // (refined_porous_force.hpp), in level-0 units.
@@ -388,6 +396,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
                        std::array<double, 3> angular_velocity) override {
     ibm_.set_motion(id, velocity, angular_velocity);
   }
+  int add_particles(const std::vector<double>& start, double diameter, double density) override;
+  std::array<double, 2> particle_limits(int id) const override { return tracers_.limits(id, tracer_viscosity()); }
+  std::vector<double> particle_positions(int id) const override { return tracers_.positions(id); }
   std::array<double, 3> body_position(CellId id) const override { return ibm_.position(id); }
   std::array<double, 3> body_displacement(CellId id) const override {
     return ibm_.displacement(id);
@@ -400,9 +411,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- scalars and buoyancy ----------------------------------------------------
   int add_scalar(double diffusivity) override {
-    return add_scalar(diffusivity, ScalarScheme::Lattice, 0.0);
+    return add_scalar(diffusivity, ScalarScheme::Lattice, 0.0, 1);
   }
-  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override;
+  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl, int finer) override;
+  int scalar_finer(int s) const override { return info(s, "scalar_finer").finer; }
+  std::vector<double> finer_scalar(int M, int s) const override;
 
   void set_scalar_bounds(int s, double lower, double upper) override;
 
@@ -412,6 +425,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   void set_scalar_uniform(double value, int s) override;
+
+  void add_ice(const Ice& ice, const ScalarFn& share) override;
+  std::vector<double> liquid_fraction(int level) const override;
+  void add_ice(const Ice& ice, CellId wall) override;  // flat ice (refined_flat_ice.hpp)
+  std::vector<double> melting_rate(CellId wall, int level) override;
+  double ice_needles() const override;
 
   void set_scalar(const ScalarFn& fn, int s) override;
 
@@ -587,14 +606,18 @@ class RefinedKokkosSolver final : public RefinedSolver {
     long long fluid = 0;  // fluid interior cells
     Real omega = 1;
     BlockLinks<DeviceT> links;  // wall fractions of interpolated bounce-back, or empty
+    AreaFlux<Real, DeviceT> area_flux;  // find_area_flux()
+    std::vector<FlatIce<DeviceT>> flat_ice;  // find_flat_ice()
     FView bc_u;  // (padded cell, a, block): inlet profile velocities, or empty
     struct Scalar {
       FView h, h_old;  // populations h_i (cell, i, block), like cur / old
       CView c;         // C per cell, written every step (buoyancy, output)
       CView q;         // per-cell source of this level (times 2^-L), or empty
       CView q_react;   // finite-volume scalar with a reaction: its rate in the window, with q
+      CView q_wall;    // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react
       CView tf;        // per-cell sponge target, or empty
       CView b[3];      // set_buoyancy_field, level-0 values, or empty
+      CView finer_q, finer_tf;  // q and tf on the finer cells of the scalar (finer_copy())
     };
     std::vector<Scalar> sc;
     // Sponge layer (set_sponge): rate of this level per padded cell (the
@@ -609,6 +632,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       CView rot[4], rut[3];
     };
     SpongeFields sponge, sponge_state;
+    CView finer_sig;  // sponge.sig on the finer cells of scalars
     // Given force per padded cell (set_body_force_field) in units of this
     // level (the level-0 force times 2^-L), or empty; state: as for the sponge.
     struct ForceField {
@@ -653,6 +677,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     VectorFn buoyancy;    // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
     bool fv = false;      // a finite-volume scheme (refined_weno.hpp)
+    int finer = 1;        // on cells so many times finer (refined_fine_scalar.hpp)
     ScalarScheme scheme = ScalarScheme::Lattice;
     double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_scalar_bounds()
     bool bounded() const { return fv_bounded(scheme, lo, hi); }
@@ -675,7 +700,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // hold sum_i h_i = C + Q/2, its value is Level::Scalar::c.
   bool source_on(int s) const;
   // The value of scalar s is kept in Level::Scalar::c.
-  bool kept(int s) const { return scalars_[s].fv || source_on(s); }
+  bool kept(int s) const { return scalars_[s].fv || is_ice(s) || source_on(s); }
   // A force on the fluid: the body force, immersed bodies (IBM) or the drag of a porous zone.
   bool any_force() const {
     return force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0 || ibm_.active() ||
@@ -801,6 +826,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void fill_force(int L, double time, bool every);
   // ---- viscosity per cell (formula/viscosity.hpp) --------------------------------------------------
   static constexpr int kViscosity = -2;  // `what` of values_on_device()
+  static constexpr int kWater = -3;      // the same: the share of water (add_ice)
+  static constexpr int kMelting = -10;   // the same, less an id: the melting rate of the flat ice there
   bool has_viscosity() const { return !viscosity_formula_.op.empty(); }
   // Columns of the records: with a viscosity per cell the last one holds that of the last collision.
   int record_width() const { return kRecord<D> + (has_viscosity() ? 1 : 0); }
@@ -836,6 +863,42 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
  public:  // CUDA lambdas need a public enclosing function
+  // What the walls give to the scalars (cell/wall_flux.hpp), as in solver_impl.hpp, for level L: that of a lattice
+  // scalar in the step that starts from the populations h, without flux_by_area; the cells beside the walls with
+  // flux_by_area of all levels, and what they get, added to h or to the source q; its sum.
+  double lattice_wall_flux(int L, CellId id, int s, const FView& h) const;
+  void find_area_flux();
+  void add_area_flux(int L, int s, const FView& h, const CView& q) const;
+  double area_flux_sum(int L, CellId id, int s) const;
+  // Flat ice, as in solver_impl.hpp, for level L (refined_flat_ice.hpp).
+  void check_flat_ice(const char* call) const;
+  void find_flat_ice();
+  bool flat_ice_gives(int s) const {
+    return std::any_of(flat_ice_.begin(), flat_ice_.end(), [&](const auto& w) { return w.ice.salt == s; });
+  }
+  auto flat_ice_cell(int L, const FlatIce<DeviceT>& w) const;
+  void flat_ice_salt(int L, int s, const CView& q) const;
+  double flat_ice_flux(int L, CellId id, int s, bool now) const;
+  double last_flux(int L, CellId id, int s) const {  // of a lattice scalar, in the last step of the level
+    return lattice_wall_flux(L, id, s, levels_[L].sc[s].h_old) + area_flux_sum(L, id, s) + flat_ice_flux(L, id, s, false);
+  }
+  double mean_flux(int L, CellId id, int s) const {  // of the last and the next step of the level
+    return 0.5 * (last_flux(L, id, s) + lattice_wall_flux(L, id, s, levels_[L].sc[s].h) + area_flux_sum(L, id, s) + flat_ice_flux(L, id, s, true));
+  }
+  // The last window of a run, m steps of level 0. The step before it, if no run has kept it: on a finer level about its mean.
+  void start_fluxes(int m) {
+    fluxes_.start(m, time_step_ + m, fluxes_.ran == time_step_, [&](const FluxRecord::Entry& e) {
+      double sum = last_flux(0, e.id, e.s);
+      for (int L = 1; L < num_levels(); ++L) sum += std::ldexp(mean_flux(L, e.id, e.s), -(D - 1) * L);
+      return sum;
+    });
+  }
+  void forget_fluxes() {  // after new values of a scalar: no step has used them
+    fluxes_.forget();
+    for (Level& l : levels_)
+      for (auto& w : l.flat_ice) w.steps = 0;
+  }
+  void melting_values(int L, CellId id, const ValuesView& d) const;
   // The viscosity of the interior cells of level L now, in units of level 0.
   void viscosity_values(int L, const ValuesView& d) const;
 
@@ -867,6 +930,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   ScalarsT scalars_for(int L, bool current, bool output = false) const;
 
   void alloc_scalar(int s);
+  // Values of fn at every padded cell of every level (halo positions wrapped into the domain).
+  std::vector<std::vector<double>> padded_values(const ScalarFn& fn, const std::array<double, 3>& shift = {}) const;
 
   // Interface moments of every level at the current time (after a reset): from the
   // old buffers, as after a step. The current ones hold the force and the sources of
@@ -1011,12 +1076,51 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // One letter per scalar, in the order of ScalarScheme: in checkpoints, so do not change them.
   std::string fv_schemes() const {
     std::string t;
-    for (const ScalarInfo& s : scalars_) t += "lwmnuvc"[int(s.scheme)];
+    for (const ScalarInfo& s : scalars_) {
+      t += "lwmnuvc"[int(s.scheme)];
+      if (s.finer > 1) t += std::to_string(s.finer);
+    }
     return t;
   }
 
   // New values of scalar s, given in Level::Scalar::c (interior cells).
   void set_fv_values(int s);
+  void fv_tables();  // fv_ for the blocks and ids of levels_, with empty arrays for its scalars
+  void fv_add(int s);  // the arrays of scalar s
+
+  // ---- finite-volume scalars on finer cells (refined_fine_scalar.hpp) ----------------
+  using WeightView = Kokkos::View<Real***, Kokkos::LayoutRight, DeviceT>;
+  struct Finer {
+    int r = 1;                  // the same for all of them; 1: none
+    Weno fv;                    // their values, on the blocks cut into r^dim
+    WeightView along, inverse;  // split_mass()
+    TableView table;            // table_ with the given fluxes and the transfer coefficients of walls times r
+    double cfl = 0;             // largest CFL number of a finer cell in the window
+  } finer_;
+  std::size_t finer_bytes(int scalars) const {  // per block of the flow
+    return scalars > 0 ? CutBlock<D, B>{finer_.r}.parts() * Weno::bytes_per_block(scalars, 0, false) : 0;
+  }
+  void finer_tables();                // finer_.fv for the blocks and ids of levels_, without scalars
+  void finer_walls();                 // finer_.table
+  void finer_refresh(int s);          // after new values: their halo cells
+  // The values of a function: the finer cells, per level (part, cell), and the means in the cells of the flow with
+  // their halo; finer_set() takes the first.
+  std::vector<std::vector<double>> finer_values(const ScalarFn& fn, std::vector<std::vector<double>>& means) const;
+  void finer_set(int s, const std::vector<std::vector<double>>& values);
+  std::string finer_unsupported() const;  // what run() cannot do with them, or nothing
+
+ public:  // with kernels
+  void finer_fill(int s);             // from Level::Scalar::c, the same value in the finer cells of a cell
+  template <int R>
+  double finer_split(int L);
+  void finer_window(int L);           // when the window of level L is complete: masses and densities
+  void finer_copy(const CView& from, CView& to) const;  // a value per cell of the flow, or none
+  void finer_step(int L, int s, typename Weno::Source src);
+  void finer_finish(int L);           // after fv_.finish()
+  // The values after a change of the blocks, from those before (was, on the blocks of `before`).
+  void finer_transfer(int s, const Weno& was, const std::vector<Level>& before);
+
+ private:
 
  public:  // used in the signature of fv_force()
   // Buoyancy coefficients of the finite-volume scalars: F += b (C - ref), level-0 units.
@@ -1079,6 +1183,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   double fv_largest_flux(int L) const;
   // The cells of a level beside a boundary cell, as in KokkosSolver::find_near().
   void find_near(Level& l);
+  void find_tracer_blocks();
   // What the surfaces of the porous zones add to the populations that are pulled from g, for the step and the
   // records (cell_values.hpp). output: with the force of the stored populations, as in sources().
   void porous_jump(int L, const FView& g, const ScalarsT& sc, bool output = false);
@@ -1090,6 +1195,57 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- time stepping -----------------------------------------------------
   bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
+
+  // ---- ice (refined_ice.hpp) ----------------------------------------------
+  struct {
+    bool on = false, moved = false;  // moved: cells have changed since count_ice()
+    Ice law;
+    CellId id = 0;           // of the ice cells, a wall at rest for the flow
+    std::vector<CView> phi;  // the share of water per level and cell
+    FlagView next;           // the ids of the finest level after the step
+    std::vector<CView> salt;  // held by the ice cells per level, with a salinity
+    CView give;               // finest level: what an ice cell gives per side (ice_exchange())
+    ScalarFn share;          // of ice at the start, for the first blocks of adaptive refinement
+  } ice_;
+  std::vector<FlatIce<DeviceT>> flat_ice_;  // as given to add_ice(); Level::flat_ice has their links
+  bool is_ice(int s) const { return ice_.on && s == ice_.law.temperature; }
+  bool salty() const { return ice_.on && ice_.law.salt >= 0; }
+  bool is_ice_salt(int s) const { return salty() && s == ice_.law.salt; }
+  void check_ice(const char* what) const;  // throws if a feature in use does not know ice
+  template <class T = Real>
+  IceLaw<T> ice_law() const;
+  auto ice_pull(int L) const;
+
+ public:  // (CUDA device lambdas may not live in private member functions)
+  void fill_heat(int L, bool salt);         // the populations from the value c and the share of water; salt: the salinity too
+  void ice_records(int L, const MView& out);  // the temperature and its flux in the records of the coupling
+  void ice_step(int L);                     // the heat of a level, after its flow
+  void ice_change();                        // the new ids on the finest level
+  void count_ice();                         // Level::fluid
+  void ice_values(int L, int s, const ValuesView& d) const;  // s: the temperature, the salinity, or -1: the share of water
+  // Salt water, on the finest level: refined_ice_salt.hpp
+  void ice_room();                // room for the salt in the finite volumes, before their step
+  void ice_corners(bool after);   // water between ice cells that touch at a corner, before and after it
+  void ice_exchange();            // salt between the ice and the water beside it, after it
+  void ice_salt_ids();            // the ids of the finite volumes, after ice_change()
+  // Blocks that follow the surface: refined_ice_follow.hpp
+  using IceRows = Kokkos::View<Real* [4], Kokkos::LayoutRight, DeviceT>;
+  void find_ice(int L, int first);
+  std::vector<IceRows> ice_transfer(const std::vector<PhaseMoves>& moves, std::vector<Level>& next);
+  void ice_fill(int L, const PhaseMoves& moves, const IceRows& rows, const FView& h_was, const CView& c_was,
+                const FView& h, const CView& c);
+
+ private:
+
+  // ---- tracers (refined_particles.hpp) ------------------------------------
+  using TreeView = Kokkos::View<int* [2], Kokkos::LayoutRight, DeviceT>;
+  using TracerWalls = Kokkos::View<float**, Kokkos::LayoutRight, DeviceT>;
+  using TracerSampler = BlockSampler<D, B, ValuesView, TracerWalls, TreeView>;
+  double tracer_viscosity() const { return (cfg_.tau - 0.5) / 3.0; }  // of the flow, level-0 units
+  void check_tracers(bool grains) const;  // throws if a feature in use does not know them
+  void fill_tracer_field();    // the velocity of all cells as it is
+  void start_tracers();        // before the first step of a run, and after a change of the blocks
+  void step_tracers();         // after a level-0 step of the flow
 
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
@@ -1113,7 +1269,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::logic_error("lattiflow::run: a stress on a free-slip boundary is not available "
                              "with two fluids (add_phase_field), where every boundary is a wall");
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
-    if (two_.on) return advance_two_fluids(steps);
+    if (steps > 0 && tracers_.any()) start_tracers();
+    if (ice_.on) check_ice("run");
+    if (steps > 0) check_flat_ice("run");
+    if (two_.on) {
+      if (!tracers_.any()) return advance_two_fluids(steps);
+      for (int s = 0; s < steps; ++s) {
+        advance_two_fluids(1);
+        step_tracers();
+      }
+      return;
+    }
     if (steps > 0) restart_ = nullptr;
     if (steps > 0 && has_force_formula() && !force_known_) start_force(double(time_step_));
     if (steps > 0 && any_fv()) start_fv();
@@ -1153,9 +1319,26 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void advance(int steps, bool general, const Model& model) {
     bool lattice = false;  // scalars with populations
     for (const ScalarInfo& s : scalars_) lattice = lattice || !s.fv;
+    find_area_flux();
+    if (steps > 0) find_flat_ice();
+    bool kept = false;  // the last window: scalar_flux()
     for (int s = 0; s < steps; ++s) {
-      if (ibm_.active()) ibm_.begin_step();
-      if (any_fv() && fv_.levels[0].done == 0) fv_windows(steps - s);
+      if (ibm_.active()) ibm_.begin_step(gravity_);
+      if (any_fv() && fv_.levels[0].done == 0) {
+        fv_windows(steps - s);
+        const int m = fv_.levels[0].m;
+        if (m == steps - s) start_fluxes(m), kept = true;
+        fluxes_.start(true, m, time_step_ + m);
+        fluxes_.on[1] = fluxes_.on[1] && m == steps - s;  // the last window
+        fluxes_.add(true, -1, [&](const FluxRecord::Entry& e) {
+          double sum = 0;
+          for (int L = 0; L < num_levels(); ++L) sum += std::ldexp(m * area_flux_sum(L, e.id, e.s), -(D - 1) * L);
+          return sum;
+        });
+      }
+      if (!any_fv() && s == steps - 1) start_fluxes(1), kept = true;
+      fluxes_.on[0] = false;  // but for the last window and the step before it, which an odd number of steps needs
+      if (kept || (any_fv() ? fv_.levels[0].done == fv_.levels[0].m - 1 : s == steps - 2)) fluxes_.step(time_step_ + 1);
       if constexpr (kIsEddy<Model> || kIsViscosity<Model>)  // one kernel for all cases
         step_level<true, true>(0, Real(0), double(time_step_), model);
       else if (lattice)
@@ -1164,8 +1347,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
         step_level<true, false>(0, Real(0), double(time_step_), model);
       else
         step_level<false, false>(0, Real(0), double(time_step_), model);
-      ++time_step_;
+      fluxes_.ran = ++time_step_;
+      if (tracers_.any()) step_tracers();
     }
+    fluxes_.on[0] = fluxes_.on[1] = false;
+    if (ice_.moved) count_ice();
     for (int s = 0; steps > 0 && s < int(scalars_.size()); ++s)  // for the outputs
       for (int L = 0; scalars_[s].fv && L < num_levels(); ++L) fv_copy(L, s, false);
   }
@@ -1194,11 +1380,21 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fv_.start_eddy(L);
       fv_react(L);
     }
+    if (!any_fv() || fv_.levels[L].done == 0)
+      for (auto& w : l.flat_ice) flat_ice_start<Exec>(w, flat_ice_cell(L, w));
     if (ibm_.on(L)) ibm_forcing(L);
     porous_jump(L, l.cur, scalars_for(L, true));
+    if constexpr (Scalars)
+      for (int s = 0; l.area_flux.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
+        if (!scalars_[s].fv) add_area_flux(L, s, l.sc[s].h, CView());
+    if constexpr (Scalars)
+      for (auto& w : l.flat_ice) flat_ice_heat<Exec>(w, flat_ice_cell(L, w));
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
+    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) {
+      return std::ldexp(last_flux(L, e.id, e.s), -D * L);
+    });
     if (ibm_.on(L)) {
       ibm_.advect(L, l.cur, 1.0 / (3.0 * state_viscosity(L) + 0.5));
       ibm_.move(L);
@@ -1209,11 +1405,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
       store_moments(L, l.old, scalars_for(L, false));
     if constexpr (kIsViscosity<Model>) store_viscosity(L, l.mom_new);
     const bool closed = any_fv() && fv_step(L);
+    if (ice_.on) ice_step(L);  // and its records
     if (L + 1 < num_levels()) {
       step_level<General, Scalars>(L + 1, Real(0), t, model);
       step_level<General, Scalars>(L + 1, Real(0.5), t + std::ldexp(0.5, -L), model);
     }
-    if (closed) fv_.finish(L, table_);
+    if (closed) {
+      fv_.finish(L, table_);
+      finer_finish(L);
+    }
   }
   // The buoyancy of the finite-volume scalars at the middle of their window, added to the given force: at
   // the start of a window, with a formula in every step.
@@ -1288,11 +1488,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Cells of a level whose centre is inside an immersed body: the volume of
   // the fluid that moves with it, counted as Solver does (no links: q = 1).
   template <class Body>
-  typename RefinedIbm<S, Exec, Real, B>::VolumeFn inside_cells(const Body& body,
+  typename RefinedIbm<S, Exec, Real, B>::InsideFn inside_cells(const Body& body,
                                                                const Placement& place) const;
 
   CellId add_ibm(typename RefinedIbm<S, Exec, Real, B>::MarkerFn markers,
-                 typename RefinedIbm<S, Exec, Real, B>::VolumeFn volume, const GeometryOptions& o);
+                 typename RefinedIbm<S, Exec, Real, B>::InsideFn inside, const ShapeMass& shape,
+                 const GeometryOptions& o);
 
   // ---- output ----------------------------------------------------------------
   // Calls fn(block, interior cell, output index, weight) for every pair of a
@@ -1513,6 +1714,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   RefinedSponge sponge_fn_;
   VectorFn rotation_fn_;  // set_rotation_profile()
   double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
+  Tracers<D, Exec> tracers_;
+  TracerSampler tracer_sampler_{};    // find_tracer_blocks()
+  bool tracer_blocks_known_ = false;  // false after a change of the blocks or the boundaries
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::vector<WallBody> wall_bodies_;  // resting bodies with an interpolated wall (refined_links.hpp)
@@ -1522,6 +1726,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::vector<ScalarInfo> scalars_;
   static constexpr int kFvMaxLevelWindow = 4;
   Weno fv_;                 // finite-volume scalars
+  FluxRecord fluxes_;       // scalar_flux()
   FvBuoyancy fv_force_b_, fv_state_b_;  // coefficients in Level::force / force_state
   std::vector<double> sponge_max_;  // largest rate of the sponge layers per level and its step
   bool fv_porous_ = false;   // porous zones, which they do not support
@@ -1598,9 +1803,15 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
 
 // The function bodies of the class, one file per topic
 #include "lattiflow/detail/refined/refined_bodies.hpp"
+#include "lattiflow/detail/refined/refined_fine_scalar.hpp"
 #include "lattiflow/detail/refined/refined_forcing.hpp"
 #include "lattiflow/detail/refined/refined_fv_scalars.hpp"
+#include "lattiflow/detail/refined/refined_flat_ice.hpp"
+#include "lattiflow/detail/refined/refined_ice.hpp"
+#include "lattiflow/detail/refined/refined_ice_salt.hpp"
+#include "lattiflow/detail/refined/refined_particles.hpp"
 #include "lattiflow/detail/refined/refined_results.hpp"
 #include "lattiflow/detail/refined/refined_scalars.hpp"
 #include "lattiflow/detail/refined/refined_setup.hpp"
 #include "lattiflow/detail/refined/refined_state.hpp"
+#include "lattiflow/detail/refined/refined_wall_flux.hpp"

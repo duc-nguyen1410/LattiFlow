@@ -20,12 +20,11 @@
 // Per step of level L, in step_level() (refined_impl.hpp):
 //   forcing(L)  BlockIbmMoments (rho, u0 in a box around each body; also
 //               clears the force field there), then kIbmIterations x
-//               (IbmInterpolate, IbmSpread), then IbmAccumulate (force and
+//               (IbmInterpolate, IbmSpread), spring_step() for spring-mounted
+//               bodies (spring_coupling.hpp), then IbmAccumulate (force and
 //               torque of the step, in level-0 units, for boundary_force())
 //   stream + collide with the field added to the cell force (RefinedIbmField)
-//   move(L)     spring-mounted bodies: spring_step(), the dynamics of
-//               spring.hpp over this step of level L; then IbmMove and the
-//               body centres
+//   move(L)     IbmMove and the body centres
 //
 // Units: the user sees level-0 lattice units everywhere (positions in
 // level-0 cells, force per level-0 step, angular velocity per level-0 step);
@@ -52,6 +51,7 @@
 #include "lattiflow/detail/refined/refined_blocks.hpp"
 #include "lattiflow/detail/refined/refined_porous_motion.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/bodies/spring_coupling.hpp"
 #include "lattiflow/refined.hpp"
 
 namespace lattiflow::detail {
@@ -130,11 +130,12 @@ struct BlockIbmMoments {
   ScalarsT sc;
   Real fx, fy, fz;
   Loc loc;
-  MomV mom;  // (cell, 4, block): rho, u0
+  MomV mom;  // (cell, 4, block): rho, u0; with `change` (cell, 7, block)
   CV f0, f1, f2;
   int x0, y0, z0, bx, by;  // box origin (may be negative) and size in x, y
   int nx, ny, nz;          // level grid
   Src src;                 // the force per cell that was given (refined_moments.hpp)
+  bool change;             // components 4..6 as IbmMoments
 
   KOKKOS_FUNCTION void operator()(const int idx) const {
     const int gx = wrap_far(x0 + idx % bx, nx), gy = wrap_far(y0 + (idx / bx) % by, ny);
@@ -175,6 +176,13 @@ struct BlockIbmMoments {
     mom(p, 1, b) = Real(ux);
     mom(p, 2, b) = Real(uy);
     mom(p, 3, b) = Real(uz);
+    if (!change) return;
+    for (int i = 0; i < S::Q; ++i) fs[i] = double(g(p, i, b));
+    double r, px, py, pz;
+    density_momentum<S>(fs, r, px, py, pz);
+    mom(p, 4, b) = Real(jx + Fx - px);
+    mom(p, 5, b) = Real(jy + Fy - py);
+    mom(p, 6, b) = Real(jz + Fz - pz);
   }
 };
 
@@ -233,8 +241,8 @@ class RefinedIbm {
   using Field = RefinedIbmField<Real, DeviceT>;
   // Markers of the body with its placement scaled by f (f = 2^L: level-L cells).
   using MarkerFn = std::function<MarkerSet(double f)>;
-  // Number of level-L cells inside the body: its enclosed volume, as Solver.
-  using VolumeFn = std::function<double(int L)>;
+  // Centres of the level-L cells inside the body; their number is its enclosed volume, as Solver.
+  using InsideFn = std::function<std::vector<std::array<double, 3>>(int L)>;
 
   bool active() const { return !bodies_.empty(); }
   bool on(int L) const { return L < int(lev_.size()) && !lev_[L].bodies.empty(); }
@@ -249,32 +257,33 @@ class RefinedIbm {
   // ---- bodies --------------------------------------------------------------
   // A new body with id `id` (registered by the caller); placed at once if the
   // grid exists, else at the end of build().
-  void add(CellId id, MarkerFn markers, VolumeFn volume, const GeometryOptions& o) {
+  void add(CellId id, MarkerFn markers, InsideFn inside, const ShapeMass& shape, const GeometryOptions& o) {
     if (o.method == WallMethod::Interpolated || o.method == WallMethod::Staircase)
       throw std::invalid_argument(
           "lattiflow::RefinedSolver::add_geometry: WallMethod::Staircase is not available here: "
           "put a staircase body in the geometry function of build(), or use the interpolated "
           "wall (WallMethod::Interpolated, a body at rest) or the immersed boundary method "
           "(WallMethod::IBM)");
-    if (o.spring.mass > 0 && (o.spring.stiffness < 0 || o.spring.damping < 0))
-      throw std::invalid_argument(
-          "lattiflow::RefinedSolver::add_geometry: spring stiffness and damping must be >= 0");
+    check_spring(o, D);
     Body b;
     b.id = id;
     b.markers = std::move(markers);
-    b.volume_at = std::move(volume);
+    b.inside_at = std::move(inside);
     const MarkerSet ms = b.markers(1.0);
     if (ms.pos.empty())
       throw std::invalid_argument("lattiflow::RefinedSolver::add_geometry: the body has no surface");
-    centre_radius(ms, b.c_level0, b.radius0);
+    b.density = o.density;
+    b.shape = shape;
+    centre_radius(ms, b, 1.0, b.c_level0, b.radius0);
     b.radius0 += kIbmRetraction;  // the surface, not the markers
     b.V = o.velocity;
     b.W = o.angular_velocity;
     if (D == 2) b.V[2] = b.W[0] = b.W[1] = 0.0;
     b.mount = o.spring;
-    b.spring = o.spring.mass > 0;
+    b.spring = o.moved_by_flow();
     for (int a = 0; a < 3; ++a) {
-      b.dyn.free[a] = b.spring && o.spring.dof[a] && a < D;
+      b.dyn.free[a] = o.density > 0 ? a < D : o.spring.mass > 0 && o.spring.dof[a] && a < D;
+      b.dyn.free[3 + a] = o.density > 0 ? D == 3 || a == 2 : o.spring.inertia > 0 && a == 2;
       b.dyn.v[a] = b.V[a];
     }
     bodies_.push_back(std::move(b));
@@ -292,22 +301,21 @@ class RefinedIbm {
   // porosity, 1 / K and F_eps / sqrt(K) in level-0 units; g: its coverage grid (level-0 cells).
   void add_porous(CellId id, const BcEntry<double>& zone, const PorousCoverageGrid& g,
                   const GeometryOptions& o) {
-    if (o.spring.mass > 0 && (o.spring.stiffness < 0 || o.spring.damping < 0))
-      throw std::invalid_argument(
-          "lattiflow::RefinedSolver::add_geometry: spring stiffness and damping must be >= 0");
+    check_porous_spring(o, D);
     Body b;
     b.id = id;
     b.porous = true;
     b.zone = zone;
-    b.volume_at = [](int) { return 0.0; };
+    b.inside_at = [](int) { return std::vector<std::array<double, 3>>{}; };
     cover(b, g);
     b.V = o.velocity;
     b.W = o.angular_velocity;
     if (D == 2) b.V[2] = b.W[0] = b.W[1] = 0.0;
     b.mount = o.spring;
-    b.spring = o.spring.mass > 0;
+    b.spring = o.moved_by_flow();
     for (int a = 0; a < 3; ++a) {
-      b.dyn.free[a] = b.spring && o.spring.dof[a] && a < D;
+      b.dyn.free[a] = o.density > 0 ? a < D : o.spring.mass > 0 && o.spring.dof[a] && a < D;
+      b.dyn.free[3 + a] = o.density > 0 ? D == 3 || a == 2 : o.spring.inertia > 0 && a == 2;
       b.dyn.v[a] = b.V[a];
     }
     bodies_.push_back(std::move(b));
@@ -563,7 +571,9 @@ class RefinedIbm {
       if (!b.spring) continue;
       w.array(b.dyn.x, 3);
       w.array(b.dyn.v, 3);
-      w.array(b.dyn.a, 3);
+      w.array(b.porous ? b.dyn.a : b.dyn.w, 3);
+      w.array(b.dyn.turn, 3);
+      w.array(&b.dyn.Q[0][0], 9);
       w.value(std::uint64_t(b.history.size()));
       w.array(b.history.data(), b.history.size());
     }
@@ -586,7 +596,9 @@ class RefinedIbm {
       if (!b.spring) continue;
       r.array(b.dyn.x, 3, "spring displacement");
       r.array(b.dyn.v, 3, "spring velocity");
-      r.array(b.dyn.a, 3, "spring acceleration");
+      r.array(b.porous ? b.dyn.a : b.dyn.w, 3, "spring angular velocity");
+      r.array(b.dyn.turn, 3, "body rotation");
+      r.array(&b.dyn.Q[0][0], 9, "body rotation");
       b.history.resize(std::size_t(r.value<std::uint64_t>()));
       r.array(b.history.data(), b.history.size(), "body history");
     }
@@ -602,8 +614,9 @@ class RefinedIbm {
   }
 
   // ---- time stepping --------------------------------------------------------
-  // Start of a level-0 step: clear the force sums of boundary_force().
-  void begin_step() {
+  // Start of a level-0 step: clear the force sums of boundary_force(). g: gravity (level-0 units).
+  void begin_step(const std::array<double, 3>& g) {
+    gravity_ = g;
     for (LevelData& l : lev_) {
       if (l.bodies.empty()) continue;
       Kokkos::deep_copy(l.acc, 0.0);
@@ -652,7 +665,7 @@ class RefinedIbm {
                            Kokkos::RangePolicy<Exec>(0, size[0] * size[1] * size[2]),
                            Moments{g, flags, nbr, sc, fl[0], fl[1], fl[2], loc, l.mom, l.field[0],
                                    l.field[1], l.field[2], lo[0], lo[1], lo[2], size[0], size[1],
-                                   n[0], n[1], n[2], src});
+                                   n[0], n[1], n[2], src, l.mom.extent(1) == 7});
     }
     using CF = BlockCellField<Loc, CView>;
     using MF = BlockCellMoments<Loc, FView>;
@@ -668,6 +681,7 @@ class RefinedIbm {
       Kokkos::parallel_for("lattiflow::refined_ibm_spread", markers,
                            Spread{l.pos, l.dforce, l.w, fx, fy, fz, n[0], n[1], n[2]});
     }
+    if (l.mom.extent(1) == 7) spring_step(L, {n[0], n[1], n[2]});
     Kokkos::parallel_for("lattiflow::refined_ibm_accumulate", markers,
                          IbmAccumulate<MView, WView, AccView>{l.pos, l.force, l.w, l.acc,
                                                                std::ldexp(1.0, -L), fs});
@@ -693,7 +707,6 @@ class RefinedIbm {
   // After the stream-collide of level L: move the markers and centres.
   void move(int L) {
     LevelData& l = lev_[L];
-    spring_step(L);
     Kokkos::parallel_for("lattiflow::refined_ibm_move",
                          Kokkos::RangePolicy<Exec>(0, int(l.pos.extent(0))),
                          IbmMove<MView, IView, BView>{l.pos, l.body, l.state});
@@ -710,6 +723,7 @@ class RefinedIbm {
       for (int a = 0; a < 3; ++a) {
         b.s.c[a] += b.s.V[a];
         if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+        if (b.dyn.free[3 + a]) b.s.W[a] = b.dyn.w[a];
       }
     }
   }
@@ -732,7 +746,8 @@ class RefinedIbm {
     PorousBodyData pdata{};                // of the last forcing
     PorousBox pbox{};
     MarkerFn markers;
-    VolumeFn volume_at;                    // cells inside the body on a level
+    InsideFn inside_at;                    // cells inside the body on a level
+    MView inside;                          // spring-mounted: these points, from the centre
     std::array<double, 3> c_level0{};      // centre from level-0 markers (before placing)
     double radius0 = 0;                    // surface radius bound, level-0 units
     std::array<double, 3> V{}, W{};        // prescribed motion (W per level-0 step)
@@ -749,6 +764,8 @@ class RefinedIbm {
     double inertia_sum[3] = {0, 0, 0};     // level-0 units, this level-0 step
     bool spring = false;                   // spring-mounted: the free axes follow dyn
     SpringMount mount;                     // as given (level-0 units)
+    double density = 0;                    // > 0: a free body of this shape (level-0 cells)
+    ShapeMass shape;
     SpringBody dyn;                        // level-L units; free[] is false without a spring
     std::vector<BodyRecord> history;       // one record per level-0 step, level-0 units
   };
@@ -765,43 +782,68 @@ class RefinedIbm {
     typename BView::host_mirror_type state_host;
     AccView acc;
     CView field[3];
-    FView mom;  // (cell, 4, block)
+    FView mom;  // (cell, 4, block); (cell, 7, block) with a spring-mounted body
+    CView unit[3];     // spring-mounted bodies: IBM force field and marker
+    Kokkos::Array<MView, 4> unit_force;  // forces for the velocity 1 (spring_coupling.hpp)
     int nsub = 0;
   };
 
-  // Spring-mounted bodies of level L: the dynamics (spring.hpp) over the
-  // level-L step just taken, under the IBM force of that step, as
+  // Spring-mounted bodies of level L, after the IBM force at their old velocity:
+  // their new velocity and the IBM force at it (spring_coupling.hpp), as
   // Solver::spring_step(). Puts the displacement of the step in V for IbmMove
   // (move() then restores the velocity). The record of the level-0 step gets
   // the mean force of the 2^L steps and the motion at the end of the last one.
-  void spring_step(int L) {
+  void spring_step(int L, const int (&n)[3]) {
     LevelData& l = lev_[L];
     const double h = std::ldexp(1.0, -L), fs = std::ldexp(1.0, -L * (D - 1));
-    bool any = false;
+    if (int(l.unit[0].extent(1)) != l.nblocks + 1)
+      for (auto& f : l.unit) f = CView("lattiflow::refined_ibm_unit_field", Shape::cells, l.nblocks + 1);
+    const auto clear = [&] {
+      for (auto& f : l.unit) Kokkos::deep_copy(f, Real(0));
+    };
+    std::vector<SpringInStep<MView>> springs;
+    std::vector<int> who;
     for (int k : l.bodies) {
       Body& b = bodies_[k];
       if (!b.spring || b.porous) continue;  // a porous shape: porous_forcing()
-      any = true;
-      double F[3] = {0, 0, 0}, dx[3], Fh[3];
-      Kokkos::parallel_reduce("lattiflow::refined_ibm_body_force",
-                              Kokkos::RangePolicy<Exec>(0, int(l.pos.extent(0))),
-                              IbmBodyForce<MView, WView, IView>{l.force, l.w, l.body, b.local}, F);
-      b.dyn.step(F, 1.0, dx, Fh);
-      if (l.nsub == 1) b.history.push_back(BodyRecord{});  // first step of this level-0 step
+      springs.push_back({b.local, &b.dyn, b.s, b.inside});
+      who.push_back(k);
+    }
+    using CF = BlockCellField<Loc, CView>;
+    const Loc loc = locator(L);
+    const CF f[3] = {{loc, l.field[0]}, {loc, l.field[1]}, {loc, l.field[2]}};
+    std::vector<IbmReach> all(l.bodies.size());
+    for (int k : l.bodies) {
+      const Body& b = bodies_[k];
+      all[b.local] = {int(b.id), {b.s.c[0], b.s.c[1], b.s.c[2]}, b.radius};
+    }
+    const CF unit[3] = {{loc, l.unit[0]}, {loc, l.unit[1]}, {loc, l.unit[2]}};
+    spring_coupling<D, Exec, Real>(BlockCellMoments<Loc, FView>{loc, l.mom}, f, unit, clear, l.pos, l.force,
+                                   l.dforce, l.unit_force, l.w, l.body, l.state, l.state_host, n,
+                                   {gravity_[0] * h, gravity_[1] * h, gravity_[2] * h}, all, springs);
+    for (std::size_t i = 0; i < springs.size(); ++i) {
+      const auto& s = springs[i];
+      Body& b = bodies_[who[i]];
+      if (l.nsub == 0) b.history.push_back(BodyRecord{});  // first step of this level-0 step
       BodyRecord& rec = b.history.back();
+      b.dyn.angle(D, rec.angle);
       for (int a = 0; a < 3; ++a) {
         if (b.dyn.free[a]) {
-          b.s.V[a] = dx[a];
-          b.inertia[a] = Fh[a] - F[a];  // m_f times the previous acceleration
+          b.s.V[a] = s.dx[a];
+          b.inertia[a] = s.inertia[a];
           b.inertia_sum[a] += b.inertia[a] * fs;
         }
         rec.displacement[a] = (b.s.c[a] + b.s.V[a] - b.c_start[a]) * h;
         rec.velocity[a] = b.dyn.free[a] ? b.dyn.v[a] : b.s.V[a];
-        rec.force[a] += (F[a] + b.inertia[a]) * fs * h;
+        rec.force[a] += (s.F[a] + b.inertia[a]) * fs * h;
+        if (b.dyn.free[3 + a]) b.s.W[a] = s.dx[3 + a];
+        rec.angular_velocity[a] = (b.dyn.free[3 + a] ? b.dyn.w[a] : b.s.W[a]) / h;
+        rec.torque[a] += (s.F[3 + a] + s.inertia[3 + a]) * fs * h * h;
       }
-      l.state_host(b.local) = b.s;
+      step_rotation(b.s);
     }
-    if (any) Kokkos::deep_copy(l.state, l.state_host);
+    for (int k : l.bodies) l.state_host(bodies_[k].local) = bodies_[k].s;
+    Kokkos::deep_copy(l.state, l.state_host);
   }
 
   static void cover(Body& b, const PorousCoverageGrid& g) {
@@ -897,18 +939,22 @@ class RefinedIbm {
         rec.displacement[a] = (b.s.c[a] + b.s.V[a] - b.c_start[a]) * h;
         rec.velocity[a] = b.dyn.free[a] ? b.dyn.v[a] : b.s.V[a];
         rec.force[a] += sum[a] * fs * h;
+        rec.angle[a] = b.dyn.turn[a] += b.s.W[a];
+        rec.angular_velocity[a] = b.s.W[a] / h;
+        rec.torque[a] += sum[3 + a] * fs * h * h;
       }
     }
   }
 
-  static void centre_radius(const MarkerSet& ms, std::array<double, 3>& c, double& radius) {
+  // Centre (free bodies: of the mass, else of the surface) and radius of body b, with 1 / f level-0 cells per cell.
+  static void centre_radius(const MarkerSet& ms, const Body& b, double f, std::array<double, 3>& c, double& radius) {
     double wsum = 0;
     c = {0.0, 0.0, 0.0};
     for (std::size_t m = 0; m < ms.pos.size(); ++m) {
       wsum += ms.weight[m];
       for (int a = 0; a < 3; ++a) c[a] += ms.weight[m] * ms.pos[m][a];
     }
-    for (int a = 0; a < 3; ++a) c[a] /= wsum;
+    for (int a = 0; a < 3; ++a) c[a] = b.density > 0 && a < D ? b.shape.c[a] * f : c[a] / wsum;
     radius = 0;
     for (const auto& p : ms.pos)
       radius = std::max(radius, std::hypot(p[0] - c[0], p[1] - c[1], D == 3 ? p[2] - c[2] : 0.0));
@@ -998,7 +1044,7 @@ class RefinedIbm {
     const double f = std::ldexp(1.0, -b.level);  // level-0 step = 2^L level-L steps
     for (int a = 0; a < 3; ++a) {
       b.s.V[a] = b.dyn.free[a] ? b.dyn.v[a] : b.V[a];  // free axes keep their own velocity
-      b.s.W[a] = b.W[a] * f;
+      b.s.W[a] = b.dyn.free[3 + a] ? b.dyn.w[a] : b.W[a] * f;
     }
     step_rotation(b.s);
   }
@@ -1079,7 +1125,7 @@ class RefinedIbm {
             IbmFieldStays<CView, Kokkos::View<int*, DeviceT>>{now, f, from, Shape::cells});
         f = now;
       }
-      l.mom = FView("lattiflow::refined_ibm_moments", Shape::cells, 4, l.nblocks + 1);
+      l.mom = FView("lattiflow::refined_ibm_moments", Shape::cells, l.mom.extent(1), l.nblocks + 1);
     }
     for (const Body& b : bodies_) {
       int lo[3], hi[3];
@@ -1115,24 +1161,34 @@ class RefinedIbm {
       }
     }
     const double f = std::ldexp(1.0, L);
-    const MarkerSet ms = b.porous ? MarkerSet{} : b.markers(f);
+    MarkerSet ms = b.porous ? MarkerSet{} : b.markers(f);
     std::array<double, 3> c;
     if (b.porous) {
       c = {b.c_level0[0] * f, b.c_level0[1] * f, D == 3 ? b.c_level0[2] * f : b.c_level0[2]};
       b.radius = b.radius0 * f;
     } else {
-      centre_radius(ms, c, b.radius);
+      centre_radius(ms, b, f, c, b.radius);
     }
     b.level = L;
     for (int a = 0; a < 3; ++a) b.s.c[a] = b.c_start[a] = c[a];
-    b.volume = b.volume_at(L);
+    const std::vector<std::array<double, 3>> inside = b.inside_at(L);
+    b.volume = double(inside.size());
     if (b.spring) {
       b.dyn.m = b.mount.mass * std::ldexp(1.0, L * D);
       b.dyn.k = b.mount.stiffness * std::ldexp(1.0, L * (D - 2));
       b.dyn.c = 2 * b.mount.damping * std::sqrt(b.dyn.k * b.dyn.m);
-      b.dyn.m_fluid = b.volume;
+      b.dyn.I[2][2] = b.mount.inertia * std::ldexp(1.0, L * (D + 2));
+      b.dyn.kt = b.mount.torsion * std::ldexp(1.0, L * D);
+      b.dyn.ct = 2 * b.mount.damping * std::sqrt(b.dyn.kt * b.dyn.I[2][2]);
+      if (b.density > 0) b.dyn.set_free(b.density, b.shape, D, f);
+      for (int a = 0; a < 3; ++a) b.dyn.w[a] = b.W[a] / f;  // per step of the level
+      b.inside = MView("lattiflow::refined_ibm_inside", inside.size());
+      auto h = Kokkos::create_mirror_view(b.inside);
+      for (std::size_t p = 0; p < inside.size(); ++p)
+        for (int a = 0; a < 3; ++a) h(p, a) = a < D ? inside[p][a] - c[a] : 0.0;
+      Kokkos::deep_copy(b.inside, h);
+      if (!b.porous) add_inner_markers(ms, inside, D);
     }
-    if (b.porous) b.dyn.m_fluid = 0;  // the mass is that of the matrix; the pore fluid acts through the drag
     apply_motion(b);
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
     for (int a = 0; a < 3; ++a) b.c_forced[a] = b.s.c[a];
@@ -1181,15 +1237,17 @@ class RefinedIbm {
     Kokkos::deep_copy(l.pos, hp);
     Kokkos::deep_copy(l.w, hw);
     Kokkos::deep_copy(l.body, hb);
-    if (l.mom.extent(0) == 0) {  // + the void block (zeros)
+    if (l.mom.extent(0) == 0)  // + the void block (zeros)
       for (auto& f : l.field) f = CView("lattiflow::refined_ibm_field", Shape::cells, l.nblocks + 1);
-      l.mom = FView("lattiflow::refined_ibm_moments", Shape::cells, 4, l.nblocks + 1);
-    }
+    const std::size_t nmom = b.spring && !b.porous ? 7 : 4;
+    if (l.mom.extent(1) < nmom)
+      l.mom = FView("lattiflow::refined_ibm_moments", Shape::cells, nmom, l.nblocks + 1);
   }
 
   std::vector<Body> bodies_;
   std::vector<LevelData> lev_;
   std::array<int, 3> nb0_{1, 1, 1};  // level-0 blocks per direction
+  std::array<double, 3> gravity_{};  // of the level-0 step, for the free bodies
   bool built_ = false;
   Change next_ = Change::Place;  // at_next_change()
 };

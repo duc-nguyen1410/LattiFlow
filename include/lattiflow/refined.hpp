@@ -276,13 +276,26 @@ class RefinedSolver {
   // (docs/algorithms/weno_scalar.md, "Refined grids").
   // turbulent_prandtl: eddy diffusivity, as Solver::add_scalar; the filter width of the eddy
   // viscosity is the cell size of each level.
-  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0) = 0;
+  // finer: 2 or 4, cells of its own for the scalar, as Solver::add_scalar.
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0, int finer = 1) = 0;
+  virtual int scalar_finer(int s) const = 0;
+  // The values of such a scalar on the uniform grid of its cells at `level`: finer times as many along each axis.
+  virtual std::vector<double> finer_scalar(int level, int s) const = 0;
   // Limits for its values, as Solver::set_scalar_bounds.
   virtual void set_scalar_bounds(int s, double lower, double upper) = 0;
   virtual int num_scalars() const = 0;
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;  // after build()
   virtual void set_scalar(const ScalarFn& values, int s = 0) = 0;  // after build()
+  // Ice that melts and freezes, as Solver::add_ice, after build(). share: of ice at the
+  // cell centres. Its surface must stay on the finest level: run() throws where it does not.
+  virtual void add_ice(const Ice& ice, const ScalarFn& share) = 0;
+  virtual std::vector<double> liquid_fraction(int level) const = 0;
+  virtual double ice_needles() const { return 0.0; }  // as Solver::ice_needles
+  // Flat ice at the boundary `wall`, as Solver::add_ice with a wall, after build().
+  virtual void add_ice(const Ice& ice, CellId wall) = 0;
+  // As Solver::melting_rate, in the cells of the uniform grid of `level`, the finest or finer.
+  virtual std::vector<double> melting_rate(CellId wall, int level) = 0;
   // Scalar s resampled on the uniform grid of `level`, like density().
   virtual std::vector<double> scalar(int level, int s = 0) const = 0;
   virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (finite volumes: of rho C)
@@ -435,9 +448,16 @@ class RefinedSolver {
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   // As Solver::boundary_flow, summed over every level: mass per level-0 step in level-0 units.
   virtual double boundary_flow(CellId id) const = 0;
+  // As Solver::scalar_flux, summed over every level: per level-0 step, value times level-0 cells.
+  virtual double scalar_flux(CellId id, int s) = 0;
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   virtual std::array<double, 3> body_position(CellId id) const = 0;
+  // Solver::add_particles, after build(), in level-0 cells. A tracer on level L moves in 2^L parts per
+  // level-0 step. The blocks may change (set_adaptive_refinement).
+  virtual int add_particles(const std::vector<double>& start, double diameter = 0.0, double density = 0.0) = 0;
+  virtual std::array<double, 2> particle_limits(int id) const = 0;
+  virtual std::vector<double> particle_positions(int id) const = 0;
   virtual std::array<double, 3> body_displacement(CellId id) const = 0;
   virtual std::array<double, 3> body_velocity(CellId id) const = 0;
   // As Solver::body_history(): one record per level-0 step of a spring-mounted
@@ -521,7 +541,8 @@ class RefinedSolver {
 
   // Adaptive refinement, the levels follow the flow: after every `every` level-0 steps of run(),
   // level m is put where the velocity changes by more than `vorticity` * `velocity` across a cell
-  // of level m - 1 (the size of the curl of u times the cell size), up to max_level. The blocks
+  // of level m - 1 (the size of the curl of u times the cell size), up to max_level, and where a scalar
+  // s of `scalars` {s, limit} changes by more than its limit across such a cell. The blocks
   // that are there at the first call stay or become finer; those that overlap a box of `keep` (its
   // level is not used) stay as they are. For what rebuild() can do, and with immersed bodies, also
   // moving ones. Give `keep` the cells at an outlet PressureExtrapolated, Outflow or
@@ -544,6 +565,7 @@ class RefinedSolver {
     int max_level = 1;
     std::vector<RefineBox> keep = {};
     std::vector<RefineNear> near = {};
+    std::vector<std::pair<int, double>> scalars = {};
   };
   virtual void set_adaptive_refinement(const AdaptiveRefinement& rule) = 0;
   // Before the first step: blocks for the flow set at the start and around the immersed bodies,

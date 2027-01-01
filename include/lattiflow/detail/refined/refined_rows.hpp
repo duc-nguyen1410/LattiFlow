@@ -409,6 +409,7 @@ struct FillCells {
   // A coarse record: its moments and their differences per cell.
   struct Coarse {
     int record = -1;
+    bool frozen = false;
     Real m[KR], slope[S::dim][KR];
   };
 
@@ -438,7 +439,7 @@ struct FillCells {
       Real mv[KR], a[3], b[3];
       coarse[v] = e.kind == kHaloFromCoarse;
       if (coarse[v]) {
-        const Coarse& r = interpolation(here, e.m[0], kept[e.m[0] % kKept]);
+        const Coarse& r = interpolation(here, e.m[0], fill.in_ice(e), kept[e.m[0] % kKept]);
         for (int j = 0; j < fill.nm(); ++j) mv[j] = r.m[j];
         for (int d = 0; d < S::dim; ++d) {
           const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
@@ -468,13 +469,14 @@ struct FillCells {
       }
   }
 
-  static const Coarse& interpolation(const Fill& fill, int record, Coarse& r) {
-    if (r.record == record) return r;
+  static const Coarse& interpolation(const Fill& fill, int record, bool frozen, Coarse& r) {
+    if (r.record == record && r.frozen == frozen) return r;
     r.record = record;
+    r.frozen = frozen;
     fill.coarse_at(record, r.m);
     for (int d = 0; d < S::dim; ++d) {
       Real mm[KR], mp[KR];
-      const bool hm = fill.neighbour(record, 2 * d, mm), hp = fill.neighbour(record, 2 * d + 1, mp);
+      const bool hm = fill.neighbour(record, 2 * d, mm, frozen), hp = fill.neighbour(record, 2 * d + 1, mp, frozen);
       for (int j = 0; j < fill.nm(); ++j) r.slope[d][j] = Fill::slope(hm, hp, mm[j], r.m[j], mp[j]);
     }
     return r;

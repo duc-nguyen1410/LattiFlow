@@ -101,7 +101,7 @@ void same_values(const Faces& faces, const char* name, bool boundaries, int boun
   st.dim = D, st.s = 1;
   st.dt = Real(2.5), st.D = Real(0.004), st.rate = Real(0.001);
   st.g[0] = Real(0.01), st.g[1] = Real(-0.02), st.g[2] = Real(D == 3 ? 0.03 : 0);
-  st.part.from = 0.25, st.part.size = 0.5;
+  st.part.from = 0.25, st.part.size = 0.5, st.face = 2;
   st.rk = fv_rk<Real>(bounds == 0 ? 0 : 1, 3);
   if constexpr (kEddy) {
     st.eddy.sum = CView("nu_t", nx, ny, nz), st.eddy.share = Real(0.6);
@@ -174,7 +174,7 @@ void takes_short_form(const char* name) {
   check(fv_short_form<Exec>(eddy) == !kOnCpu<Exec>, "the same with an eddy diffusivity");
 }
 struct OneMore {  // than the short form knows
-  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, aa, bb;
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, aa, bb, cc;
 };
 
 template <class Exec>

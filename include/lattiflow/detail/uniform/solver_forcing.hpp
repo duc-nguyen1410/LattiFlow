@@ -292,11 +292,11 @@ void KokkosSolver<S, Exec, Real>::set_buoyancy_field(int s, const std::vector<do
 }
 
 template <class S, class Exec, class Real>
-bool KokkosSolver<S, Exec, Real>::source_on(int s) const {
+bool KokkosSolver<S, Exec, Real>::source_term(int s) const {
   const ScalarField& sc = scalars_[s];
   return sc.rate != 0.0 || sc.g[0] != 0.0 || sc.g[1] != 0.0 || sc.g[2] != 0.0 ||
          sc.q.data() != nullptr || (sponge_sig_.data() != nullptr && sc.relax) ||
-         (in_reaction(s) && !sc.fv) || formula_names(viscosity_formula_, s) || force_reads(s);
+         (in_reaction(s) && !sc.fv) || formula_names(viscosity_formula_, s);
 }
 
 template <class S, class Exec, class Real>
@@ -349,6 +349,10 @@ void KokkosSolver<S, Exec, Real>::fill_scalars_again() {
   for (int s = 0; s < int(scalars_.size()); ++s) {
     ScalarField& sc = scalars_[s];
     if (sc.fv) continue;  // no populations
+    if (is_ice(s)) {
+      fill_heat();  // its populations hold the heat of water and ice
+      continue;
+    }
     if (!v.data()) v = ScalarView("lattiflow::scalar_values", cfg_.nx, cfg_.ny, cfg_.nz);
     compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
     with_output_forcing([&](const auto& F) {  // the flow has been filled with this force
@@ -362,7 +366,7 @@ void KokkosSolver<S, Exec, Real>::fill_scalars_again() {
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::shift_source(int s, const ScalarSourcesT& before,
     const ScalarSourcesT& after) {
-  if ((!before.on[s] && !after.on[s]) || scalars_[s].fv) return;
+  if ((!before.on[s] && !after.on[s]) || scalars_[s].fv || is_ice(s)) return;
   with_output_forcing([&](const auto& F) {
     shift_scalar_source<S, SS, Exec>(scalars_[s].h, scalars_[s].c, f_, flags_, table_,
                                      F, state_viscosity_, before, after, s);

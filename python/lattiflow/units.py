@@ -35,13 +35,15 @@ from __future__ import annotations
 import inspect as _inspect
 import math as _math
 import os as _os
+import types as _types
 import warnings as _warnings
 
 import numpy as _np
 
 from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, VtkSeries, _copied, _drop_timed, _LevelGrid, _reset_timed,
-               _rotation_vector, _set_timed, _vtk_args, load_stl)
+               _rotation_vector, _set_boundary, _set_timed, _vtk_args, load_stl)
 from . import combinations as _combinations
+from .particles import Particles
 from . import post as _post
 from .reactions import _Formula, record
 
@@ -89,9 +91,11 @@ _VTK_FIELDS = ("velocity", "pressure", "cell_id", "scalar")   # default of the f
 _USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the same per volume in both: "
                 "for an acceleration, which acts as density * acceleration in each fluid, use "
                 "set_gravity; for a force per volume use set_body_force(pressure_gradient=...)")
+_GRAIN_GRAVITY = ("particles with a weight (add_particles) need the gravity itself: call set_gravity and give expansion= "
+                  "to add_scalar in place of buoyancy=")
 _FLUID_FACES = "two fluids (add_phase_field) need walls or periodic faces, not '{}' on face {}"
 _FLUID_FOLLOW = ("set_adaptive_refinement(): with two fluids (add_phase_field) the finest level lies "
-                 "around the interface; vorticity has no effect then, leave it out")
+                 "around the interface; vorticity has no effect then, leave it out (scalars too)")
 
 
 class UnitsWarning(UserWarning):
@@ -414,7 +418,7 @@ class Simulation:
         Kinematic viscosity (m²/s).
     density : float
         Density of the fluid (kg/m³), default 1. It scales pressures and
-        forces; the velocity does not depend on it.
+        forces; the velocity depends on it only with grains and free bodies.
     lattice_velocity : float
         ``ref_velocity`` in lattice units (no unit), default 0.05; see
         :meth:`Units.from_flow`.
@@ -497,7 +501,7 @@ class Simulation:
     """
 
     def __init__(self, size=None, length: float = None, cells: int = None,
-                 velocity: float = None, viscosity: float = None, density: float = 1.0,
+                 velocity: float = None, viscosity: float = None, density: float | None = None,
                  lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
                  ref_length: float = None, ref_velocity: float = None,
                  refine=None, background_velocity=None, **solver_options):
@@ -533,7 +537,8 @@ class Simulation:
         periodic = (True,) * len(size) if periodic is None else tuple(bool(p) for p in periodic)
         if len(periodic) != len(size):
             raise ValueError(f"periodic needs one entry per axis ({len(size)})")
-        self.units = Units.from_flow(length, cells, velocity, viscosity, density,
+        self._density_given = density is not None
+        self.units = Units.from_flow(length, cells, velocity, viscosity, 1.0 if density is None else density,
                                      lattice_velocity)
         n = [s / self.units.dx for s in size]
         if any(round(v) < 1 or abs(v - round(v)) > 1e-6 for v in n):
@@ -559,10 +564,12 @@ class Simulation:
             self._pads = [(o, o) for o in self.origin]  # boundary layers below and above
         self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
+        self._flat_ice = set()  # the faces of add_ice()
         self._bodies = False
         self._zones = False    # add_geometry made a porous zone
         self._acceleration = False    # the uniform body force was given as an acceleration
         self._fluids = None    # add_phase_field: its arguments in SI units
+        self._freezes = False  # add_ice
         self._phase_rest = False  # the start pressure of set_phase holds the fluids up
         # refined grid: the arguments of set_adaptive_refinement, add_phase_field and set_phase; what
         # counts in cells of the finest level is made again when a later call changes that level
@@ -570,7 +577,8 @@ class Simulation:
         self._profiled = set()  # faces that were an inlet with a profile
         self._stressed = set()  # faces with a wind stress that take the edges from the walls
         self._slips = set()    # free-slip faces without wind stress: they leave edges to open faces
-        self._springs = []     # bodies on a spring
+        self._springs = []     # bodies that the flow moves: on a spring or free
+        self._free = False     # a free body (density=)
         self._moving = set()   # bodies and porous shapes that can change their place
         self._surfaces = {}    # shapes at rest: (shape, scale, offset, fluid) for surface_shear_stress
         self._openings = []    # ids of add_opening
@@ -614,14 +622,22 @@ class Simulation:
         self.set_body_force_field()  # the holding force alone
         self.set_velocity(_np.zeros(self.dim), total=False)
 
+    def _box(self):
+        """What the functions given to the solver need of this object. The solver can keep such a function, so with
+        the Simulation itself in it the two would hold each other and never be freed."""
+        return _types.SimpleNamespace(dim=self.dim, periodic=self.periodic, lower=self.lower, size=self.size,
+                                      origin=self.origin, units=self.units)
+
     def _vector_function(self, f, what):
         """``f(x, y[, z])`` in metres as a function that returns one array
         ``(dim, *shape of x)``; positions outside the domain count as on its face."""
+        box = self._box()
+
         def fn(*pts):
-            pts = self._inside(pts)
+            pts = Simulation._inside(box, pts)
             v = f(*pts)
-            if len(v) != self.dim:
-                raise ValueError(f"{what} must return {self.dim} components, got {len(v)}")
+            if len(v) != box.dim:
+                raise ValueError(f"{what} must return {box.dim} components, got {len(v)}")
             return _np.stack([_np.broadcast_to(_np.asarray(c, dtype=_np.float64),
                                                _np.shape(pts[0])) for c in v])
 
@@ -641,8 +657,10 @@ class Simulation:
         """``factor f(x, y[, z])``, one number per point and f in metres, as a
         function of the solver's cell coordinates; positions outside the
         domain count as on its face."""
+        box = self._box()
+
         def fn(*pts):
-            v = factor * _np.asarray(f(*self._inside(self._in_metres(pts))), dtype=_np.float64)
+            v = factor * _np.asarray(f(*Simulation._inside(box, Simulation._in_metres(box, pts))), dtype=_np.float64)
             return _np.broadcast_to(v, _np.shape(pts[0]))
 
         return fn
@@ -753,11 +771,13 @@ class Simulation:
     def _in_lattice(self, f, kind="velocity"):
         """A function of metres (a velocity, or another ``kind`` of
         :meth:`Units.to_lattice`) as one of the solver's cell coordinates."""
-        return lambda *pts: self.units.to_lattice(f(*self._in_metres(pts)), kind)
+        box = self._box()
+        return lambda *pts: box.units.to_lattice(f(*Simulation._in_metres(box, pts)), kind)
 
-    def _on_solver_cells(self, f):
-        """A function of the solver's cell coordinates at its (level-0) cell centres."""
-        return f(*_np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
+    def _on_solver_cells(self, f, finer=1):
+        """A function of the solver's cell coordinates at its (level-0) cell centres, or at those of cells
+        ``finer`` times finer."""
+        return f(*_np.meshgrid(*((_np.arange(finer * n) + 0.5) / finer for n in self.solver.shape), indexing="ij"))
 
     def _background_on_cells(self):
         """The background on the array of :meth:`velocity`: where the grid is
@@ -811,7 +831,7 @@ class Simulation:
                 UnitsWarning, stacklevel=stacklevel)
 
     def set_adaptive_refinement(self, vorticity: float | None = None, max_level: int = 2,
-                                every: float | None = None) -> None:
+                                every: float | None = None, scalars: dict | None = None) -> None:
         """Adaptive refinement (with ``refine``): the levels follow the flow.
         During the run the grid becomes finer where the velocity changes quickly
         from cell to cell, and coarser again where it no longer does, e.g. along
@@ -889,18 +909,26 @@ class Simulation:
         every : float, optional
             Time (s) from one look at the flow to the next, rounded to whole
             time steps. Default: the time in which ``ref_velocity`` crosses 2 coarse
-            cells (two fluids: 2 cells of the finest level).
+            cells (two fluids and ice: 2 cells of the finest level).
+        scalars : dict, optional
+            Fine cells also where a scalar changes quickly, e.g. at thin layers of
+            salt: ``scalars={"S": 0.1}`` puts them where S changes by more than 0.1
+            from one cell to the next, up to ``max_level``. The keys are the names
+            or numbers of :meth:`add_scalar`, the limits are in the units of the
+            scalar. The rule of ``vorticity`` holds beside it; ``vorticity=1e9``
+            turns that one off. Not with two fluids.
         """
-        self._adapt(vorticity, max_level, every)
+        self._adapt(vorticity, max_level, every, scalars)
 
-    def _adapt(self, vorticity=None, max_level=2, every=None):
+    def _adapt(self, vorticity=None, max_level=2, every=None, scalars=None):
         """:meth:`set_adaptive_refinement`; also what ``refine="adaptive"`` calls."""
         if not self._refined:
             raise RuntimeError("set_adaptive_refinement() needs a refined grid: give refine=[] to "
                                "Simulation, or a list of boxes that stay refined")
-        if self._fluids is not None and vorticity is not None:
+        if self._fluids is not None and (vorticity is not None or scalars):
             raise ValueError(_FLUID_FOLLOW)
-        self._following = vorticity, max_level, every
+        scalars = {self._scalar_index(s): limit for s, limit in (scalars or {}).items()}
+        self._following = vorticity, max_level, every, scalars
         self._set_follow()
         self.levels = max(self._box_levels, 1 + int(max_level), 1 + self._shape_level)
         self._check_finest_tau(4)  # the user's line: two calls above this one
@@ -910,13 +938,14 @@ class Simulation:
     def _set_follow(self):
         """Give the solver the rule of :meth:`set_adaptive_refinement`: the vorticity, or the
         interface."""
-        vorticity, max_level, every = self._following
+        vorticity, max_level, every, scalars = self._following
         u = self.units.lattice_velocity
-        cells = 2.0 if self._fluids is None else 2.0 / 2 ** int(max_level)  # from look to look
+        fast = self._fluids is not None or self._freezes  # an interface or needles of ice leave the finest level soon
+        cells = 2.0 / 2 ** int(max_level) if fast else 2.0  # from look to look
         steps = max(1, round(cells / u)) if every is None else self.units.steps(every)
         if self._fluids is None:
             self.solver.set_adaptive_refinement(0.1 if vorticity is None else vorticity, u,
-                                                max_level, steps)
+                                                max_level, steps, scalars)
         else:
             self.solver.set_adaptive_refinement(max_level=max_level, every=steps)
 
@@ -1052,17 +1081,18 @@ class Simulation:
                          "(level-0 cells; they hold no fluid): " + "; ".join(fill))
         return "\n".join(lines)
 
-    def coordinates(self, level: int | None = None) -> tuple[_np.ndarray, ...]:
+    def coordinates(self, level: int | None = None, finer: int = 1) -> tuple[_np.ndarray, ...]:
         """Cell-centre positions (m) along each axis: a tuple of 1D arrays
         ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters. On a
         refined grid: of the uniform grid of the finest level, or of
-        ``level``."""
+        ``level``. ``finer=2`` or ``4``: the finer cells there of a scalar with this
+        ``finer`` (:meth:`add_scalar`)."""
         if self._refined:
             level = self._level(level)
-            return tuple(lo + (_np.arange(n << level) + 0.5) * self.units.dx / 2 ** level
+            return tuple(lo + (_np.arange(finer * n << level) + 0.5) * self.units.dx / (finer * 2 ** level)
                          for n, lo in zip(self.shape, self.lower))
         self._level(level)
-        return tuple(lo + (_np.arange(n) + 0.5) * self.units.dx
+        return tuple(lo + (_np.arange(finer * n) + 0.5) * self.units.dx / finer
                      for n, lo in zip(self.shape, self.lower))
 
     # ---- boundaries -----------------------------------------------------------
@@ -1354,6 +1384,9 @@ class Simulation:
         if paint and (self._zones or not self._refined and (self.solver.geometry >= 128).any()):
             raise RuntimeError("set the boundaries before adding porous zones (setting the "
                                "boundary cells removes the zones)")
+        if paint and not self._refined and "ice" in self.solver._in_use:
+            raise RuntimeError("set the boundaries before add_ice (setting the boundary cells "
+                               "removes the marks of the ice)")
         if paint and self._bodies:
             raise RuntimeError("set the boundaries before adding bodies (setting the "
                                "boundary cells removes the bodies)")
@@ -1668,6 +1701,12 @@ class Simulation:
         most ``0.2 + 120 nu dt / dx²``). :meth:`run` warns once, and
         :func:`lattiflow.check` has it under ``drag``.
 
+        A constant part in a formula, such as the 10 in ``10 + T``, changes only
+        the pressure between two walls, but on the lattice pressure is density.
+        :meth:`run` warns once when this changes the density by more than 5 %
+        across the box, and says what to subtract (``constant_force`` in
+        :func:`lattiflow.check`).
+
         Replaces the field set before. The force that holds a curved
         ``background_velocity`` is separate and stays. Not stored in a
         checkpoint. Not with a phase field or the adjoint: the run raises an
@@ -1785,7 +1824,8 @@ class Simulation:
         fluids (:meth:`add_phase_field`) it is the weight of each fluid, the
         force ``density * gravity`` with the density of the cell. Otherwise it
         is for the buoyancy of scalars and acts only through ``expansion`` in
-        :meth:`add_scalar`; a uniform force on all the fluid is
+        :meth:`add_scalar`, and for the weight of free bodies (``density`` of
+        :meth:`add_geometry`) and of grains (:meth:`add_particles`); a uniform force on all the fluid is
         :meth:`set_body_force`."""
         if self._buoyancy is not None:
             raise ValueError("this simulation gives the buoyancy of its scalars with "
@@ -1878,7 +1918,7 @@ class Simulation:
             raise ValueError("viscosity must be the kinematic viscosities of the two fluids "
                              f"(m^2/s), the light fluid first, or one number, got {viscosity!r}")
         nu = _np.broadcast_to(nu, (2,))
-        if self._following is not None and self._following[0] is not None:
+        if self._following is not None and (self._following[0] is not None or self._following[3]):
             raise ValueError(_FLUID_FOLLOW)
         self._fluids_given = dict(density=density, surface_tension=surface_tension,
                                   viscosity=viscosity, width=width, mobility=mobility, scheme=scheme)
@@ -2127,10 +2167,12 @@ class Simulation:
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, max_level: int | None = None,
-                     contact_angle: float = 90.0, fluid: str = "outside") -> int:
+                     contact_angle: float = 90.0, fluid: str = "outside", scalar=None,
+                     scalar_bc="auto", density: float | None = None) -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
-        moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
-        spring and moves under the force of the fluid (``spring``). With
+        moves as prescribed (``velocity``, ``angular_velocity``), hangs on a
+        spring and moves under the force of the fluid (``spring``), or falls
+        and rises freely (``density``). With
         ``porosity`` the shape is a porous zone instead: fluid flows through
         it and feels a drag.
 
@@ -2192,11 +2234,41 @@ class Simulation:
             - ``damping``, the ratio ``c / (2 sqrt(k m))`` (no unit), or
               ``damping_coefficient`` c (3D: kg/s; 2D: kg/(m s)), which needs
               ``mass`` and ``stiffness``. Default: no damping;
-            - ``dof``: the free axes, "y" (default), "x", "xy", ...
+            - ``dof``: the free axes, "y" (default), "x", "xy", ...;
+            - ``inertia`` I (2D: kg m² per metre of depth = kg m): the flow
+              turns the body about its centre too, ``I a'' + c_t a' + k_t a =
+              T`` with the angle ``a`` (rad) since it was added and the torque
+              T of the fluid; ``c_t = 2 damping sqrt(k_t I)``. For now in 2D;
+            - ``torsion`` k_t (2D: N m per rad and metre of depth = N): the
+              spring against turning. Default 0, nothing holds it back.
 
-            The motion is returned by :meth:`body_history`. Light bodies
-            (mass ratio about 1 and below) can be unstable:
-            docs/methods.md section 13.1.
+            A flap that only turns (none of the keys for a shift)::
+
+                flap = sim.add_geometry(shape, spring=dict(inertia=0.5, torsion=2.0))
+                sim.run(time=5.0)
+                angle = sim.body_history(flap)["angle"]
+
+            It turns about the centre of its surface; ``angular_velocity`` is
+            the value at the start.
+            The motion is returned by :meth:`body_history`. Checked in 2D
+            for a mass ratio of 0.5 and above: docs/methods.md section 13.1.
+        density : float, optional
+            A free body of this density (kg/m³), the same everywhere in it: it
+            falls or rises by its weight less that of the fluid it displaces,
+            and shifts and turns by the force and torque of the fluid, in 3D
+            about every axis. Give the gravity with :meth:`set_gravity`::
+
+                sim.set_gravity((0, 0, -9.81))
+                ball = sim.add_geometry(lf.sphere((0, 0, 0.1), 0.0075), density=1120.0)
+                sim.run(time=1.0)
+                path = sim.body_history(ball)
+
+            ``velocity`` and ``angular_velocity`` are the values at the start.
+            There is no model for a contact: the run stops with a message when
+            the body comes within about two cells of a wall or three of another body.
+            On a refined grid its level must cover the way, or the blocks go
+            with it (``refine="adaptive"``). Not with ``spring``, ``porosity``
+            or a scalar with ``buoyancy=`` (give that one ``expansion=``).
         porosity : float, optional
             Fraction eps of the volume that holds fluid, above 0 and at most 1.
             The cells with their centre in the shape become a porous zone:
@@ -2257,11 +2329,48 @@ class Simulation:
             and is not porous. On a refined grid (``refine=[]`` is enough)
             the blocks without fluid are not made: a thin vessel in a large
             box then costs about as much as the vessel, not the box.
+        scalar : float, dict or sequence, optional
+            Value of the scalars on the surface of a shape at rest, by name as
+            in :meth:`set_boundary`; add the scalars first::
+
+                body = sim.add_geometry(cylinder, scalar={"T": 1.0})
+                chip = sim.add_geometry(square, scalar={"T": 500.0}, scalar_bc="flux")
+                q = sim.scalar_flux(body, "T")       # the heat that leaves it
+
+            A scalar that is not named does not pass the surface. Constant in
+            time. Not for a shape that moves, a porous one or ``method="ibm"``.
+            For the scalars the surface follows the cell faces, with every
+            ``method``: between two circles the largest error was up to 2.4
+            and 1.5 per cent of the temperature difference with an inner
+            radius of 7 and 15 cells.
+        scalar_bc : str, dict or sequence of str
+            "auto" (default, the same as "value" for a scalar that is given),
+            "value", "zero_flux" or "flux". With "flux" ``scalar`` is the flux
+            through the surface into the fluid, in the scalar's unit times
+            m/s, positive into the fluid, as in :meth:`set_boundary`. It is
+            per area of the shape itself, although the cell faces of a slanted
+            surface have more. The heat of a circle was up to 3 per cent too
+            large with a radius of 7 to 10 cells and up to 1.2 per cent from
+            12 cells on, but 4 to 7 per cent where the centres of cells lay
+            exactly on the circle: move it by a small part of a cell then.
+            :meth:`scalar_flux` gives the heat of the run. "flux" needs
+            ``method="auto"``.
         """
         if max_level is not None and not self._refined:
             raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
                              'adaptive refinement: give refine="adaptive" to Simulation (or refine=[] '
                              "and call set_adaptive_refinement())")
+        given = scalar is not None or scalar_bc != "auto"
+        if given:
+            if porosity is not None or permeability is not None or forchheimer is not None:
+                raise NotImplementedError("add_geometry: scalar= is for a solid shape; fluid flows through a "
+                                          "porous one (porosity=), which has no surface that holds a value")
+            if (velocity is not None or angular_velocity is not None or spring is not None or density is not None
+                    or method.lower() == "ibm"):
+                raise NotImplementedError("add_geometry: scalar= is for a shape at rest, not yet for one that "
+                                          'moves (velocity=, angular_velocity=, spring=) or has method="ibm"')
+        if density is not None:
+            self._check_free_body(True)
         dx = self.units.dx
         if self._drift is not None:
             raise NotImplementedError("bodies (add_geometry) cannot be used together with a "
@@ -2275,6 +2384,9 @@ class Simulation:
             place["contact_angle"] = contact_angle
         if fluid != "outside":
             place["fluid"] = fluid
+        if density is not None:
+            self._warn_density("add_geometry", density)
+            place["density"] = density / self.units.rho0
         if porosity is not None or permeability is not None or forchheimer is not None:
             if porosity is not None and permeability is None:
                 raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "
@@ -2298,9 +2410,11 @@ class Simulation:
             if timed:
                 self.set_body_motion(id, velocity, angular_velocity)
             return id
+        surface = self._shape_scalar(scalar, scalar_bc, method, contact_angle) if given else None
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
-        if timed and spring is not None:
-            raise ValueError("a body on a spring takes the velocity at the start, not a function")
+        moved = spring is not None or density is not None  # by the flow
+        if timed and moved:
+            raise ValueError("a body on a spring or a free one takes the velocity at the start, not a function")
         if velocity is not None or angular_velocity is not None:
             motion = self._motion(velocity, angular_velocity)
             if method.lower() == "auto":  # also when it starts from rest
@@ -2308,13 +2422,16 @@ class Simulation:
         if spring is not None:
             motion["spring"] = self._spring(spring)
         id = self.solver.add_geometry(shape, **place, **motion)
+        if surface is not None:
+            _set_boundary(self.solver, id, **surface)
         self._bodies = True
-        if place["method"].lower() == "ibm" or spring is not None:
+        if place["method"].lower() == "ibm" or moved:
             self._moving.add(id)
         else:
             self._surfaces[id] = shape, scale, off, fluid
         self._shape_levels(max_level)
-        if spring is not None:
+        self._free = self._free or density is not None
+        if moved:
             self._springs.append(id)
         if timed:
             self.set_body_motion(id, velocity, angular_velocity)
@@ -2409,6 +2526,24 @@ class Simulation:
                 id, **arguments((step + k / 2) * u.dt)))
         return id
 
+    def _shape_scalar(self, scalar, scalar_bc, method, contact_angle):
+        """``scalar`` and ``scalar_bc`` of :meth:`add_geometry` as arguments of ``solver._set_boundary``."""
+        def entries(a):
+            return list(a.values()) if isinstance(a, dict) else a if isinstance(a, (list, tuple, _np.ndarray)) else [a]
+        for bc in entries(scalar_bc):
+            if bc not in ("auto", "value", "flux", "zero_flux"):
+                raise ValueError(f"add_geometry: scalar_bc must be 'value', 'flux' or 'zero_flux', got {bc!r}")
+        if any(callable(v) for v in entries(scalar)):
+            raise TypeError("add_geometry: the scalar of a shape is constant in time, not a function yet")
+        flux = "flux" in entries(scalar_bc)
+        if flux and method.lower() == "staircase":
+            raise NotImplementedError("add_geometry: scalar_bc='flux' takes the slope of the surface from its exact "
+                                      "place between the cells, which method=\"staircase\" does not keep: leave "
+                                      "method out")
+        args = self._inner_boundary("wall", None, 0.0, 0.0, scalar, scalar_bc, None, contact_angle)
+        return dict(args, amplitude=1.0, stress=(0.0, 0.0, 0.0), flux_by_area=flux,
+                    scalar_transfer=args.get("scalar_transfer", 0.0))
+
     def _shape_levels(self, max_level):
         """A shape with ``max_level`` was added: the levels that the fields are given on."""
         if max_level is not None and max_level > self._shape_level:
@@ -2428,6 +2563,12 @@ class Simulation:
                 "angular_velocity": None if w is None
                 else _np.asarray(w, dtype=_np.float64)[()] * self.units.dt}
 
+    def _check_free_body(self, free):
+        """A free body weighs with the gravity of :meth:`set_gravity`, which buoyancy= of a scalar takes for itself."""
+        if free and self._buoyancy is not None:
+            raise ValueError("a free body (density= of add_geometry) falls with the gravity of set_gravity(), and a "
+                             "scalar with buoyancy= sets another one: give the scalar expansion= and call set_gravity()")
+
     def _spring(self, spring):
         """The ``spring`` of :meth:`add_geometry` in lattice units."""
         sp, u = dict(spring), self.units
@@ -2439,7 +2580,8 @@ class Simulation:
                                  "(both > 0) and takes the place of 'damping', the ratio")
             sp["damping"] = float(c) / (2 * _math.sqrt(sp["mass"] * sp["stiffness"]))
         for key, unit in (("mass", mass), ("stiffness", mass / u.dt**2),
-                          ("U", u.factor("velocity")), ("D", u.dx)):
+                          ("U", u.factor("velocity")), ("D", u.dx),
+                          ("inertia", mass * u.dx**2), ("torsion", mass * (u.dx / u.dt) ** 2)):
             if key in sp:
                 sp[key] = float(sp[key]) / unit
         return sp
@@ -2457,6 +2599,105 @@ class Simulation:
         self.solver.set_body_motion(id, **self._motion(velocity, angular_velocity))
         self._moving.add(id)
 
+    def add_particles(self, start, diameter: float | None = None, density: float | None = None) -> Particles:
+        """Particles that follow the flow (tracers) from the points ``start``
+        (m), an array of shape ``(n, dim)``, or with a diameter (m) and a
+        density (kg/m³) grains that settle or rise in it::
+
+            dye = sim.add_particles(start)
+            sim.set_gravity((0, -9.81))
+            sand = sim.add_particles(start, diameter=1e-4, density=2650.0)
+            sim.run(time=10.0)
+            x = dye.positions()                    # (n, dim), m
+
+        **Tracers.** They have no weight and no size and do not act on the flow. They move
+        after every time step with the velocity between the cell centres
+        (linear), second order in time. On a refined grid they move in the
+        steps of the level they are on; the blocks may be fixed or follow the
+        flow. Call it once or several times, at any time of the run, after the
+        walls and shapes: a point in a wall or a body, or outside the domain,
+        is an error.
+
+        - Periodic side: they go through, and :meth:`positions
+          <lattiflow.particles.Particles.positions>` counts the crossings.
+        - Wall and body at rest: they do not enter it. Near a wall that does
+          not slip the velocity goes to that of the wall; at a free-slip wall
+          they slide along it. A curved wall of radius ``R`` lies for them about
+          ``dim * dx**2 / (8 R)`` too deep (0.05 cells in 2D for ``R`` of 5 cells),
+          and a sharp edge of a shape with an interpolated wall is
+          rounded over about one cell.
+        - Outlet: one that gets there has left the flow and stays where it is,
+          just outside the domain. The same at a velocity boundary with a
+          velocity through its face.
+        - Immersed body (``method="ibm"``, every body that moves): it has no
+          cells of its own, so they follow the velocity there, and a few may
+          get into the body.
+
+        **Grains.** Small spheres that the flow carries and that do not act on
+        it or on each other. The forces are the drag, the weight less that of
+        the displaced fluid, and the force of the fluid that speeds up or
+        slows down, with the added mass::
+
+            m dv/dt = 3 pi mu d (u - v) (1 + 0.15 Re**0.687) + (m - m_f) g
+                      + m_f Du/Dt + m_f/2 (Du/Dt - dv/dt),    Re = |u - v| d / nu
+
+        ``m_f`` is the mass of the displaced fluid: give its density to the
+        constructor (water: ``density=1000.0``; without it there is a warning
+        and the density is 1). ``g`` is
+        that of :meth:`set_gravity`; without it they have inertia but no
+        weight. The term with ``Re`` is the law of Schiller and Naumann for
+        ``Re`` up to 800. They start with the velocity of the flow. The time
+        step may be much longer than the time a grain needs to reach its speed.
+
+        - Wall and body at rest: a grain that meets one stays there for good,
+          also under a ceiling, on a free-slip side or on a wall that moves.
+          At a velocity boundary it stays on the face.
+        - Range: a diameter of at most half a cell, ``Re`` up to 800, less than
+          one cell per time step. Beyond it there is a warning, for the last
+          two at the end of :meth:`run`.
+        - Left out: the change of the density of the fluid with temperature or
+          salt, lift, the slower fall near a wall, and the history of the
+          motion (Basset force), which makes grains of about the density of
+          the fluid slower to reach their speed.
+        - Not with two fluids, :meth:`set_viscosity`, :meth:`set_rotation` and
+          ``buoyancy=`` of :meth:`add_scalar` (give ``expansion=`` there, with
+          :meth:`set_gravity`).
+
+        In the files of a :class:`~lattiflow.runner.Runner`:
+        ``NpzSeries("out/dye", {"dye": lambda s: dye.positions()})``; for ParaView
+        :meth:`write_vtk <lattiflow.particles.Particles.write_vtk>`. A
+        checkpoint holds the positions and the velocities of the grains: add the same particles before
+        :meth:`load_checkpoint`.
+
+        Not with porous zones or porous shapes, ``set_brinkman``, the adjoint
+        and ``lattiflow.ecs``, which raise an error."""
+        x = _np.asarray(start, dtype=_np.float64)
+        if x.ndim == 2 and x.shape[1] == self.dim:  # the solver checks the shape
+            slack = 1e-9 * self.units.dx
+            for a in range(self.dim):
+                out = (x[:, a] < self.lower[a] - slack) | (x[:, a] > self.lower[a] + self.size[a] + slack)
+                if not self.periodic[a] and out.any():
+                    k = int(_np.argmax(out))
+                    raise ValueError(f"add_particles: point {k}, {tuple(x[k].tolist())}, is outside the domain, "
+                                     f"{tuple(self.lower)} to {tuple(lo + s for lo, s in zip(self.lower, self.size))} m")
+            x = (x - _np.asarray(self.lower)) / self.units.dx + _np.asarray(self.origin)
+        if diameter is None and density is None:
+            return Particles(self, self.solver.add_particles(x))
+        if self._buoyancy is not None:
+            raise ValueError(_GRAIN_GRAVITY)
+        if density is not None:
+            self._warn_density("add_particles", density)
+        id = self.solver.add_particles(x, None if diameter is None else diameter / self.units.dx,
+                                       None if density is None else density / self.units.rho0)
+        return Particles(self, id, diameter, density)
+
+    def _warn_density(self, name, density):
+        if not self._density_given:
+            _warnings.warn(
+                f"{name}: density={density:g} is compared with a fluid of density 1, the default, because Simulation got no "
+                "density. Give that of the fluid there, e.g. density=1000.0 for water in kg/m^3, or density=1.0 if 1 is meant.",
+                stacklevel=3)
+
     def body_position(self, id: int) -> _np.ndarray:
         """Centre (m) of the body ``id`` (from :meth:`add_geometry`; method "ibm",
         as every moving body) now, in the
@@ -2464,31 +2705,41 @@ class Simulation:
         return _np.array(self._in_metres(self.solver.body_position(id)))
 
     def body_history(self, id: int, clear: bool = False) -> dict:
-        """Motion of the spring-mounted body ``id`` (from :meth:`add_geometry`),
+        """Motion of the body ``id`` on a spring or of a free body (from :meth:`add_geometry`),
         one row per time step since it was added (or since the last ``clear=True``), as a dict of arrays:
 
         - ``time`` (s), shape ``(steps,)``: the end of each step;
         - ``displacement`` (m) from where the body was added and
           ``velocity`` (m/s) at that time, shape ``(steps, dim)``;
         - ``force`` of the fluid on the body during the step, in N (3D) or
-          N per metre of depth (2D), the unit of :meth:`force`.
+          N per metre of depth (2D), the unit of :meth:`force`;
+        - ``angle`` (rad) turned since the body was added, ``angular_velocity``
+          (rad/s), and ``torque`` of the fluid about the centre of the body
+          during the step (3D: N m; 2D: N m per metre of depth). 2D: shape
+          ``(steps,)``, 3D: ``(steps, 3)``, the angle as axis times angle
+          (0 to pi).
 
-        On a refined grid a time step is that of the coarsest level and the
-        force is its mean over the step.
+        The force on a free body does not hold the lift of the fluid that it
+        displaces (hydrostatic): the pressure of the solver has none.
+
+        On a refined grid a time step is that of the coarsest level, and force
+        and torque are the mean over the step.
         """
         h, u = self.solver.body_history(id, clear), self.units
         n = len(h["force"])
         return {"time": (self.solver.time_step - n + 1 + _np.arange(n)) * u.dt,
                 "displacement": u.to_physical(h["displacement"], "length"),
                 "velocity": u.to_physical(h["velocity"], "velocity"),
-                "force": u.to_physical(h["force"], self._force_unit)}
+                "force": u.to_physical(h["force"], self._force_unit),
+                "angle": h["angle"], "angular_velocity": h["angular_velocity"] / u.dt,
+                "torque": u.to_physical(h["torque"], self._force_unit) * u.dx}
 
     # ---- scalars -----------------------------------------------------------------
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
                    name: str | None = None, scheme="lattice", bounds=None,
-                   turbulent_prandtl: float | None = None) -> int:
+                   turbulent_prandtl: float | None = None, finer: int = 1) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -2584,6 +2835,24 @@ class Simulation:
             eddy viscosity of the Smagorinsky model in the same cell. No
             unit; 0.4 to 1 are common. None (default): the scalar keeps its
             ``diffusivity`` alone, also with ``smagorinsky``.
+        finer : int, optional
+            2 or 4: this scalar on cells that many times finer in each direction
+            than those of the flow, with ``scheme="weno5"``. For salt beside
+            heat: its layers are much thinner, and finer cells for the salt
+            alone cost far less than finer cells for everything::
+
+                T = sim.add_scalar(kappa, name="T")
+                S = sim.add_scalar(kappa / 100, name="S", scheme="weno5", finer=2)
+
+            The flow, the other scalars and ``sim["S"]`` get the mean over the
+            finer cells; ice (:meth:`add_ice`) takes the values beside it.
+            ``sim.scalar("S", finer=True)`` gives the values on the finer cells,
+            :meth:`coordinates` with ``finer=2`` their positions. On a refined
+            grid the scalar is that much finer on every level, also with
+            :meth:`set_adaptive_refinement`; ice of a region is not possible there. With
+            walls, free-slip or periodic sides, without ``bounds`` and
+            ``turbulent_prandtl``; all scalars with ``finer`` have the same one.
+            Default 1: the cells of the flow.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -2607,6 +2876,7 @@ class Simulation:
         if around is not None:
             if expansion != 0.0:
                 raise ValueError("give either expansion= (with set_gravity) or buoyancy=, not both")
+            _combinations.adding(self.solver, "buoyancy_field")
             around = self._in_lattice(self._vector_function(around, "buoyancy"), "acceleration")
             if not self._refined:
                 around = self._on_solver_cells(around)
@@ -2617,7 +2887,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference),
-                                   scheme=scheme, bounds=bounds, turbulent_prandtl=turbulent_prandtl)
+                                   scheme=scheme, bounds=bounds, turbulent_prandtl=turbulent_prandtl, finer=finer)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
@@ -2646,8 +2916,11 @@ class Simulation:
                              f"got {buoyancy!r}")
         if not b.any():
             return 0.0
+        if "grains" in self.solver._in_use:
+            raise ValueError(_GRAIN_GRAVITY)
         if self._buoyancy is None:  # the first one fixes the direction
             self._buoyancy = b
+            self._check_free_body(self._free)
             self.solver.gravity = self.units.to_lattice(-b, "acceleration")
             return 1.0
         ref = self._buoyancy
@@ -2699,17 +2972,22 @@ class Simulation:
         an array of shape ``shape`` (on a refined grid the level-0 cells, as
         ``coordinates(level=0)``: finer cells take the value of the level-0
         cell that holds them), or a function ``f(x, y[, z])`` of position (m),
-        given arrays, e.g. ``lambda x, y: 1.0 - y``, evaluated on every level.
+        given arrays, e.g. ``lambda x, y: 1.0 - y``, evaluated on every level. A scalar with
+        ``finer`` takes the function on its finer cells, on a regular grid also an array with their shape.
         The same argument order as :meth:`Solver.set_scalar`."""
         i = self._scalar_index(i)
         if callable(values):
             f = self._cell_function(values)
-            self.solver.set_scalar(f if self._refined else self._on_solver_cells(f), i)
+            self.solver.set_scalar(f if self._refined else self._on_solver_cells(f, self._finer(i)), i)
             return
         if _np.ndim(values) == 0:
             self.solver.set_scalar(float(values), i)
             return
         v = _np.asarray(values, dtype=_np.float64)
+        r = self._finer(i)
+        if r > 1 and not self._refined and v.shape == tuple(r * n for n in self.shape):
+            self.solver.set_scalar(_np.pad(v, [(r * a, r * b) for a, b in self._pads], mode="edge"), i)
+            return
         if v.shape != self.shape:
             raise ValueError(f"scalar field must have shape {self.shape} (the fluid cells"
                              + (" of level 0, as coordinates(level=0)" if self._refined
@@ -2717,7 +2995,137 @@ class Simulation:
         # the boundary layers take the value of the nearest fluid cell
         self.solver.set_scalar(_np.pad(v, self._pads, mode="edge"), i)
 
-    def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
+    def add_ice(self, region, temperature: int | str = 0, *, latent_heat: float, melting_point=0.0,
+                conductivity: float = 1.0, heat_capacity: float = 1.0, salt: int | str | None = None) -> None:
+        """Put ice into the water. It melts where heat arrives and water freezes where heat is taken
+        away, so its shape follows from the run. The ice does not move and is a no-slip wall for the
+        flow; heat goes through it.
+
+        With the name of a face in place of ``region`` the ice is flat and stays there (below).
+
+        Parameters
+        ----------
+        region : function or str
+            Where the ice is at the start: a function of the position (m), given arrays, that is
+            true in the ice, e.g. ``lambda x, y: y > 0.8``, or the share of ice in each cell, 0 to 1.
+            An array of shape ``shape`` works too. Or one face of the box, e.g. ``"z+"``: flat ice.
+        temperature : int or str
+            The scalar that is the temperature (its number or its name), added with
+            :meth:`add_scalar` with the lattice scheme. Its diffusivity is that of the water.
+            Set its start with :meth:`set_scalar`, before or after this call: ice cannot be
+            warmer than the melting point and water not colder.
+        latent_heat : float
+            Heat to melt the ice, divided by the heat capacity of the water, both per volume, so
+            in the unit of the temperature. Water: 334 kJ/kg / (4.2 kJ/kg/K) = 80 K.
+        melting_point : float or function
+            Temperature at which ice melts and water freezes. With ``salt`` also a function of the
+            salinity that is a straight line and falls, e.g. ``lambda S: -0.057 * S``.
+        conductivity, heat_capacity : float
+            Of the ice, divided by those of the water (heat capacity per volume). 1: as the water.
+        salt : int or str, optional
+            The scalar that is the salinity, added with a finite-volume scheme
+            (``scheme="weno5"`` or ``"fv"``). Without it the water is fresh. Freezing leaves the salt in
+            the water, melting makes it fresher; the ice at the start holds no salt. Water freezes beside
+            ice or a wall, elsewhere it can be colder than its melting point.
+
+        Notes
+        -----
+        See also :meth:`liquid_fraction`. ``solver.total_scalar(i)`` of the temperature is the heat of
+        water and ice with the latent heat; without heat through the walls it stays the same. That of the
+        salinity is the salt of both. :meth:`scalar` gives the salt that a cell of ice holds, per volume.
+
+        On a refined grid with ``refine="adaptive"`` the finest level follows the surface of the
+        ice; if strong freezing leaves it, :meth:`run` stops, then give a shorter ``every`` to
+        :meth:`set_adaptive_refinement`. With boxes refine the whole region where ice melts or water freezes, because the surface must stay on
+        the finest level (:meth:`run` stops with an error where it does not). Ice works without other scalars, and not with two fluids, moving bodies,
+        interpolated walls, porous zones, sources of the temperature or the adjoint. Water and ice have the same
+        density. A cell is ice or water for the flow, so the surface is known to about half a cell there; the
+        melting itself uses the share of water in the cell. With a conductivity other than 1 the front is
+        first-order accurate. Water that is densest near 4 °C: give the buoyancy with
+        :meth:`set_body_force_field` and :func:`lattiflow.formula` (regular grid), e.g. in free-fall units
+        ``lf.formula(lambda T, S: (0.0, (T - 0.4) ** 2 - R * S))``. Strong freezing of salt water makes needles of ice that the grid does not
+        resolve; :meth:`run` warns then, and only averages over them are useful.
+
+        **Flat ice.** ``sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)``
+        makes that wall the surface of ice that melts so slowly that it does not move. In every cell beside it the
+        temperature and the salinity on the surface follow from the melting there: the surface is at the
+        melting point, the heat from the water melts the ice, and the melt water has no salt.
+        :meth:`melting_rate` gives the speed of the melting, :meth:`scalar_flux` with the id that
+        ``sim.set_boundary("z+", "wall")`` returns the heat and the salt that the wall gives. One call per
+        face. The face stays a wall at rest without a value or a flux for these two scalars.
+
+        - Good for water up to about 1 K above the melting point. In warmer water the ice moves too
+          fast for this, then give a ``region``.
+        - The volume of the melt water is not added, and no heat goes into the ice
+          (``conductivity`` and ``heat_capacity`` stay 1).
+        - The layer of fresh water at the ice is much thinner than that of the heat, and the grid must
+          resolve it: compare two grids. ``finer=`` of :meth:`add_scalar` helps.
+        - Prefer ``precision="double"``: in single precision the heat and the salt of a run were off by
+          0.01 to 0.3 % in tests.
+        - Not with ``turbulent_prandtl``, ice of a region, two fluids or the adjoint.
+        """
+        slope = 0.0
+        if callable(melting_point):
+            at = [float(melting_point(s)) for s in (0.0, 1.0, 40.0)]
+            melting_point, slope = at[0], at[0] - at[1]
+            if abs(at[2] - at[0] + 40 * slope) > 1e-6 * abs(40 * slope) or slope < 0:
+                raise ValueError("add_ice: melting_point must be a number or a falling straight line of the salinity, "
+                                 "e.g. lambda S: -0.057 * S")
+        if isinstance(region, str):
+            self._face(region)
+            _combinations.adding(self.solver, "flat_ice")
+            if region not in self._faces:
+                self.set_boundary(region, "wall")  # its own id: the walls that nobody set share one
+            self.solver.add_flat_ice(self._faces[region][0], self._scalar_index(temperature), latent_heat=latent_heat,
+                                     melting_point=melting_point, conductivity=conductivity, heat_capacity=heat_capacity,
+                                     salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
+            self._flat_ice.add(region)
+            return
+        if self._refined:
+            self._freezes = True
+            if self._following is not None:
+                self._set_follow()
+            share = self._cell_function(region) if callable(region) else _np.pad(
+                _np.asarray(region, dtype=_np.float64), self._pads, mode="edge")
+            self.solver.add_ice(share, self._scalar_index(temperature), latent_heat=latent_heat,
+                                melting_point=melting_point, conductivity=conductivity, heat_capacity=heat_capacity,
+                                salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
+            return
+        share = region(*_np.meshgrid(*self.coordinates(), indexing="ij")) if callable(region) else region
+        share = _np.broadcast_to(_np.asarray(share, dtype=_np.float64), self.shape)
+        self.solver.add_ice(_np.pad(share, self._pads, mode="edge"), self._scalar_index(temperature),
+                            latent_heat=latent_heat, melting_point=melting_point,
+                            conductivity=conductivity, heat_capacity=heat_capacity,
+                            salt=None if salt is None else self._scalar_index(salt), melting_slope=slope)
+
+    def melting_rate(self, face: str) -> _np.ndarray:
+        """How fast the flat ice at ``face`` (:meth:`add_ice` with the name of a face) melts now: the thickness that
+        it loses per time (m/s), negative where water freezes, in every cell of the face. The array has the shape of
+        the box without the axis of the face; refined grid: in the cells of the finest level::
+
+            sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)
+            ...
+            rate = sim.melting_rate("z+")       # (nx, ny)
+            mean = rate.mean() * 86400          # m per day"""
+        if face not in self._flat_ice:
+            raise ValueError(f"melting_rate: no flat ice at {face!r}; call add_ice({face!r}, ...) first")
+        axis, at = self._face(face)
+        rate = self._cells(self.solver.melting_rate(self._faces[face][0]), self.levels - 1)
+        return rate.take(at, axis=axis) * self.units.dx / self.units.dt
+
+    def liquid_fraction(self, level: int | None = None) -> _np.ndarray:
+        """The share of water in each cell, shape ``shape``: 1 water, 0 ice (:meth:`add_ice`).
+        Refined grid, and ``level``: as :meth:`velocity`."""
+        level = self._level(level)
+        if self._refined:
+            return self._cells(self.solver.liquid_fraction(level), level)
+        return self.solver.liquid_fraction()[self._inner]
+
+    def _finer(self, i):
+        return self.solver._c.scalar_finer(int(i))
+
+    def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False,
+               finer: bool = False) -> _np.ndarray:
         """Scalar ``i`` (its number or its name) in its own unit, shape
         ``shape`` (refined grid, and ``level``: as :meth:`velocity`).
 
@@ -2726,9 +3134,21 @@ class Simulation:
         background: ``G . x + C'`` with x the cell centres of
         :meth:`coordinates`, so the background is zero at the origin of the
         coordinates of the domain. Without a background gradient ``total``
-        changes nothing."""
-        i = self._scalar_index(i)
-        if self._refined:
+        changes nothing.
+
+        ``finer=True``: on its own cells, for a scalar added with ``finer=2`` or
+        ``4``; :meth:`coordinates` with the same ``finer`` gives their positions."""
+        i, r = self._scalar_index(i), 1
+        if finer:
+            r = self._finer(i)
+            if r == 1:
+                raise ValueError(f"scalar {i} is on the cells of the flow (finer= of add_scalar)")
+            level = self._level(level)
+            k = r << level if self._refined else r
+            c = self.solver.scalar(i, *[level] * self._refined, finer=True)[
+                tuple(slice(k * a.start, k * a.stop) for a in self._inner)]
+            level = level if self._refined else None
+        elif self._refined:
             level = self._level(level)
             c = self._cells(self.solver.scalar(i, level), level)
         else:
@@ -2736,7 +3156,7 @@ class Simulation:
             level = None
             c = self.solver.scalar(i)[self._inner]
         if total and i in self._background:
-            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates(level))):
+            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates(level, r))):
                 c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
         return c
 
@@ -2818,8 +3238,20 @@ class Simulation:
             self._restart_timed()
             self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho, u)
         for i, size in enumerate(sizes[1:]):
-            c = self.solver.scalar(i)
-            if size:
+            c, r = self.solver.scalar(i), self._finer(i)
+            if r > 1 and self._refined:
+                if size:
+                    fine, more = self.solver.scalar(i, finer=True), on_top(0 * c, (fade * smooth_noise())[None], size)
+                    self.solver.set_scalar(lambda *pts: at(fine, pts) + more(*pts), i)
+            elif r > 1:  # the same noise in all finer cells of a cell
+                new = self.solver.scalar(i, finer=True)
+                if size:
+                    more = on_top(c, (fade * smooth_noise())[None], size) - c
+                    for axis in range(self.dim):
+                        more = _np.repeat(more, r, axis)
+                    new = new + more
+                self.solver.set_scalar(new, i)
+            elif size:
                 self.solver.set_scalar(on_top(c, (fade * smooth_noise())[None], size), i)
             elif sizes[0]:  # the same values, in equilibrium with the new velocity
                 self.solver.set_scalar((lambda *pts: at(c, pts)) if self._refined else c, i)
@@ -3352,7 +3784,9 @@ class Simulation:
     def torque(self, id: int, centre=None):
         """Torque of the fluid on boundary or body ``id`` about ``centre`` (m;
         default: the origin of the coordinates). 3D: 3 components (N m). 2D:
-        one number (N m per metre of depth), positive counter-clockwise."""
+        one number (N m per metre of depth), positive counter-clockwise.
+        A body that moves: without the turning inertia of the fluid inside it. The torque that turns a body with
+        ``density=`` or ``spring=`` is ``body_history(id)["torque"]``."""
         u = self.units
         c = _np.zeros(self.dim) if centre is None else _np.asarray(centre, dtype=_np.float64)
         _, t = self.solver.boundary_force(id, tuple((c - self.lower) / u.dx + self.origin))
@@ -3372,6 +3806,40 @@ class Simulation:
         exact place lose a little fluid on the way, about 1 per cent in such a
         vessel; ``add_geometry(..., method="staircase")`` loses nothing."""
         return self.solver.flow_rate(id) * self.units.dx**self.dim / self.units.dt
+
+    def scalar_flux(self, id: int, i: int | str = 0) -> float:
+        """Heat, or amount of scalar ``i`` (its name or number), that leaves
+        shape ``id`` of :meth:`add_geometry` into the fluid per unit time:
+        positive if the shape gives scalar to the fluid, negative if it takes
+        it. In the scalar's unit times m³/s, in 2D times m²/s (per metre of
+        depth); a temperature in K times density and heat capacity gives W::
+
+            body = sim.add_geometry(cylinder, scalar={"T": 1.0})
+            ...
+            q = sim.scalar_flux(body, "T")
+            nusselt = q / (np.pi * diffusivity * (T_body - T_stream))   # cylinder, 2D
+
+        It is what the time step itself gives to the cells beside the shape,
+        not a slope from the output: the mean over the last two time steps, in a
+        closed box the change of the scalar in them, to rounding. The flux of
+        one step alone can jump up and down, most of all with gravity and a
+        small diffusivity. With a finite-volume scalar in the run it is the
+        mean over the last window of its steps (``sim.solver.fv_window``). The
+        first call takes the last and the next step; from then on every
+        :meth:`run` keeps its last ones, so call it once before the run. A run
+        without this call has no extra cost.
+
+        Also for the id of a wall at rest of :meth:`set_boundary` or
+        :meth:`add_boundary`. Not for a shape that moves, a porous one or
+        ``method="ibm"``. For a finite-volume scalar the little fluid that a
+        curved wall at its exact place loses (:meth:`flow_rate`) takes its
+        scalar with it, and this is not counted; ``method="staircase"`` loses
+        none."""
+        s = self._scalar_index(i)
+        if id in self._moving:
+            raise NotImplementedError(f"scalar_flux: shape {id} moves or has method \"ibm\"; the flux is known "
+                                      "for a shape at rest only")
+        return self.solver.scalar_flux(id, s) * self.units.dx**self.dim / self.units.dt
 
     # ---- running and results -----------------------------------------------------
     def run(self, time: float | None = None, steps: int | None = None) -> "Simulation":

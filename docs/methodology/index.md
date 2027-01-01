@@ -38,6 +38,9 @@ One time step <../algorithms/time_step>
 Scalar transport <../algorithms/scalar>
 Functions of the user in every cell <../algorithms/formula>
 Finite-volume scalars <../algorithms/weno_scalar>
+A scalar on finer cells than the flow <../algorithms/fine_scalar>
+Ice that melts and freezes <../algorithms/ice>
+Particles in the flow <../algorithms/particles>
 Initial fields and outputs <../algorithms/fields>
 Force and torque on walls <../algorithms/momentum_exchange>
 Bodies: STL meshes and polygons <../algorithms/geometry>

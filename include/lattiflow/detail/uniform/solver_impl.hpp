@@ -26,6 +26,7 @@
 //   ibm.hpp ............... immersed boundary method (moving bodies): kernels
 //   ibm_markers.hpp ....... IBM markers and body motion (host)
 //   spring.hpp ............ dynamics of spring-mounted bodies (host)
+//   particles.hpp ......... tracers, points that follow the velocity, and grains with a weight
 // This file: the Solver class that owns the memory and runs the time loop
 // (KokkosSolver::run_steps).
 //
@@ -52,6 +53,8 @@
 #include "lattiflow/detail/adjoint/adjoint_solver.hpp"
 #include "lattiflow/detail/adjoint/shape_adjoint.hpp"
 #include "lattiflow/detail/adjoint/unsteady_adjoint.hpp"
+#include "lattiflow/detail/cell/fine_scalar.hpp"
+#include "lattiflow/detail/cell/flat_ice.hpp"
 #include "lattiflow/detail/cell/boundary.hpp"
 #include "lattiflow/detail/cell/boundary_table.hpp"
 #include "lattiflow/detail/output/checkpoint.hpp"
@@ -77,17 +80,23 @@
 #include "lattiflow/detail/uniform/time_step.hpp"
 #include "lattiflow/detail/cell/link_flux.hpp"
 #include "lattiflow/detail/uniform/weno_inner.hpp"
+#include "lattiflow/detail/cell/wall_flux.hpp"
 #include "lattiflow/detail/cell/weno_scalar.hpp"
 #include "lattiflow/lattiflow.hpp"
 
 #include "lattiflow/detail/bodies/ibm.hpp"
 #include "lattiflow/detail/bodies/spring.hpp"
+#include "lattiflow/detail/bodies/spring_coupling.hpp"
+#include "lattiflow/detail/particles.hpp"
 
 namespace lattiflow::detail {
 
 // ---------------------------------------------------------------------------
 // Solver
 // ---------------------------------------------------------------------------
+
+template <class Real>
+struct IceLaw;  // solver_ice.hpp
 
 template <class S, class Exec, class Real>
 class KokkosSolver final
@@ -196,6 +205,9 @@ class KokkosSolver final
     std::size_t sb = 0;
     for (const ScalarField& sc : scalars_) sb += sc.fv ? fv_scalar_bytes() : scalar_bytes();
     if (any_fv()) sb += fv_work_bytes();
+    bool first = true;
+    for (const ScalarField& sc : scalars_)
+      if (sc.fine.data()) sb += fine_bytes(fine_.r, first), first = false;
     if (fv_nut_.data() != nullptr) sb += std::size_t(cells_) * sizeof(Real);
     if (fv_anti_.data()) sb += fv_anti_bytes();
     return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) +
@@ -264,6 +276,12 @@ class KokkosSolver final
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
   double boundary_flow(CellId id) const override;
 
+  int add_particles(const std::vector<double>& start, double diameter, double density) override;
+  std::array<double, 2> particle_limits(int id) const override { return tracers_.limits(id, viscosity()); }
+  std::vector<double> particle_positions(int id) const override { return tracers_.positions(id); }
+
+  double scalar_flux(CellId id, int s) override;
+
   void set_geometry(const std::vector<CellId>& ids) override;
 
   std::vector<CellId> geometry() const override;
@@ -285,9 +303,17 @@ class KokkosSolver final
 
   // The finite-volume schemes: one value per cell (weno_scalar.hpp), advanced in
   // windows of flow steps by advance_fv().
-  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override;
+  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl, int finer) override;
 
   void set_scalar_bounds(int s, double lower, double upper) override;
+
+  // Ice (solver_ice.hpp), advanced after each flow step by advance_ice().
+  void add_ice(const Ice& ice, const std::vector<double>& share) override;
+  std::vector<double> liquid_fraction() const override;
+  // Flat ice at a wall (solver_flat_ice.hpp), part of every flow step and of the windows of the salt.
+  void add_ice(const Ice& ice, CellId wall) override;
+  std::vector<double> melting_rate(CellId wall) override;
+  double ice_needles() const override;
 
   int num_scalars() const override { return int(scalars_.size()); }
   ScalarScheme scalar_scheme(int s) const override {
@@ -634,13 +660,16 @@ class KokkosSolver final
     Formula q_formula;        // set_scalar_source_formula: fills q before every step, or empty
     Formula reaction;         // set_reaction, or empty
     CView q_react;            // finite-volume scalar with a reaction: its rate in the window, with q
+    CView q_wall;             // finite-volume scalar beside a wall with flux_by_area: that, with q or q_react (cells of fine)
     CView buoyancy[3];        // set_buoyancy_field, or empty
     double buoyancy_reference = 0.0;
+    CView fine, fine_to;      // of a scalar on finer cells (solver_fine_scalar.hpp), or empty
   };
 
   // Scalar s has a source term or is relaxed by the sponge: its value is
   // C = sum_i h_i + Q/2 and is kept per cell in ScalarField::c (scalar.hpp).
-  bool source_on(int s) const;
+  bool source_on(int s) const { return source_term(s) || force_reads(s); }
+  bool source_term(int s) const;  // the same without a force that reads its value
   // A reaction of a lattice scalar, which its kernel solves; those of finite-volume scalars: fv_react().
   bool reacts(int s) const { return !scalars_[s].fv && !scalars_[s].reaction.op.empty(); }
   bool any_reaction() const {
@@ -665,7 +694,7 @@ class KokkosSolver final
   // The per-cell value of a scalar with a source term or of a finite-volume
   // scalar (for the outputs), else empty.
   CView stored_value(int s) const {
-    return scalars_[s].fv || source_on(s) ? scalars_[s].c : CView();
+    return scalars_[s].fv || is_ice(s) || source_on(s) ? scalars_[s].c : CView();
   }
 
   // The source terms as passed to the kernels.
@@ -673,7 +702,7 @@ class KokkosSolver final
 
   // C = sum_i h_i per cell of a scalar without a source term, into its c.
   void refresh_value(int s) {
-    if (scalars_[s].fv) return;  // c is the value
+    if (scalars_[s].fv || is_ice(s)) return;  // c is the value
     compute_scalar<SS, Exec>(scalars_[s].h, flags_, table_, scalars_[s].c, s, CView());
   }
 
@@ -772,6 +801,9 @@ class KokkosSolver final
   // of the outputs keeps the old ones); left empty when the target ut is zero everywhere.
   void update_rotation_target();
 
+  // Tracers: the wall number of every cell (tracer_wall_).
+  void find_tracer_walls();
+
  private:
 
   // No force of the immersed bodies yet: a new initial state of the flow.
@@ -862,6 +894,16 @@ class KokkosSolver final
       if (pm_.active())  // moving porous shapes: their drag into the same force field
         pm_.forcing(f_, flags_, F, ib_field_, !ibm_.empty(), viscosity(), cfg_.nx, cfg_.ny, cfg_.nz);
       if (next_porous_ > kFirstPorousId) porous_jump(F);
+      if constexpr (Scalars)
+        for (int s = 0; area_flux_.cells.extent(0) > 0 && s < int(scalars_.size()); ++s)
+          if (!scalars_[s].fv) add_area_flux(s, scalars_[s].h, CView());
+      if constexpr (Scalars) {
+        if (!any_fv()) {  // else advance_fv(): a window of the finite volumes
+          if (!ice_.on) start_fluxes(1);  // else advance_ice()
+          flat_ice_start();
+        }
+        flat_ice_heat();
+      }
       if constexpr (Sources && S::dim == 3) {
         if (rot_.data() != nullptr)  // a rotation per plane: its own kernels
           stream_collide<General, Scalars, Sources>(ForcingRotT(F, rot_), model);
@@ -878,7 +920,28 @@ class KokkosSolver final
         pm_.advect(f_, 1.0 / (3.0 * viscosity() + 0.5));
         pm_.move();
       }
+      if (tracers_.any()) step_tracers();
+      if constexpr (Scalars)
+        if (!ice_.on) record_fluxes();  // advance_ice() does it at the end of its step
     }
+  }
+
+  // scalar_flux() of the lattice scalars, in the last window of a run. h_next: the populations that the step started from.
+  void start_fluxes(int m) {
+    if (flow_step_ + m == run_end_)
+      fluxes_.start(m, run_end_, fluxes_.ran == flow_step_, [&](const FluxRecord::Entry& e) { return last_flux(e.id, e.s); });
+  }
+  void record_fluxes() {
+    fluxes_.add(false, -1, [&](const FluxRecord::Entry& e) { return last_flux(e.id, e.s); });
+    fluxes_.ran = flow_step_;
+  }
+  double last_flux(CellId id, int s) const {
+    return lattice_wall_flux(id, s, scalars_[s].h_next) + area_flux_sum(id, s) + flat_ice_flux(id, s, false);
+  }
+  // After new values of a scalar: no step has used them.
+  void forget_fluxes() {
+    fluxes_.forget();
+    for (auto& w : flat_ice_) w.steps = 0;
   }
 
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
@@ -890,17 +953,32 @@ class KokkosSolver final
   template <bool General, bool Scalars, bool Sources, bool React, class Model, class Force>
   void stream_collide_set(const Force& F, const Model& model);
 
+  // ---- tracers (solver_particles.hpp) -------------------------------------------
+  void check_tracers(bool grains) const;  // throws if a feature in use does not know them
+  template <class Fn>
+  void with_tracer_sampler(const Fn& fn);
+  void start_tracers();  // before the first step of a run: the velocity at the tracers
+  void step_tracers();   // after a step of the flow
+
   void swap_buffers() {
     std::swap(f_, f_next_);
+    if (ice_.on) return;  // advance_ice() swaps those of the temperature
     for (auto& sc : scalars_) std::swap(sc.h, sc.h_next);
   }
 
   // run() without the fences and the bookkeeping of finish_run().
   void advance(int steps) {
-    if (any_fv())
+    if (steps > 0 && tracers_.any()) start_tracers();
+    if (steps > 0) find_area_flux();
+    if (steps > 0 && !flat_ice_.empty()) check_flat_ice("run"), find_flat_ice();
+    run_end_ = flow_step_ + steps;
+    if (ice_.on)
+      advance_ice(steps);
+    else if (any_fv())
       advance_fv(steps);
     else
       advance_flow(steps);
+    fluxes_.on[0] = false;
   }
 
   bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
@@ -991,6 +1069,11 @@ class KokkosSolver final
     if (phase_on_) {
       if constexpr (kIsHrr<Model>)
         throw std::logic_error("lattiflow::run: the HRR collision cannot be combined with a phase field");
+      else if (tracers_.any())
+        for (int step = 0; step < steps; ++step) {
+          run_phase_steps(1, model);
+          step_tracers();
+        }
       else
         run_phase_steps(steps, model);
       return;
@@ -999,7 +1082,7 @@ class KokkosSolver final
     // which is part of the force: alone it takes the kernels without scalars.
     bool scalars = false, source = false;
     for (int s = 0; s < int(scalars_.size()); ++s)
-      if (!scalars_[s].fv) scalars = true, source = source || source_on(s);
+      if (!scalars_[s].fv && !is_ice(s)) scalars = true, source = source || source_on(s);
     const bool general = has_boundaries_ || scalars || any_force() || forcing().n > 0;
     const bool sources = force_field_[0].data() != nullptr || sponge_sig_.data() != nullptr ||
                          rot_.data() != nullptr || source || any_stress() || next_porous_ > kFirstPorousId;
@@ -1028,9 +1111,6 @@ class KokkosSolver final
   //   4. one Runge-Kutta step over the window of every finite-volume scalar, or several
   //      shorter ones where the bounds of a limited scheme or an eddy diffusivity need them
   //      (fv_parts()).
-  // Not longer: from 0.65 on, round-off grows at a front that moves with the stream (Weno5, three
-  // stages; at 0.8 to 3e-3 and at 1 to 0.3 of a step), far below the 1.43 of a single wave.
-  static constexpr double kFvCfl = 0.5;
   static constexpr int kFvMaxWindow = 16;
 
   bool any_fv() const {
@@ -1057,8 +1137,33 @@ class KokkosSolver final
 
   void advance_fv(int steps);
 
+  // ---- ice (solver_ice.hpp) --------------------------------------------------------
+  struct IceState {
+    bool on = false;
+    Ice law;
+    CellId id = kFluid;  // of the cells that are ice
+    CView phi;           // share of water
+    CView salt, give;    // salt water: the salt in the ice cells, and what they give in this step
+    FlagView next;       // ids after the step
+    bool moved = false;  // flags_ has changed since ids_host_ was written
+  } ice_;
+  bool is_ice(int s) const { return ice_.on && s == ice_.law.temperature; }
+  void check_ice(const char* what) const;
+  IceLaw<Real> ice_law() const;
+  void advance_ice(int steps);
+  bool is_ice_salt(int s) const { return ice_.on && s == ice_.law.salt; }
+
  public:  // the steps below: CUDA lambdas need a public enclosing function
   using FvRange = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
+
+  void fill_heat(bool salt = false);
+  void ice_capacity();
+  void ice_exchange();
+  void ice_corners(bool after);
+  template <class Force>
+  long long ice_step(const Force& F);
+  void ice_change();
+  void values_in_ice(int s, const ScalarView& out) const;
 
   // Step 1: the density into fv_rho_; returns the window m: the one of set_fv_window
   // (fixed), else the one that the flow allows. margin: a shorter one, to be kept while the flow
@@ -1120,12 +1225,77 @@ class KokkosSolver final
   template <class Faces, class Eddy>
   void fv_update(const Faces& faces, const Eddy& eddy, int s, int m, int n);
 
+  // A finite-volume scalar on cells r times finer (solver_fine_scalar.hpp).
+  using WeightView = Kokkos::View<Real***, Kokkos::LayoutRight, DeviceT>;
+  struct FineState {
+    int r = 1;
+    double cfl = 0.0;             // largest of a fine cell over the window
+    CView c2;                     // work buffer
+    FView js;                     // mass through the lower fine faces in the window, times r^2
+    WeightView along, inverse;
+    FlagView marks;               // cells near walls, and their list (weno_inner.hpp)
+    Kokkos::View<index_t*, DeviceT> list;
+    bool rules_known = false;
+  } fine_;
+  void fine_setup(ScalarField& sc, int r);
+  std::size_t fine_bytes(int r, bool first) const {  // of one more scalar
+    return std::size_t(cells_) * (S::dim == 3 ? r * r * r : r * r) * (first ? 3 + S::dim : 2) * sizeof(Real);
+  }
+  void set_fine_scalar(const std::vector<double>& values, ScalarField& sc);
+  void fine_fill(const CView& fine, const CView& c);
+  void fine_mean(const CView& fine, const CView& c);
+  template <int R>
+  double fine_split();
+  CoarseOf<CView> fine_source(int s, int m);
+  void fine_update(int s, int m);
+  std::vector<double> finer_scalar(int s) const override;
+  int scalar_finer(int s) const override { return field(s, "scalar_finer").fine.data() ? fine_.r : 1; }
+
   // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
   double fv_total(const CView& c) const;
+  double total_heat() const;
+  double total_salt() const;
+
+  // ---- what the walls give to the scalars (cell/wall_flux.hpp) ---------------------
+  // Sum of through(x, y, z, i) over the faces between a fluid cell and the wall `id` at x - c_i (i of SS);
+  // with_ice: and those of ice, which conducts heat.
+  template <class Through>
+  double sum_wall_faces(CellId id, const Through& through, bool with_ice = false) const;
+  // Of a lattice scalar in the step that starts from the populations h, and of a finite-volume one with the
+  // values c in dt steps (eddy: share of fv_nut_ in the diffusivity), both without flux_by_area.
+  double lattice_wall_flux(CellId id, int s, const FView& h) const;
+  double fv_wall_flux(CellId id, int s, const CView& c, double dt, double eddy) const;
+  // What the bounds of a scalar held back of it, after FvBounds.
+  double fv_wall_held(CellId id) const;
+  double fv_eddy_share(int s) const {
+    return scalars_[s].prandtl > 0.0 && scalars_[s].have_prev ? 1.0 / (fv_m_prev_ * scalars_[s].prandtl) : 0.0;
+  }
+  // The walls with flux_by_area: their cells and what these get, added to h or to the source q; its sum.
+  void find_area_flux();
+  void add_area_flux(int s, const FView& h, const CView& q) const;
+  double area_flux_sum(CellId id, int s) const;
+
+  // ---- flat ice (solver_flat_ice.hpp) ----------------------------------------------
+  void check_flat_ice(const char* call) const;  // throws if a wall or a scalar of it does not fit
+  void find_flat_ice();                         // its links, after a change of the cell ids
+  bool flat_ice_gives(int s) const {  // salt
+    for (const auto& w : flat_ice_)
+      if (w.ice.salt == s) return true;
+    return false;
+  }
+  auto flat_ice_cell(const FlatIce<DeviceT>& w) const;
+  void flat_ice_start();                             // a window of m steps: S_b
+  void flat_ice_heat();                              // before every step: the heat, into the temperature
+  void flat_ice_salt(int s, const CView& q, int m) const;  // after them: into the source of the salt, per step
+  // What it gives to scalar s: in the last step (salt: the last window), or now: in the next one.
+  double flat_ice_flux(CellId id, int s, bool now) const;
 
  private:
   Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fv_cells() const {
     return {{0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}};
+  }
+  Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fine_cells() const {
+    return {{0, 0, 0}, {fine_.r * cfg_.nx, fine_.r * cfg_.ny, (S::dim == 3 ? fine_.r : 1) * cfg_.nz}};
   }
   // Work buffers of the finite-volume scalars (allocated by the first one).
   CView fv_c1_, fv_c2_;
@@ -1228,17 +1398,18 @@ class KokkosSolver final
     double volume;        // enclosed volume (cells)
     double radius;        // largest distance of a marker from the centre
     double v_last[3];     // velocity in the previous step
-    double inertia[3];    // volume * change of velocity in the last step
+    double inertia[3];    // of the enclosed fluid in the last step: volume * change of velocity
     double c0[3];         // centre when the body was added
     bool spring;          // spring-mounted: free axes follow dyn
     SpringBody dyn;
+    MView inside;  // spring-mounted: a point in each cell inside, from the centre
     std::vector<BodyRecord> history;  // spring-mounted bodies: one record per step
   };
 
   static bool moving(const GeometryOptions& o) {
     for (int a = 0; a < 3; ++a)
       if (o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0) return true;
-    return o.spring.mass > 0;
+    return o.moved_by_flow();
   }
 
   static bool uses_ibm(const GeometryOptions& o);
@@ -1250,15 +1421,18 @@ class KokkosSolver final
   }
   const IbmBody& ibm_body(CellId id, const char* what) const;
 
-  CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const GeometryOptions& o);
+  CellId add_ibm_body(const MarkerSet& ms, const std::vector<std::array<double, 3>>& cells,
+                      const ShapeMass& shape, const GeometryOptions& o);
 
-  // Spring mount (spring.hpp); the fluid inside the body (density 1,
-  // volume = cells inside) moves with it.
-  static void check_spring(const SpringMount& sp) {
-    if (sp.stiffness < 0 || sp.damping < 0)
-      throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
-  }
+  // Spring mount (spring.hpp).
   void set_spring(IbmBody& b, const SpringMount& sp);
+  // The free axes move with the velocity of the spring mount.
+  static void own_velocity(IbmBody& b) {
+    for (int a = 0; a < 3; ++a) {
+      if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+      if (b.dyn.free[3 + a]) b.s.W[a] = b.dyn.w[a];
+    }
+  }
 
   void upload_markers(const std::vector<std::array<double, 3>>& pos, const std::vector<double>& w,
                       const std::vector<int>& body);
@@ -1270,9 +1444,9 @@ class KokkosSolver final
   // the forces were computed at for boundary_force().
   void ibm_move();
 
-  // Spring-mounted bodies: advance the dynamics (spring.hpp) over the step
-  // just taken under the IBM force of that step, and put the displacement of
-  // the step in V for IbmMove (ibm_move() then restores the velocity).
+  // Spring-mounted bodies, after the IBM force at their old velocity: their new
+  // velocity and the IBM force at it (spring_coupling.hpp). Puts the displacement
+  // (and angle) of the step in V (and W) for IbmMove (ibm_move() then restores the velocity).
   void spring_step();
 
   std::array<double, 6> ibm_force(int b, std::array<double, 3> centre) const;
@@ -1345,6 +1519,11 @@ class KokkosSolver final
   LinkIdx link_row_;
   std::array<BoundaryType, kMaxBoundaryIds> types_{};  // as given to add / update_boundary()
   std::set<CellId> interpolated_;  // bodies whose walls are interpolated
+  FluxRecord fluxes_;              // scalar_flux()
+  long long run_end_ = 0;          // the time step after the run that goes on
+  AreaFlux<Real, DeviceT> area_flux_;
+  std::vector<FlatIce<DeviceT>> flat_ice_;
+  bool flat_ice_known_ = false;    // their links
   CellId vessel_ = kFluid;         // the wall of the shape with the fluid inside
   bool openings_ = false;          // mark_opening() was called
   FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
@@ -1359,7 +1538,9 @@ class KokkosSolver final
   BView ib_state_;
   typename BView::host_mirror_type ib_state_host_;
   CView ib_field_[3];
-  FView ib_mom_;  // (x, y, z, 4): rho and velocity without the IBM force
+  CView ib_unit_[3];     // spring-mounted bodies: IBM force field and marker
+  Kokkos::Array<MView, 4> ib_unit_force_;  // forces for the velocity 1 (spring_coupling.hpp)
+  FView ib_mom_;  // (x, y, z, 4 or 7): rho and velocity without the IBM force (IbmMoments)
   bool has_springs_ = false;
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};
@@ -1400,6 +1581,11 @@ class KokkosSolver final
   CView ph_phi_next_, ph_s_[3];    // phase_volumes(), without ph_h_: PhaseCellOut::sharp of the last step
   CellValues<Real, DeviceT> ph_wall_;  // wall_phase(); the list of its cells:
   bool ph_wall_known_ = false;         // false after a change of the cell ids
+  // Tracers (particles.hpp): what each cell is for them (empty: no boundaries), the velocity of all cells.
+  Tracers<S::dim, Exec> tracers_;
+  ScalarView tracer_wall_;
+  bool tracer_walls_known_ = false;  // false after a change of the cell ids or the boundaries
+  VectorView tracer_u_;
   // Output buffers of device_density() / device_velocity() / device_scalar().
   ScalarView out_rho_;
   VectorView out_u_;
@@ -1415,9 +1601,14 @@ class KokkosSolver final
 #include "lattiflow/detail/uniform/solver_adjoint.hpp"
 #include "lattiflow/detail/uniform/solver_bodies.hpp"
 #include "lattiflow/detail/uniform/solver_forcing.hpp"
+#include "lattiflow/detail/uniform/solver_particles.hpp"
+#include "lattiflow/detail/uniform/solver_fine_scalar.hpp"
+#include "lattiflow/detail/uniform/solver_flat_ice.hpp"
 #include "lattiflow/detail/uniform/solver_fv_scalars.hpp"
+#include "lattiflow/detail/uniform/solver_ice.hpp"
 #include "lattiflow/detail/uniform/solver_phase.hpp"
 #include "lattiflow/detail/uniform/solver_results.hpp"
 #include "lattiflow/detail/uniform/solver_scalars.hpp"
 #include "lattiflow/detail/uniform/solver_setup.hpp"
 #include "lattiflow/detail/uniform/solver_state.hpp"
+#include "lattiflow/detail/uniform/solver_wall_flux.hpp"

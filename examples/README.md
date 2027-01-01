@@ -56,6 +56,9 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Scalars and buoyancy** | | | | |
 | One scalar with buoyancy: Rayleigh-Bénard convection | [rayleigh_benard.py](rayleigh_benard.py) | `Simulation`, dimensionless | 30 s | Nusselt number; 2.6462 at Ra = 10⁴ as in the units guide |
 | Two scalars: salt fingers | [salt_fingers.py](salt_fingers.py) | `Simulation`, dimensionless | 40 s | Nusselt and Sherwood numbers, flux ratio below 1 (measured values) |
+| Heat that leaves a body: a warm cylinder in a cool stream, on a refined grid | [heated_cylinder.py](heated_cylinder.py) | `Simulation`, dimensionless | a few min | Nusselt number 5.26 at Re = 100 (5.15 with `--cells 48`), published 5.02 and 5.09 |
+| Particles that follow the flow: dye in convection rolls | [dye_in_convection.py](dye_in_convection.py) | `Simulation`, dimensionless | 1 min | steady flow: each particle stays on its streamline, mean error 2·10⁻⁴ of the largest stream function |
+| Grains that settle: sand and silt in convection rolls | [settling_grains.py](settling_grains.py) | `Simulation`, SI | 15 s | share of the silt that never sinks against the share of the water inside closed lines: 43.8 % and 42.9 % |
 | Convection in 3D, volume rendering | [convection3d.py](convection3d.py), [render3d.py](render3d.py) | `Simulation`, dimensionless | GPU | |
 | Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
 | **Source terms and sponge layers** | | | | |
@@ -71,6 +74,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Two-phase flow** | | | | |
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
 | Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--adaptive`: small cells only around the interface, on blocks that move with it |
+| Dam break: a column of water falls and runs along the floor, water and air | [dam_break.py](dam_break.py) | `Simulation`, SI | 20 s | front against the measurements of Martin & Moyce (1952): 4.9 % behind on average at Re 500, 3.5 % at Re 4000 with `--cells 128`; in 3D between side walls (`--width 1`, for a GPU) 6.8 % at Re 500; real water (Re 61000) is out of reach |
 | Contact angle of two fluids at a wall | [drop_on_a_wall.py](drop_on_a_wall.py) | `Simulation`, SI units | 27 s | drops at rest on plates of 60, 90 and 120 degrees: 58.8, 88.8 and 119.6 degrees measured (printed) |
 | **Refined grids** | | | | |
 | Refinement, 2 to 4 levels, in fixed boxes or (`--adaptive`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 10 s on 8 cores of a server | refined against uniform grid: wake velocity, Strouhal number |
@@ -113,7 +117,8 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Plankton, nutrient and light | [plankton_bloom.py](plankton_bloom.py) | `Simulation`, dimensionless | 9 s | total constant to 8e-13 |
 | Gray-Scott spots | [gray_scott.py](gray_scott.py) | `Simulation`, dimensionless | 22 s | largest difference to finite differences 0.032 with `--check` |
 | Sea surface with wind, waves and cooling (3D) | [ocean_surface.py](ocean_surface.py) | `Simulation`, SI | 14 s | mean current and cooling equal the exact totals to 4 digits |
-| Cold fresh water, heaviest at 4 °C: its real density drives the flow, convection beside a calm layer | [cold_water.py](cold_water.py) | `Simulation`, SI | 20 s | Nusselt number 6.83 in the volume, 6.87 and 6.92 at the walls, published 7.05; temperature in the middle 0.651 of the difference, published 0.649 |
+| Cold fresh water, heaviest at 4 °C: its real density drives the flow, convection beside a calm layer | [cold_water.py](cold_water.py) | `Simulation`, SI | 20 s | Nusselt number 6.83 in the volume, 6.96 and 6.88 at the walls, published 7.05; temperature in the middle 0.654 of the difference, published 0.649 |
+| Melting ice above warm water: cold plumes sink, the surface of the ice changes its shape; also in salt water with `--salinity 2` | [melting_ice.py](melting_ice.py) | `Simulation`, dimensionless | 1 min | 17.5 % of the ice melts in 60 free-fall times; the heat of water and ice stays the same to 10⁻¹², and the ice takes the heat that the water loses |
 | Mantle convection, viscosity that depends on the temperature | [mantle_convection.py](mantle_convection.py) | `Simulation`, dimensionless | 7 s | Nusselt number 4.897, benchmark 4.884 (constant viscosity) |
 | Smoke behind a building in a wind profile | [smoke_plume.py](smoke_plume.py) | `Simulation`, SI | 4 s | 99.9 % of the released smoke is in the box before it reaches the outlet |
 | Air between hot plates | [heated_channel.py](heated_channel.py) | `Simulation`, SI | 5 s | Nusselt number 7.576, exact 7.541 |
@@ -171,10 +176,10 @@ python examples/adjoint_shape.py --cells 96 --iterations 12 --device gpu   # fin
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
-`kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`,
+`kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`, `dam_break.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
 `gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`,
-`branching_vessel.py`, `cold_water.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`branching_vessel.py`, `cold_water.py`, `melting_ice.py`, `cylinder_refined.py`, `cylinder_refined_si.py` and `heated_cylinder.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

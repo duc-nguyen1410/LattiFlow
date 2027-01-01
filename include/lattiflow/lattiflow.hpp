@@ -214,6 +214,9 @@ struct Boundary {
   std::array<ScalarBC, kMaxScalars> scalar_bc{};
   std::array<double, kMaxScalars> scalar_value{};  // Value: C_w; Flux: q; Robin: C_inf
   std::array<double, kMaxScalars> scalar_transfer{};  // Robin: transfer coefficient h
+  // Flux at a body of add_geometry() with an interpolated wall: per area of the body itself. Else it is per
+  // area of the cell faces, which are larger where the wall is slanted (cell/wall_flux.hpp).
+  bool flux_by_area = false;
   double slip_length = 0.0;  // PartialSlip: Navier slip length (level-0 lattice units)
   // Velocity inlet: multiplies `velocity` or the cell profile given with
   // set_boundary_profile(). Change it with update_boundary() between steps
@@ -243,13 +246,18 @@ enum class WallMethod {
 //   m x'' + c x' + k x = F,   c = 2 zeta sqrt(k m),
 // x = displacement of the centre from where the body was added. Lattice units
 // (fluid density 1; 2D: per unit length), so the mass ratio is
-// m* = mass / body volume (2D: area). The coupling is explicit: light bodies
-// can be unstable (docs/methods.md §13.1). Rotation stays prescribed.
+// m* = mass / body volume (2D: area). Checked in 2D for m* = 0.5 and above
+// (docs/methods.md §13.1). With `inertia` the flow turns the body about its centre too (2D),
+//   I a'' + c_t a' + k_t a = T,   c_t = 2 zeta sqrt(k_t I),
+// a = angle since the body was added. Either or both; the motion that is not free is prescribed.
 struct SpringMount {
-  double mass = 0.0;       // m; 0 = no spring mount (prescribed motion only)
+  double mass = 0.0;       // m; 0 = no motion along the axes but the prescribed one
   double stiffness = 0.0;  // k, the same on every free axis
   double damping = 0.0;    // damping ratio zeta
   std::array<bool, 3> dof{false, true, false};  // free axes (default: y, transverse)
+  double inertia = 0.0;    // I about the centre; 0 = turns only as prescribed
+  double torsion = 0.0;    // k_t, torque per radian
+  bool used() const { return mass > 0 || inertia > 0; }
 };
 
 struct GeometryOptions {
@@ -258,23 +266,43 @@ struct GeometryOptions {
   // Prescribed rigid motion (lattice units) of an IBM body; change it later
   // with set_body_motion(). Rotation is about the body centre (the centroid
   // of its surface), which moves with `velocity`. 2D: angular_velocity[2].
-  // On the free axes of a spring-mounted body, `velocity` is the initial velocity.
+  // On the free axes of a spring-mounted body, `velocity` is the initial velocity (a body
+  // that the flow turns: also `angular_velocity`).
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
-  SpringMount spring;  // mass > 0: spring-mounted body (IBM)
+  SpringMount spring;  // mass or inertia > 0: spring-mounted body (IBM)
+  // > 0: a free body (IBM), the density over that of the fluid (1), the same everywhere in it. It
+  // falls or rises by its weight less that of the fluid it displaces, with the gravity of
+  // set_gravity(), and shifts and turns by the force and torque of the fluid. The centre is then
+  // that of its mass; `velocity` and `angular_velocity` are the values at the start. No contact
+  // model: a run stops when the body comes within about two cells of a wall or three of another body.
+  double density = 0.0;
+  bool moved_by_flow() const { return spring.used() || density > 0; }
   // The shape is a vessel: the fluid is inside it and every cell outside it is solid. The surface must
   // be closed. Only at rest, with Interpolated (Auto) or Staircase walls.
   bool fluid_inside = false;
 };
 
+// The spring mount and the density as the solvers take them.
+inline void check_spring(const GeometryOptions& o, int dim) {
+  const SpringMount& sp = o.spring;
+  if (o.density < 0 || (o.density > 0 && sp.used()))
+    throw std::invalid_argument("lattiflow::add_geometry: a free body has a density > 0 and no spring");
+  if (sp.stiffness < 0 || sp.damping < 0 || sp.torsion < 0)
+    throw std::invalid_argument("lattiflow::add_geometry: spring torsion, stiffness and damping must be >= 0");
+  if (sp.inertia > 0 && dim == 3)
+    throw std::invalid_argument("lattiflow::add_geometry: a body on a spring that the flow turns (inertia) is "
+                                "for 2D");
+}
+
 // Whether a vessel is given together with what only a body in the flow can have.
 inline void check_vessel(const GeometryOptions& o) {
   if (!o.fluid_inside) return;
-  bool moves = o.method == WallMethod::IBM || o.spring.mass > 0;
+  bool moves = o.method == WallMethod::IBM || o.moved_by_flow();
   for (int a = 0; a < 3; ++a) moves = moves || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
   if (moves)
     throw std::invalid_argument("lattiflow::add_geometry: a shape with the fluid inside does not move: no velocity, "
-                                "angular_velocity, spring or WallMethod::IBM");
+                                "angular_velocity, spring, density or WallMethod::IBM");
 }
 
 // The part of a unit cell that a porous shape fills, on a grid fixed to the shape:
@@ -293,6 +321,10 @@ struct BodyRecord {
   std::array<double, 3> displacement;  // centre - initial centre, end of the step
   std::array<double, 3> velocity;      // end of the step
   std::array<double, 3> force;         // hydrodynamic force during the step
+  // Turned since the body was added (radians), end of the step. 3D: axis times angle (0 to pi).
+  std::array<double, 3> angle;
+  std::array<double, 3> angular_velocity;  // end of the step
+  std::array<double, 3> torque;            // hydrodynamic torque about the centre during the step
 };
 
 using CellId = std::uint8_t;
@@ -378,6 +410,17 @@ struct Sponge {
 // layer). Where layers overlap the larger rate is taken.
 std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,
                                 double rate);
+
+// Ice in fresh or salt water (Solver::add_ice), in lattice units.
+struct Ice {
+  int temperature = 0;         // the scalar that is the temperature
+  double latent_heat = 1.0;    // heat to melt over the heat capacity of the water, in units of the temperature
+  double melting_point = 0.0;  // temperature at which ice melts and water freezes
+  double conductivity = 1.0;   // of the ice over that of the water
+  double heat_capacity = 1.0;  // of the ice over that of the water, per volume
+  int salt = -1;               // the scalar that is the salinity, of a finite-volume scheme; -1: fresh water
+  double melting_slope = 0.0;  // the melting point is melting_point - melting_slope * salinity
+};
 
 // Two immiscible fluids with a conservative phase field (docs/methods.md §18):
 // an order parameter phi = 0 in the light and 1 in the heavy fluid, moved by
@@ -692,9 +735,15 @@ class Solver {
   // Mass that enters the fluid through the cells of the Velocity or Pressure boundary `id` per time
   // step (below 0: it leaves), in lattice units: the exact exchange over the links of the next step.
   virtual double boundary_flow(CellId id) const = 0;
+  // What the wall at rest `id` (a boundary, or a body of add_geometry() that is not an IBM body) gives to scalar s
+  // per time step, value times cells, > 0 into the fluid: what the step itself brings through the faces to the cells
+  // beside it, as the mean of two steps, because that of one step can jump up and down. The first call for a wall and
+  // scalar takes the last and the next step; from then on the last two steps of every run() are kept (with a
+  // finite-volume scalar its last window, and one step more if it has an odd number), and this is returned.
+  virtual double scalar_flux(CellId id, int s) = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
   // moves by `velocity` every time step and turns about its centre. The free
-  // axes of a spring-mounted body ignore `velocity`.
+  // axes of a spring-mounted body ignore `velocity` (and `angular_velocity`, if the flow turns it).
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   // Current centre of an IBM body (centroid of its surface, lattice units).
@@ -706,6 +755,32 @@ class Solver {
   // Every time step of a spring-mounted body since it was added (or since
   // the last clear = true).
   virtual std::vector<BodyRecord> body_history(CellId id, bool clear = false) = 0;
+  // Points that follow the velocity (tracers) from `start` on: (x, y, z) of each, in cells (cell i spans
+  // [i, i + 1]; z = 0 in 2D). Returns their number for particle_positions(). They move after every step,
+  // second order in time, with the velocity interpolated linearly between the cell centres and, beside a
+  // wall, to that of the wall. They do not enter walls and bodies with cells of their own; one that gets
+  // into an outlet, or through a Velocity boundary, stays there. Not with porous zones, a Brinkman field
+  // or the adjoint. std::invalid_argument if a point is not in the fluid.
+  //
+  // With a diameter (cells) and a density (over that of the fluid) they are small spheres that settle or
+  // rise under set_gravity() and lag behind the flow (docs/algorithms/particles.md). The flow does not feel
+  // them. One that meets a wall stays there for good. Not with two fluids, a viscosity per cell or a rotation.
+  virtual int add_particles(const std::vector<double>& start, double diameter = 0.0, double density = 0.0) {
+    (void)start, (void)diameter, (void)density;
+    throw std::logic_error("lattiflow::add_particles: not available on this solver");
+  }
+  // Their positions now, as given to add_particles(). Crossings of periodic sides count: a tracer that
+  // leaves through the upper side of a grid of nx cells is at x > nx.
+  virtual std::vector<double> particle_positions(int id) const {
+    (void)id;
+    throw std::logic_error("lattiflow::particle_positions: not available on this solver");
+  }
+  // Of the particles with a weight that still move, now: the largest Reynolds number |u - v| d / nu (the drag
+  // holds up to 800) and the largest speed in cells per step (above 1 they can pass through a thin wall).
+  virtual std::array<double, 2> particle_limits(int id) const {
+    (void)id;
+    throw std::logic_error("lattiflow::particle_limits: not available on this solver");
+  }
   // ids: nx*ny*nz values, kFluid or an id from add_boundary() / add_porous().
   virtual void set_geometry(const std::vector<CellId>& ids) = 0;
   virtual std::vector<CellId> geometry() const = 0;
@@ -739,7 +814,12 @@ class Solver {
   // scalar diffuses with diffusivity + nu_t / turbulent_prandtl, nu_t the eddy viscosity of the flow
   // in the same cell and step (for salt it is the turbulent Schmidt number). 0: none, the scalar
   // keeps its diffusivity.
-  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0) {
+  // finer: 2 or 4 puts the scalar on cells that many times finer in each direction than those of the flow
+  // (docs/algorithms/fine_scalar.md). Weno5 without turbulent_prandtl; all scalars with finer > 1 have the
+  // same number. The run needs walls, free-slip or periodic sides, and no bounds for this scalar. The flow, the
+  // other scalars, a reaction and the output see the mean over the finer cells, ice the finer cells beside it.
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0, int finer = 1) {
+    if (finer != 1) throw std::logic_error("lattiflow::add_scalar: finer needs the regular Solver on one device");
     if (scheme == ScalarScheme::Lattice && turbulent_prandtl == 0.0) return add_scalar(diffusivity);
     if (scheme == ScalarScheme::Lattice)
       throw std::logic_error("lattiflow::add_scalar: an eddy diffusivity (turbulent_prandtl) needs "
@@ -753,12 +833,45 @@ class Solver {
   // scalar and makes or destroys none: values that start outside the bounds, or that a source, a
   // boundary with a given flux (ScalarBC::Flux) or a value outside at a boundary brings there, are not cut off.
   virtual void set_scalar_bounds(int /*s*/, double /*lower*/, double /*upper*/) { no_fv("set_scalar_bounds"); }
+  // Ice that melts and freezes in the water, by the temperature in the scalar Ice::temperature (a lattice
+  // scalar). share: the share of ice in each cell at the start, 0 to 1, (nx, ny, nz). A cell with more ice
+  // than water is a wall at rest for the flow. With Ice::salt freezing leaves the salt in the water; the ice
+  // cells hold the salt of the water in them. total_scalar() of the temperature is then the heat of water and
+  // ice with the latent heat, over the heat capacity of the water, and that of the salinity the salt of both.
+  // Regular grid, no other scalars.
+  virtual void add_ice(const Ice& /*ice*/, const std::vector<double>& /*share*/) {
+    throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
+  }
+  // Flat ice: the boundary `wall` (a Wall at rest, with no value or flux for the two scalars) stays where it is, and in
+  // every cell beside it the temperature and the salinity on the wall follow from the melting there: at the melting
+  // point, the heat from the water melts the ice, and the melt water has no salt (docs/algorithms/ice.md). Its volume
+  // is not added. No heat goes into the ice: Ice::conductivity and heat_capacity must be 1. One call per wall.
+  virtual void add_ice(const Ice& /*ice*/, CellId /*wall*/) {
+    throw std::logic_error("lattiflow::add_ice: ice needs the regular Solver on one device");
+  }
+  // How fast it melts now (mean over the last steps, as scalar_flux()), in cells per step, < 0 where water freezes: nx*ny*nz values, 0 in the cells not beside it.
+  virtual std::vector<double> melting_rate(CellId /*wall*/) {
+    throw std::logic_error("lattiflow::melting_rate: call add_ice() with a wall first");
+  }
+  // The part of the ice cells at the surface that have water on two opposite sides: ice one cell thin, which
+  // the grid does not resolve. It grows in strong freezing of salt water.
+  virtual double ice_needles() const { return 0.0; }
+  // The share of water in each cell, 1 water, 0 ice.
+  virtual std::vector<double> liquid_fraction() const {
+    throw std::logic_error("lattiflow::liquid_fraction: call add_ice() first");
+  }
   virtual int num_scalars() const = 0;
   virtual ScalarScheme scalar_scheme(int /*s*/ = 0) const { return ScalarScheme::Lattice; }
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;
-  virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;  // (nx, ny, nz)
+  // (nx, ny, nz) values, or for a scalar with finer = r > 1 also (r nx, r ny, r nz), in 2D (r nx, r ny, 1)
+  virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;
   virtual std::vector<double> scalar(int s = 0) const = 0;                   // (nx, ny, nz)
+  virtual int scalar_finer(int /*s*/ = 0) const { return 1; }                // finer of add_scalar()
+  // The values on the finer cells of a scalar with finer > 1.
+  virtual std::vector<double> finer_scalar(int /*s*/ = 0) const {
+    throw std::logic_error("lattiflow::finer_scalar: the scalar has no finer cells (finer of add_scalar)");
+  }
   // sum over fluid cells (finite-volume scalar: of rho C)
   virtual double total_scalar(int s = 0) const = 0;
   // Source term of scalar s (ScalarSource above); a default ScalarSource

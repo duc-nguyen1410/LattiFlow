@@ -103,5 +103,5 @@ It takes about 5 s on 8 threads of a CPU.
 
 - [Ready formulas](../user-guide/ready-formulas.md#heating-and-cooling-energy): the functions that this example uses, and
   [write your own terms](../user-guide/own-terms.md).
-- Related: [water between two plates](channel_physical.md).
+- Related: [warm cylinder in a cool stream](heated_cylinder.md); [water between two plates](channel_physical.md).
 - Source: [examples/heated_channel.py](../../examples/heated_channel.py)

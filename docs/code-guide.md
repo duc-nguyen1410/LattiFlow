@@ -77,6 +77,7 @@ CUDA compiler.
    | `cell/collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
    | `cell/hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
    | `cell/scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
+   | `cell/flat_ice.hpp` | flat ice at a wall: temperature, salinity and melting rate on its surface | [ice.md](algorithms/ice.md#flat-ice) |
    | `cell/eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
    | `cell/flow_cell.hpp` | `flow_cell()`: steps 1–4 for one cell, for both solvers; `porous_surface()`: the surface of a porous zone | §4, §9 |
    | `cell/step_cells.hpp` | how a kernel runs over the cells: all at once on a GPU, apart from the boundaries on a CPU | |
@@ -99,13 +100,14 @@ CUDA compiler.
 4. **`include/lattiflow/detail/uniform/solver_impl.hpp`**: `KokkosSolver`, the class
    behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
    loop). Its other functions are in files by topic beside it: `solver_setup.hpp`,
-   `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`,
+   `solver_advance.hpp`, `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_wall_flux.hpp`, `solver_fv_scalars.hpp`,
+   `solver_fine_scalar.hpp`, `solver_ice.hpp`, `solver_flat_ice.hpp`, `solver_particles.hpp`, `solver_forcing.hpp`,
    `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_results.hpp`, `solver_state.hpp`.
 5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`
    picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `bodies/ibm.hpp` (methods §13),
-   `bodies/spring.hpp` (spring-mounted bodies, methods §13.1),
+   `bodies/spring.hpp` and `bodies/spring_coupling.hpp` (spring-mounted bodies, methods §13.1),
    the refined solver (methods §14), `src/vtk.cpp` (methods §15).
 
    The refined solver has its own step files in the folder `refined/`, read in this order (start
@@ -120,6 +122,9 @@ CUDA compiler.
    | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
+   | `refined_fine_scalar.hpp` | a scalar on finer cells than the flow (`finer=`) on every level | [fine_scalar.md](algorithms/fine_scalar.md#refined-grids) |
+   | `refined_ice.hpp`, `refined_ice_salt.hpp`, `refined_ice_follow.hpp` | ice on the finest level: heat, salt, blocks that follow its surface | [ice.md](algorithms/ice.md#refined-grids) |
+   | `refined_flat_ice.hpp` | flat ice at a wall, on every level | [ice.md](algorithms/ice.md#flat-ice) |
    | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
    | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
@@ -137,11 +142,11 @@ CUDA compiler.
 
    ```cpp
    for (int step = 0; step < steps; ++step) {
-     if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
+     if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13), new
+                                           // velocity of bodies on springs (§13.1)
      stream_collide<General, Scalars, Sources>(F, model);  // StreamCollide over all cells
      swap_buffers();                       // f_ <-> f_next_
-     if (!ibm_.empty()) ibm_move();        // move the markers (spring-mounted
-                                           // bodies: dynamics first, §13.1)
+     if (!ibm_.empty()) ibm_move();        // move the markers
    }
    ```
 
@@ -233,7 +238,8 @@ feature is used.
 |---|---|---|---|
 | core, all lattices/devices | `tests/test_taylor_green.cpp` | `python/tests/test_python.py` | `examples/run.cpp` |
 | boundaries | `tests/test_boundaries.cpp` | | `examples/cavity.cpp`, `examples/cylinder.py` |
-| scalars | `tests/test_scalar.cpp` | `test_scalar.py` | |
+| scalars | `tests/test_scalar.cpp` | `test_scalar.py`; on finer cells than the flow: `test_finer_scalar.py`, `test_refined_finer.py` | |
+| ice that melts and freezes | | `test_ice.py`; flat ice: `test_flat_ice.py` | `examples/melting_ice.py`, `docs/ice/` |
 | buoyancy | `tests/test_convection.cpp` | `test_buoyancy.py` | `examples/rayleigh_benard.py`, `examples/salt_fingers.py` |
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
 | source terms, sponge layers | `tests/test_source_sponge.cpp` | `test_source_sponge.py` | `examples/lee_waves.py` |

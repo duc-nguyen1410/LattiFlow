@@ -53,7 +53,7 @@ class Finding(NamedTuple):
 
     level: str      #: "warning" or "note"
     check: str      #: "combination", "tau", "contact_angle", "mach", "scalar", "memory", "updates", "grid",
-                    #: "force", "drag" or "reaction"
+                    #: "force", "drag", "constant_force" or "reaction"
     value: float    #: the number that was checked (tau, angle, Mach number, lattice diffusivity,
                     #: bytes, updates, cells)
     message: str    #: what was found
@@ -149,6 +149,10 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       largest speed expected: a warning, the run can blow up. The limit is 0.2
       with tau above 1.5; with BGK at most 2 (tau - 1/2); with TRT and MRT at
       most 0.2 + 40 (tau - 1/2). :meth:`Simulation.run` gives it too.
+    - ``constant_force``: a body force from ``lattiflow.formula`` whose mean over
+      the fluid changes the density by more than 5 % across the box, along an
+      axis that is not periodic: a warning. Between walls this part changes only
+      the pressure; subtract it. :meth:`Simulation.run` gives it too.
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
       free memory of a GPU is not available from Python, so there is no
@@ -295,6 +299,9 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
         k, limit = _reactions.drag_rate(sim), _reactions.drag_limit(sim)
         if k > limit:
             add("warning", "drag", k, *_reactions.strong_drag(k, limit, sim.collision))
+        density, axis, mean = _reactions.constant_force(sim)
+        if density > _reactions.CONSTANT_FORCE:
+            add("warning", "constant_force", density, *_reactions.large_constant_force(density, axis, mean))
         k = sim._c.reaction_speed()
         if k > 1:
             add("warning", "reaction", k, *_reactions.fast_reaction(k))

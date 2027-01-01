@@ -4,6 +4,106 @@ All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## 0.6.0 (2027-01-01)
+
+### Added
+
+- Ice that melts and freezes in fresh or salt water: `Simulation.add_ice(region, temperature=, salt=, latent_heat=,
+  melting_point=, conductivity=, heat_capacity=)` and `Simulation.liquid_fraction()` (C++ `Solver::add_ice`). The ice is a wall for the flow and
+  conducts heat; its shape follows from the run, and the heat is kept to round-off. With `salt=` the melting
+  point can fall with the salinity (`lambda S: -0.057 * S`), freezing leaves the salt in the water, and all salt is kept. 2D and 3D,
+  no other scalars, on regular grids and, in fresh water, on refined grids: with `refine="adaptive"` the finest level
+  follows the surface of the ice; with boxes refine the region where ice melts or freezes, because the surface must stay on the finest level. A run warns when strong freezing makes needles of ice that the grid does not resolve.
+  Melting under convection against two papers at a Rayleigh number of 10⁶: Toppaladoddi (2021), heat flux 1.1 % and effective Rayleigh number 3 %
+  below; Purseed et al. (2020), height of the water at the end within 2 %.
+  On a regular grid the force can be a formula of the temperature and the salinity, for water that is densest near 4 °C.
+- Example `melting_ice.py`: ice above warm water, fresh or salty.
+- Flat ice: `sim.add_ice("z+", temperature="T", salt="S", latent_heat=80.0, melting_point=lambda S: -0.057 * S)` makes a wall the surface of
+  ice that melts slowly and stays in place. The temperature and the salinity on it follow from the melting, and `sim.melting_rate("z+")`
+  gives its speed (m/s, negative where water freezes). Regular, refined and adaptive grids, also with `finer=`. For water up to about 1 K above
+  the melting point; the volume of the melt water is not added (C++: `Solver::add_ice` with the id of a wall, `Solver::melting_rate`).
+- Adaptive refinement that follows a scalar: `sim.set_adaptive_refinement(scalars={"S": 0.1})` makes the cells small where S changes by more
+  than 0.1 across a cell, alone or beside the rule of the vorticity (C++: `AdaptiveRefinement::scalars`).
+- Ice in salt water on refined grids: `sim.add_ice(..., salt="S")` with `refine=`, also with adaptive refinement.
+- A scalar on finer cells than the flow: `S = sim.add_scalar(D, scheme="weno5", finer=2)` (or 4), for salt, whose layers are much
+  thinner than those of heat and momentum. The flow, the other scalars and the output get the mean over the finer cells, ice the
+  salt beside it; `sim.scalar(S, finer=True)` and `sim.coordinates(finer=2)` give the values on the finer cells and their
+  positions. Mass, a constant scalar and the total are kept to round-off. 2D and 3D, on regular and refined grids, with walls, free-slip or periodic
+  sides, without `bounds` and `turbulent_prandtl` (C++: `finer` of `Solver::add_scalar`, `Solver::finer_scalar`).
+- Particles that follow the flow (tracers): `dye = sim.add_particles(start)` with the start points in metres, then `dye.positions()`
+  and, for ParaView, `dye.write_vtk(path)` (`Solver.add_particles`, `Solver.particle_positions` in cells; C++ the same names). They move
+  with the velocity between the cells, second order in time, on regular and refined grids, adaptive refinement included; they do not
+  enter walls and bodies at rest, and stay where they leave the domain through an outlet. In checkpoints. Not with porous zones, `set_brinkman`,
+  the adjoint or `lattiflow.ecs`, which raise an error. Example `dye_in_convection.py`.
+- Grains that settle or rise: `sand = sim.add_particles(start, diameter=1e-4, density=2650.0)` with `sim.set_gravity(...)`. Small
+  spheres with drag (Stokes, with the correction of Schiller and Naumann up to a particle Reynolds number of 800), weight, inertia and added
+  mass; the flow does not feel them. The time step can be much longer than their response time. They stay where they meet a wall.
+  Regular and refined grids, adaptive refinement included; in checkpoints. A warning says when a grain is too large or too fast for the law. Not
+  with two fluids, `set_viscosity`, `set_rotation` and `buoyancy=` of `add_scalar` (use `expansion=`). Example `settling_grains.py`.
+- A run and `lattiflow.check` warn when a force formula has a large constant part, which between walls changes only the pressure, but on the
+  lattice also the density (more than 5 % across the box). The warning says which number to subtract.
+- Example `dam_break.py`: water and air as two fluids, the front against measurements; up to Re 4000 with 128 cells across the column.
+  `--width` runs it in 3D, in a channel with side walls: at Re 500 the front is 6.8 % behind the measurements on average (2D: 4.9 %).
+- Heat on shapes: `Simulation.add_geometry(shape, scalar={"T": 1.0})` holds a scalar at a value on the surface of a shape at rest, and
+  `scalar_bc="flux"` with it gives a flux per area of the shape, in the units and with the sign of `set_boundary`. Lattice and
+  finite-volume scalars, 2D and 3D, regular and refined grids. Moving and porous shapes raise an error, and so does a flux with
+  `method="staircase"`.
+- `Simulation.scalar_flux(body, "T")`: the heat, or amount of a scalar, that a shape or wall at rest gives to the fluid per unit time,
+  positive into the fluid (`Solver.scalar_flux`, `RefinedSolver.scalar_flux` in lattice units; C++ `Solver::scalar_flux`). It is what the
+  time step itself exchanges with the wall, as the mean over the last steps, because the flux of one step can jump. A run that does not ask for it has no extra cost. The mean Nusselt number of a warm cylinder
+  (Pr 0.7) is within 0.4 % of published values at Re 20 and 40 from 48 cells per diameter on, and 1 to 4 % above them at Re 100.
+- Example `heated_cylinder.py`: the heat that a stream carries away from a warm cylinder, on a refined grid, against published values.
+- Bodies that the flow turns, in 2D: `add_geometry(shape, spring=dict(inertia=, torsion=))` with the moment of inertia and the spring
+  against turning (default 0: it turns freely), alone or together with a shift (`mass=`, `stiffness=`, `dof=`). `body_history()` has
+  `angle`, `angular_velocity` and `torque` too. Regular and refined grids, adaptive refinement and checkpoints included; not for porous
+  shapes. C++: `SpringMount::inertia`, `SpringMount::torsion`.
+- Bodies that fall or rise freely, in 2D and 3D: `add_geometry(shape, density=1120.0)` (kg/m³) with the gravity of `set_gravity()`. The
+  body shifts and turns by its weight and the force of the fluid, about every axis in 3D; `body_history()` returns the path. No model
+  for contact: the run stops with a message within about two cells of a wall or three of another body. C++: `GeometryOptions::density`.
+- User guide: pages "Ice that melts and freezes" and "Dye and grains", and sections about warm shapes, finer cells for the salt and
+  bodies that fall freely, with complete scripts, pictures drawn from the scripts as printed (`docs/pictures/*_runs.py`), accuracy and limits.
+- User guide, grid refinement: section "Small cells where a scalar changes quickly" with a script, two pictures and the run times of three ways to
+  small cells for salt; the pages about ice and scalars say what works on refined grids, with a picture of the blocks around melting ice.
+- User guide, ice: section "Flat ice that melts slowly" with two pictures, a script for sea water and the error in warm water; section
+  "Fresh water is heaviest at 4 °C" with a script and a picture of ice in water of 4, 6 and 10 °C.
+- User guide, own terms: section "A buoyancy: water that is heaviest at 4 °C" with a script, a picture, and the reason to leave the constant
+  part out of a force formula; the preflight page explains the check `constant_force`.
+- Page "Ice in a current": warm salty water flows over flat ice, `docs/ice/ice_current.py` against a separate solution of the same
+  equations (`docs/ice/ice_current_reference.py`) and a formula for thin layers.
+- Examples page: cards and pages for `dye_in_convection.py`, `settling_grains.py`, `dam_break.py`, `heated_cylinder.py` and `melting_ice.py`; the
+  last one with both published cases of melting ice, which `docs/ice/two_papers.py` runs again.
+- Validation list: rows for bodies that turn and fall, warm shapes, ice, the dam break and grains.
+- Porous media and GPU guide: how much longer a step with a porous zone takes on an NVIDIA A100.
+
+### Fixed
+
+- Two fluids on refined grids with TRT or MRT: runs at a small relaxation time ended in NaN although the regular grid of the
+  finest cells runs, e.g. a dam break at a Reynolds number of 500 (known issue 65). The limit of Λ was too low. Results on refined grids with two
+  fluids change slightly where τ is below 0.6.
+- A moving body that lies across a periodic side of the box when it is added: the fluid inside it was counted only up to the side, so
+  its force was wrong when its velocity changes, and a body on a spring moved wrongly (known issue 67).
+- `Simulation` on a refined grid: with a scalar source or the velocity of a face as a function of the position, its memory was never
+  freed (known issue 68).
+- Two fluids on refined grids: `run()` stops with an error when the flow is not finite any more. Before, the results were NaN
+  without a message.
+- Bodies on springs (`spring=`), regular and refined grid: light bodies are stable, checked in 2D for mass ratios down to 0.5. Before,
+  0.5 ended in NaN within a few steps and 1 after some hundred to thousand steps. The velocity of the body and the force of the fluid at that velocity are
+  now solved together, and the momentum of the fluid inside the body is summed instead of taken from the acceleration of the step before.
+  Results change: a body released with a velocity in fluid at rest swings by the right amount (before, too little by the
+  ratio of the displaced mass to its own mass: 50 % at mass ratio 2, 10 % at 10), and the amplitude of a cylinder in a stream
+  (Re = 100, mass ratio 2 and 10, reduced velocity 5) is 4 % larger at 16 cells per diameter and 1 % at 32. A checkpoint of a run with a body on
+  springs from an older version cannot be loaded, because such a body now has markers inside it as well.
+  The cylinder in a stream of `docs/viv` at Re = 150: amplitudes 1 to 10 % below the published values at reduced velocities 5 to 8 (before,
+  6 to 15 %), 5 % and 2.5 % above them at 3 and 4 (before, equal and 0.4 % above).
+
+### Documentation
+
+- [Performance](https://duc-nguyen1410.github.io/LattiFlow/dev/resources/performance.html): speed of 0.4.0 and 0.5.0 for six small
+  cases on a GPU and a CPU, drawn by `scripts/plot_speed.py` from `docs/speed.csv`. The earlier tables are on a page of their own,
+  "More speed measurements".
+- The documentation PDF, `docs/Lattiflow_documentation.pdf`: its links to pages and files outside it open the site or GitHub. Before, they
+  were folders of the computer that printed the PDF, and opened nothing.
+
 ## 0.5.0 (2026-12-30)
 
 ### Added

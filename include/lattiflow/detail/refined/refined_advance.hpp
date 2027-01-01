@@ -56,6 +56,19 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
       fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
     }
+    if (ice_.on) {
+      const IceLaw<double> law = ice_law<double>();
+      fill.ice.s = ice_.law.temperature;
+      fill.ice.id = ice_.id;
+      fill.ice.part = Real(law.part);
+      fill.ice.flags = l.flags;
+      for (int frozen = 0; frozen < 2; ++frozen) {
+        const auto t = [&](int k) { return std::ldexp(law.odd(frozen ? 0.0 : 1.0, SS::cs2), k) + 0.5; };
+        fill.ice.kn[0][frozen] = Real((1.0 - 1.0 / t(L)) * t(L) / (2.0 * t(L - 1)));
+        fill.ice.kn[1][frozen] = Real((1.0 - 1.0 / t(L)) * 2.0 * t(L) / t(L + 1));
+        fill.ice.to_coarse = Real(2.0 * t(L - 1) / t(L));  // of the last: ice
+      }
+    }
     if constexpr (kOnCpu<Exec> && !kIsEddy<Model> && !kIsViscosity<Model>) {
       const int parts = Exec().concurrency();
       Kokkos::parallel_for("lattiflow::halo_fill", Kokkos::RangePolicy<Exec>(0, parts),

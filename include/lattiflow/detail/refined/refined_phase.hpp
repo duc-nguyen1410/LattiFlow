@@ -45,7 +45,7 @@ struct PhaseCollision {
   template <class S, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void relax(const Real* g, const Real* eq, const Real* F, Real omega,
                                          const Store& store) const {
-    CollisionModel<Real>{model.kind, bounded_lambda(model.lambda, Real(1) / omega)}
+    CollisionModel<Real>{model.kind, bounded_lambda(model.lambda, Real(1) / omega, Real(kLeastTwoFluids))}
         .template relax<S>(g, eq, F, omega, store);
   }
 };
@@ -707,7 +707,7 @@ PhaseBulk<Real> RefinedKokkosSolver<S, Exec, Real, B>::phase_bulk(int L, int f, 
   PhaseBulk<Real> q;
   q.rho = f ? pp.rho_h : pp.rho_l;
   q.omega = Real(1.0 / tau);
-  q.lambda = Real(bounded_lambda(cfg_.trt_lambda, tau));
+  q.lambda = Real(bounded_lambda(cfg_.trt_lambda, tau, kLeastTwoFluids));
   for (int a = 0; a < D; ++a) q.a[a] = pp.g[a] + pp.f[a] / q.rho;
   q.kind = cfg_.collision;
   return q;
@@ -852,6 +852,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::keep_light() {
   const Level& l = levels_.back();
   if (l.halo.extent(0) == 0 && follow_.rule.every == 0) return;  // one level: nothing is lost
   const auto [light, interface] = phase_sums(l);
+  if (!std::isfinite(light))
+    throw std::runtime_error(
+        "lattiflow::run: the flow of the two fluids is not finite any more (time step " + std::to_string(time_step_) +
+        "). Its relaxation time is probably too close to 1/2: take finer cells or larger viscosities");
   const double more = light + two_.coarse - two_.light;
   if (interface > 0.0) {
     Kokkos::parallel_for("lattiflow::phase_shift", Policy(0, Shape::interior * index_t(l.nblocks)),

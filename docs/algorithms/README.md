@@ -68,6 +68,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [scalar.md](scalar.md) | `detail/cell/scalar.hpp`, `detail/cell/eddy_diffusivity.hpp` | temperature / concentration; eddy diffusivity with the Smagorinsky model |
 | [formula.md](formula.md) | `detail/formula/formula.hpp`, `force_formula.hpp`, `viscosity.hpp`; `python/lattiflow/reactions.py` | functions of the user in every cell: reactions, viscosity, force, source |
 | [weno_scalar.md](weno_scalar.md) | `detail/cell/weno_scalar.hpp`, `link_flux.hpp`, `scalar_bounds.hpp`, `refined_weno.hpp`, `refined_weno_advance.hpp`, `refined_weno_bounds.hpp` | finite-volume scalars (MUSCL with a limiter, WENO5-Z and others; a Runge-Kutta step every few flow steps) |
+| [fine_scalar.md](fine_scalar.md) | `detail/uniform/solver_fine_scalar.hpp`, `detail/cell/fine_scalar.hpp` | a finite-volume scalar on cells 2 or 4 times finer than those of the flow |
 
 **Around the time step**
 
@@ -76,15 +77,17 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [fields.md](fields.md) | `detail/uniform/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
 | [refined_step.md](refined_step.md#curved-walls) | `detail/refined/refined_links.hpp` | interpolated walls of resting bodies on refined grids |
 | [momentum_exchange.md](momentum_exchange.md) | `detail/cell/body_force.hpp`, `detail/uniform/momentum_exchange.hpp`, `detail/refined/refined_force.hpp` | force and torque on walls, uniform and refined grids |
-| [solver.md](solver.md) | `detail/uniform/solver_impl.hpp` | the `KokkosSolver` class and its time loop; its other functions by topic: `solver_setup.hpp`, `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`, `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_results.hpp`, `solver_state.hpp` |
+| [solver.md](solver.md) | `detail/uniform/solver_impl.hpp` | the `KokkosSolver` class and its time loop; its other functions by topic: `solver_setup.hpp`, `solver_bodies.hpp`, `solver_scalars.hpp`, `solver_fv_scalars.hpp`, `solver_forcing.hpp`, `solver_phase.hpp`, `solver_adjoint.hpp`, `solver_ice.hpp`, `solver_flat_ice.hpp`, `solver_results.hpp`, `solver_state.hpp` |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
-| [ibm.md](ibm.md) | `detail/bodies/ibm.hpp`, `detail/bodies/ibm_markers.hpp`, `detail/bodies/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |
+| [ibm.md](ibm.md) | `detail/bodies/ibm.hpp`, `detail/bodies/ibm_markers.hpp`, `detail/bodies/spring.hpp`, `detail/bodies/spring_coupling.hpp` | immersed boundary method (moving and spring-mounted bodies) |
 | [phase_field.md](phase_field.md) | `detail/cell/phase_field.hpp` | two-phase flow: per-cell phase-field physics (gradients, chemical potential, forces, contact angle, collisions) |
 | [phase_step.md](phase_step.md) | `detail/uniform/phase_step.hpp`, `detail/cell/phase_volumes.hpp` | two-phase flow: the time step of the regular solver, the interface by populations or by finite volumes |
 | [refinement.md](refinement.md) | `detail/refined/refined_impl.hpp` | block-structured grid refinement: overview, level loop; the other functions of `RefinedKokkosSolver` by topic: `refined_setup.hpp`, `refined_bodies.hpp`, `refined_scalars.hpp`, `refined_fv_scalars.hpp`, `refined_forcing.hpp`, `refined_results.hpp`, `refined_state.hpp` |
 | [refined_blocks.md](refined_blocks.md) | `detail/refined/refined_blocks.hpp`, `detail/refined/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
 | [level_coupling.md](level_coupling.md) | `detail/refined/refined_moments.hpp`, `detail/refined/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_follow.md](refined_follow.md) | `detail/refined/refined_follow.hpp`, `detail/refined/refined_rebuild.hpp`, `detail/refined/refined_store.hpp` | adaptive refinement, the levels follow the flow: where a level is wanted, new blocks during a run |
+| [ice.md](ice.md) | `detail/uniform/solver_ice.hpp`, `detail/refined/refined_ice.hpp`, `refined_ice_follow.hpp`, `detail/cell/flat_ice.hpp` | ice that melts and freezes: heat of a cell, step, change between ice and water; flat ice, whose surface stays |
+| [particles.md](particles.md) | `detail/particles.hpp`, `detail/uniform/solver_particles.hpp`, `detail/refined/refined_particles.hpp` | particles that follow the flow, and grains that settle: velocity at a point, forces, time step, walls |
 | [refined_phase.md](refined_phase.md) | `detail/refined/refined_phase.hpp`, `detail/refined/refined_phase_follow.hpp` | two fluids on a refined grid: the finest level holds the interface and follows it |
 | [refined_step.md](refined_step.md) | `detail/refined/refined_step.hpp` | one level's stream + collide; where extra physics goes |
 | [refined_step.md](refined_step.md#rows-on-a-cpu) | `detail/refined/refined_rows.hpp` | the same on a CPU, a row of cells at a time |
