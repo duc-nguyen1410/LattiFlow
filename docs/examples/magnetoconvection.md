@@ -38,7 +38,8 @@ $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
   &= -\nabla p + \sqrt{\frac{Pr}{Ra}}\, \bigl(\nabla^2 \mathbf u - Q\, u_x\, \mathbf e_x\bigr)
-     + T'\, \mathbf e_y, \qquad \nabla \cdot \mathbf u = 0, \\
+     + T'\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T'}{\partial t} + \mathbf u \cdot \nabla T'
   &= \frac{1}{\sqrt{Ra\, Pr}}\, \nabla^2 T' + u_y .
 \end{aligned}

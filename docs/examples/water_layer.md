@@ -16,7 +16,8 @@ so you give only the fluid and the Rayleigh number.
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\frac{\nabla p}{\rho} + \nu \nabla^2 \mathbf u + g \beta\, (T - T_0)\, \mathbf e_y, \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\frac{\nabla p}{\rho} + \nu \nabla^2 \mathbf u + g \beta\, (T - T_0)\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \kappa \nabla^2 T .
 \end{aligned}
 $$

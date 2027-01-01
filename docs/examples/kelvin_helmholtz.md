@@ -38,7 +38,8 @@ $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
   &= -\nabla p + \frac{1}{Re}\, \nabla^2 \mathbf u + Ri\, b\, \mathbf e_z
-     + f(z)\, \mathbf e_x, \qquad \nabla \cdot \mathbf u = 0, \\
+     + f(z)\, \mathbf e_x, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial b}{\partial t} + \mathbf u \cdot \nabla b
   &= \frac{1}{Re\, Pr}\, \nabla^2 b - w .
 \end{aligned}

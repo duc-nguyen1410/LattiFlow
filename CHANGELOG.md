@@ -36,7 +36,8 @@ All notable changes to LattiFlow are listed here. The format follows
 ### Fixed
 
 - A formula that is wider than the text goes on in a new line (`mathjax4_config` in `docs/conf.py`). Before, 90 formulas on 33 pages were cut
-  off at the edge of the text, and 315 on a phone.
+  off at the edge of the text, and 315 on a phone. The systems of equations on the example pages have one
+  equation in each row.
 - The 14 notebooks and their pages show their 33 figures again. Since 0.5.0 a warning of Matplotlib stood in place of each.
   `notebooks/run_notebooks.py --save` now keeps the figures also where `MPLBACKEND=Agg` is set, and the strict build of the pages stops when a
   cell draws a figure and none is stored.

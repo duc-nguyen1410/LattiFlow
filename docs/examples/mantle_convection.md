@@ -20,8 +20,8 @@ $$
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
   &= -\nabla p + \nabla \cdot \bigl(\nu(T)\,(\nabla \mathbf u + \nabla \mathbf u^T)\bigr) + Ra\,Pr\;T\,\mathbf e_y, \\
 \nabla \cdot \mathbf u &= 0, \\
-\frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \nabla^2 T, \qquad
-\nu(T) = Pr\; c^{-T} .
+\frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \nabla^2 T, \\
+\nu(T) &= Pr\; c^{-T} .
 \end{aligned}
 $$
 

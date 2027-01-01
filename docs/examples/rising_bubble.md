@@ -55,11 +55,12 @@ $\mu(\phi) = \mu_l + \phi\, (\mu_h - \mu_l)$, and the equations are
 $$
 \begin{aligned}
 \rho(\phi) \Bigl( \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u \Bigr)
-  &= -\nabla p + \nabla \cdot \bigl[ \mu(\phi)\, (\nabla \mathbf u + \nabla \mathbf u^{\mathsf T}) \bigr]
-     + \mathbf F_\sigma - \rho(\phi)\, g\, \mathbf e_y, \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\nabla p + \nabla \cdot \bigl[ \mu(\phi)\, (\nabla \mathbf u + \nabla \mathbf u^{\mathsf T}) \bigr] \\
+  &\quad {} + \mathbf F_\sigma - \rho(\phi)\, g\, \mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial \phi}{\partial t} + \nabla \cdot (\phi\, \mathbf u)
-  &= M\, \nabla \cdot \Bigl[ \nabla \phi - \frac{4 \phi (1 - \phi)}{W}\, \mathbf n \Bigr],
-  \qquad \mathbf n = \frac{\nabla \phi}{|\nabla \phi|} .
+  &= M\, \nabla \cdot \Bigl[ \nabla \phi - \frac{4 \phi (1 - \phi)}{W}\, \mathbf n \Bigr], \\
+\mathbf n &= \frac{\nabla \phi}{|\nabla \phi|} .
 \end{aligned}
 $$
 
