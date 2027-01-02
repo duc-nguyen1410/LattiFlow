@@ -9,7 +9,21 @@
 *One turn of an optimization and the call of each step. `sim` is a `Solver`, in
 lattice units, on a uniform grid.*
 
-`sim.adjoint(J)` returns the gradient of an objective `J` at a steady state
+With a `Simulation`, one call gives the gradient in its units:
+
+```python
+from lattiflow import adjoint
+
+r = sim.gradient(adjoint.force(body, (1.0, 0.0)))   # the drag of this body
+r["gradient"]          # how it changes with a resistance in each cell
+```
+
+The derivatives with respect to the inlet and outlet values and to the
+diffusivity are in `r` too, and `time=` takes the average over a time of an
+unsteady flow ([guide, section 12.1](../adjoint-guide.md#121-from-simulation-in-its-units)).
+The optimization below works with the `Solver`, in lattice units.
+
+`sim.adjoint(J)` of a `Solver` returns the gradient of an objective `J` at a steady state
 with respect to a Brinkman design field (`sim.set_brinkman(alpha)`) and to the
 boundary values, from one adjoint solve. It covers the uniform `Solver` on one
 device with BGK or TRT, walls, moving walls, velocity inlets, pressure outlets

@@ -216,12 +216,14 @@ of the check, not of the cause. `check=None` switches the check off.
 *The three writers and the checkpoints of [Checkpoints and pickup](#checkpoints-and-pickup): what each
 writes and what opens it. Click the picture to enlarge it.*
 
-`fields` is a list of solver methods that return an array (`"density"`,
-`"velocity"`, `"scalar"`, `"vorticity"`, ...) or a dict of functions
-`f(sim)`:
+`fields` is a list of names: methods that return an array (`"density"`,
+`"velocity"`, `"vorticity"`, ...) and scalars, by the `name` that `add_scalar`
+of a `Simulation` gave them (`"scalar"` is the first one). Or it is a dict of
+functions `f(sim)`:
 
 ```python
 runner.NpzSeries("out/full", ["density", "velocity"])                 # whole fields
+runner.NpzSeries("out/heat", ["velocity", "T"])                       # with the scalar named T
 runner.NpzSeries("out/plane", ["velocity"], index=(40,))              # the plane (2D: line) x = 40
 runner.NpzSeries("out/line", ["velocity"], index=(slice(None), 42))   # y = 42
 runner.NpzSeries("out/point", ["density"], index=(112, 42))           # one cell (3D: a line along z)
@@ -291,7 +293,7 @@ print(data["velocity"][-1, 0].max(), "m/s")
 ```
 
 This writes `running_h5/flow.h5` and `running_h5/flow.xdmf`. `fields` follows
-the same rules as for an `NpzSeries`: names of solver methods, or a dict of
+the same rules as for an `NpzSeries`: names of methods and scalars, or a dict of
 functions `f(sim)`. There is no `index`: the fields are stored on the whole
 grid. `compression="gzip"` makes the file smaller and the writing slower; the
 data are the same.
