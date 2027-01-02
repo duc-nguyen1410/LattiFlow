@@ -269,6 +269,15 @@ $R_L$ is the rotation by $|\boldsymbol\Omega_L| = 2^{-L}|\boldsymbol\Omega_0|$.
 
 ### 4.7 Timing across levels
 
+```{image} pictures/ibm_substeps.png
+:alt: Left: a time line. One step of level 0 holds two steps of level 1 and four steps of level 2. Each step of level 2 has four parts: fill the halos, force of the body, stream and collide, move the body. A circle below moves on by a quarter of the way after each of them. Right: a table with the factors from the units of level 2 to those of level 0.
+:width: 100%
+:target: _images/ibm_substeps.png
+```
+
+*One step of level 0 for a body on level 2. Left: each small step has the four parts of the listing below, and the body moves on
+by a quarter of the way. Right: the factors of §4.8 for this level. Click the picture to enlarge it.*
+
 `run(n)` calls `step_level(0)` $n$ times; `step_level(L, w)` is
 (`refined_impl.hpp`):
 

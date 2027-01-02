@@ -457,6 +457,16 @@ Two choices here deserve a word.
   The clip applies only to the properties; $\phi$ itself (and its mass) is
   not changed.
 
+```{image} pictures/layer_viscosity.png
+:alt: Left: a graph of the dynamic viscosity across the interface. The blue curve rises evenly from the light to the heavy fluid, the red dashed curve has a maximum of 2.8 times the heavy fluid in the layer. Right: a rising bubble without and with a viscous shell.
+:width: 100%
+:target: _images/layer_viscosity.png
+```
+
+*Left: the dynamic viscosity through the interface for the two fluids of test case 2 in §6.4. Blue: linear in $\phi$, as in
+(3.1). Red: what a linear kinematic viscosity would give. Right: what this did to the rising bubble. Click the picture to
+enlarge it.*
+
 The local relaxation rate of the flow is $\omega = 1/(3\nu + \tfrac12)$, as
 in single-phase flow.
 
@@ -518,6 +528,16 @@ The force on the fluid is the "potential form" (Jacqmin 1999)
 $$
 \mathbf F_s = \mu_\phi\nabla\phi . \tag{3.4}
 $$
+
+```{image} pictures/drop_pressure.png
+:alt: Left: a heavy drop on the grid with arrows in its interface that all point to the centre. Right: the pressure from the centre outwards; it is constant inside, falls in the interface and is zero outside. Below: the Laplace law and the example of a water drop.
+:width: 100%
+:target: _images/drop_pressure.png
+```
+
+*A heavy drop at rest in 2D, with a radius of 12 cells. Arrows and curve follow from (3.4) and the profile (2.1). The jump of
+this curve is 0.9 % above $\sigma/R$, because the layer has a width; the solver gives 1.4 % (§6.2). Click the picture to enlarge
+it.*
 
 Why this gives the Laplace law: in a fluid at rest without gravity the
 momentum balance is $\nabla p = \mathbf F_s = \mu_\phi\nabla\phi$. Take a

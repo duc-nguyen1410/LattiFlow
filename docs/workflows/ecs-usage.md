@@ -126,6 +126,10 @@ Points to know:
   st = ecs.stability(fmap, eq.x, steps, symmetry=R)
   print(ecs.parity(R, st.modes))            # +1 for each mode
   ```
+
+  `ecs.find_symmetries(fmap, eq.x)` lists the mirrors and shifts of a state, also
+  of a pattern that does not sit in the middle; `symmetry=` takes one of them or
+  a list. `ecs.symmetry_distance(fmap, x, y)` is about 0 if y is only a copy of x.
 - `ecs.continuation()` follows a steady state, travelling wave or (relative)
   periodic orbit in a parameter (secant predictor, step-size control, as DECS):
   `search_period`, `search_shift`/`shift` and `symmetry` go to every Newton
@@ -141,6 +145,17 @@ Points to know:
                             search_shift=0, shift=a0, compute_stability=True,
                             project_neutral=True)
   print([(p.mu, p.shift, abs(p.stability.multiplier[0])) for p in branch])
+  ```
+- `ecs.bifurcations(branch)` finds the folds, pitchforks, transcritical and Hopf
+  bifurcations along such a branch, and `ecs.switch_branch` gives the first
+  solution of the branch that begins there
+  ([guide, section 5.2](../ecs-guide.md#52-detecting-bifurcations)):
+
+  ```python
+  for b in ecs.bifurcations(branch):
+      print(b.kind, b.mu)
+  first = ecs.switch_branch(fmap, set_ra, b)
+  new = ecs.continuation(fmap, set_ra, first.x, first.mu, first.mu - b.mu, steps)
   ```
 - **Moving walls and density.** A moving wall adds momentum with the
   boundary's `density` (default 1), not the density of the fluid next to it.

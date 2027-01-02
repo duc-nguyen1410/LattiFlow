@@ -198,6 +198,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `pdf(f)`, `joint_pdf(f, g)`, `skewness(f)`, `flatness(f)`, `energy_spectrum()`, `scalar_spectrum(i)` | wavenumbers in rad/m, energy in m³/s² | the same names |
 | `write_vtk(path)`, `vtk_series(prefix)` ([ParaView](user-guide/paraview-output.md)) | files in m, s and SI units | `write_vtk`, `VtkSeries` |
 | `mass()`, `kinetic_energy()`, `enstrophy()`; `nusselt(i)`, `sherwood(i)`, `reynolds_number(length)` | kg, J, m³/s² (2D: per metre of depth); no unit | the same names |
+| `gradient(objective, time=None)`: how one number (a drag, the losses, a mean temperature) changes with the resistance of every cell, the inlet and outlet values and the diffusivity ([Adjoint optimization](workflows/adjoint-usage.md)) | the unit of that number per 1/s, m/s, Pa, m²/s | `adjoint`, `unsteady_adjoint` |
 | `buoyancy_flux()`, `thermal_dissipation(i)` | m²/s³, the scalar's unit squared per second | the same names |
 | `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `time_rms(name)`, `time_covariance(a, b)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
 | `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
@@ -535,8 +536,8 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
   shape `sim.shape` or a function of position, e.g.
   `sim.set_scalar(lambda x, y: 1.0 - y, "T")`; `scalar(i=0)` returns it in that
   shape.
-- Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "scalar"))` stores
-  scalar 0 ([running a simulation](user-guide/running.md)).
+- Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "T"))` stores the
+  velocity and the scalar named `T`; `"scalar"` is scalar 0 ([running a simulation](user-guide/running.md)).
 - Buoyancy: `add_scalar(diffusivity, expansion=2.1e-4, reference=20.0)` with
   `sim.set_gravity((0, -9.81))` gives the fluid the acceleration
   `-gravity * expansion * (C - reference)`: the expansion coefficient in 1/K
@@ -983,7 +984,7 @@ lattice units, which is almost always a physical value given by mistake.
 Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
-- the adjoint and exact coherent structures;
+- the optimization drivers (`lattiflow.optimize`, `lattiflow.shape`, `lattiflow.heat`) and exact coherent structures;
 - the populations, and `monitor` (`lattiflow.post.TimeSeries` records any numbers of a `Simulation` in time,
   from a callback of the [run manager](user-guide/running.md#callbacks)).
 

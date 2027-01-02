@@ -462,6 +462,56 @@ raise an error. Moving walls use the local density in their momentum term
 (as the forward step does, docs/algorithms/outflow.md), and so does the adjoint. The kernels are
 described in [algorithms/adjoint.md](algorithms/adjoint.md).
 
+### 12.1 From `Simulation`, in its units
+
+`sim.gradient(J)` answers for all inputs at once: what changes this one number?
+The objective J comes from `lattiflow.adjoint`, with the simulation in place of
+the solver:
+
+```python
+from lattiflow import adjoint
+
+# a steady flow; post and inlet are the numbers of these two boundaries
+r = sim.gradient(adjoint.force(post, (1.0, 0.0)))
+r["objective"]                     # the drag, sim.force(post)[0]
+r["gradient"]                      # its change with a resistance in each cell
+r["boundary_gradient"][inlet, 0]   # its change with the inlet velocity
+```
+
+![Map of a channel with a square post: blue in front of the post, red beside it](adjoint/simulation_gradient.png)
+
+*The drag of a post at Re = 20 from [`simulation_gradient.py`](adjoint/simulation_gradient.py)
+(about 30 s on a CPU). Blue: a little resistance there lowers the drag. Red: it
+raises the drag. Black line: the 100 cells that lower it most. The map shows the
+gradient divided by the area of a cell.*
+
+The **resistance** r of a cell is a force $-\rho\,r\,\mathbf u$ on its fluid, with r in
+1/s, as from a fine screen. In front of the post it shields the post; beside it, it
+pushes more fluid against the post.
+
+New runs confirm both numbers. A screen of r = 0.1 in the cells inside the
+black line lowers the drag by 0.0256. The gradient predicts 0.0262; it is exact
+only for small changes. The derivative with respect to the inlet velocity is
+4.1846, and two runs with a velocity 1 % lower and 1 % higher give 4.1846.
+
+| Entry of the result | Derivative with respect to | Unit of that input |
+|---|---|---|
+| `gradient` | the resistance of each cell | 1/s |
+| `boundary_gradient[id, :3]` | the velocity of the boundary `id` | m/s |
+| `boundary_gradient[id, 3]` | its pressure | Pa |
+| `diffusivity_gradient[i]` | the diffusivity of scalar `i` in each cell | m²/s |
+| `scalar_boundary_gradient[id, i]` | the value of scalar `i` at the boundary `id` | that of the scalar |
+
+With `time=`, J is the average over the next `time` seconds of an unsteady flow
+(section 13): `sim.gradient(J, time=10.0, average_from=2.0)`. The state of the
+simulation does not change. To run the flow with a resistance, give it to the
+solver, whose grid has one more layer of cells at each boundary:
+`sim.solver.set_brinkman(np.pad(rate, 1) * sim.units.dt)`.
+
+### 12.2 From `Solver`, in lattice units
+
+The optimization drivers work with the `Solver`.
+
 **Design field.** `set_brinkman(alpha)` puts a drag $-\alpha\rho\mathbf u$
 on the fluid of every cell (lattice units, Guo & Zhao's implicit form; 0 =
 fluid, large = solid). `run()` then uses the Brinkman step.
@@ -517,6 +567,7 @@ no SciPy; a run is in [`examples/adjoint_bend.py`](../examples/adjoint_bend.py).
 |---|---|
 | dot-product tests, collision / streaming / step, D2Q9 and D3Q19, BGK and TRT, populations, $\alpha$, boundary values (`tests/test_adjoint.cpp`) | worst relative error $8.9\times10^{-14}$ (D3Q19 BGK step), most below $2\times10^{-14}$ |
 | one step against a complex-step NumPy reference, channel of `adjoint_demo.py` ([adjoint_step_check.py](adjoint/adjoint_step_check.py)) | forward 400 steps $1.1\times10^{-15}$; $J^{\mathsf T}w$: $3.8\times10^{-16}$ (populations), $2.1\times10^{-16}$ ($\alpha$) |
+| `Simulation.gradient`: drag of a post at Re = 20, derivative with respect to the inlet velocity, vs two runs with ±1 % ([simulation_gradient.py](adjoint/simulation_gradient.py)) | 4.1846 and 4.1846 |
 | steady $dJ/d\alpha$, $dJ/du_{\text{in}}$, $dJ/d\rho_{\text{out}}$ vs fourth-order central differences, 6 objectives, 2D BGK/TRT, 3D TRT, closed channel ([gradient_check.py](adjoint/gradient_check.py)) | worst relative error $1.8\times10^{-7}$ (62 derivatives) |
 
 **Benchmark: Borrvall–Petersson double pipe** ([double_pipe.py](adjoint/double_pipe.py)).
@@ -696,7 +747,8 @@ r["initial"]              # dJ/d(current populations), shape (*sim.shape, 9)
 r["forward_steps"]        # forward steps including recomputation
 ```
 
-The solver state is not changed. Options: `average=False` for a sum,
+With a `Simulation`, `sim.gradient(J, time=...)` is the same in its units (section
+12.1). The solver state is not changed. Options: `average=False` for a sum,
 `final=` an objective of the last state, `final_adjoint=` a cotangent of the
 last populations, `gradient=False` for $J$ alone (one forward run, nothing
 stored; this is what finite-difference checks should call). The linear maps:

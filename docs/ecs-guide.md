@@ -1388,22 +1388,77 @@ if `symmetry` constrains Newton, as DECS does. `symmetry`, `search_period`,
 
 ### 5.2 Detecting bifurcations
 
-The code does not flag bifurcations; you read them from the stability along
-the branch:
+At a **bifurcation** the number of solutions changes, or their stability.
+Four kinds are common.
 
-- a real eigenvalue crossing zero (multiplier crossing +1): a
-  **pitchfork** (with a symmetry) or a **saddle-node**; the branch of
-  rolls from the conduction state is the former;
-- a complex pair crossing the imaginary axis (multipliers leaving the unit
+```{image} pictures/bifurcation_kinds.png
+:alt: Four small diagrams of states against a parameter, for a fold, a pitchfork, a transcritical and a Hopf bifurcation, each with its simplest equation, and below them the way of the leading growth rate from decay to growth
+:width: 100%
+:target: _images/bifurcation_kinds.png
+```
+
+*Each curve shows the steady states of the equation below it, for Hopf the
+size of the orbit. In the lower row a growth rate is a point: left of the
+black line its mode decays, right of it the mode grows, and the height is the
+frequency. A new branch can also begin towards the other side of the
+parameter; it is then unstable (a subcritical bifurcation). Click the picture
+to enlarge it.*
+
+`ecs.bifurcations` finds all four along a branch, and `ecs.switch_branch`
+gives the first solution of the branch that begins there:
+
+```python
+newton = dict(tol=1e-10 * np.linalg.norm(x0), krylov_dim=40)
+rest = ecs.continuation(fmap, set_ra, x0, 1600.0, 100.0, steps, mu_end=1850.0,
+                        compute_stability=True,
+                        stability_kw=dict(n=40, nconv=2, nmodes=3), **newton)
+b = ecs.bifurcations(rest)[0]
+print(b.kind, b.mu)                                   # pitchfork, Ra = 1718.37
+first = ecs.switch_branch(fmap, set_ra, b, **newton)  # the first rolls
+rolls = ecs.continuation(fmap, set_ra, first.x, first.mu, first.mu - b.mu,
+                         steps, mu_end=2000.0, **newton)
+```
+
+[`find_bifurcations.py`](ecs/find_bifurcations.py) is the complete script: the
+layer at rest of §5.4 with 16 cells across, then the rolls (10 s on one CPU
+thread).
+
+**What the growth rates say.**
+
+- A real eigenvalue crosses zero (the multiplier crosses +1): a **pitchfork**
+  if the mode breaks a symmetry of the state (§6), as at the onset of
+  convection, else a **transcritical** bifurcation. Where the parameter turns
+  back it is a **fold**, also called saddle-node.
+- A complex pair crosses the imaginary axis (the multipliers leave the unit
   circle away from ±1): a **Hopf** bifurcation, the birth of a periodic orbit
-  with frequency $|\operatorname{Im}\lambda|$; the cylinder wake;
-- for periodic orbits, a Floquet multiplier crossing +1, −1 (period
-  doubling) or the unit circle as a pair (torus).
+  with the frequency $|\operatorname{Im}\lambda|$, as in the cylinder wake.
+- On a branch of periodic orbits a Floquet multiplier crosses +1, −1 (period
+  doubling), or a pair leaves the unit circle (torus).
 
-Locate the crossing by interpolating Re λ between points, or by bisection in
-$\mu$ with Newton + Arnoldi at each trial. **Branch switching** is not
-automated either: start Newton on the other side of the crossing from
-$x^* + \alpha v$, $v$ the critical mode, $\alpha$ small.
+**What the branch must contain.** A fold needs `arclength=True` (§5.1), the
+other three need `compute_stability=True`. The critical mode must be among the
+computed modes on both sides of the bifurcation: that is what `nmodes` and
+`nconv` in `stability_kw` are for. If the number of unstable modes changes and
+no mode fits, a warning says so; take more modes or smaller steps. Modes that
+are neutral all along the branch, such as the shift of a pattern, are not
+reported.
+
+**How the place is found.** Each mode is followed from point to point by its
+shape, because its place in the list of growth rates can change. Between the two
+points around a change of sign the function adds points, each with Newton and
+Arnoldi, until the parameter changes by less than `tol` (10⁻⁴ of its value).
+`refine=False` draws a straight line between the two points instead and runs
+nothing.
+
+**How the new branch is reached.** `switch_branch` starts from the state of the
+bifurcation plus a small step along the critical mode. Newton keeps the size of
+this step and finds the parameter together with the state. So it cannot fall
+back to the old branch, and you need not know to which side of the parameter the
+new branch goes. It returns the first point where the parameter has changed by
+1 % (`change`). `amplitude=-1e-3` steps to the other side of the mode, which at
+a pitchfork gives the mirrored solution. At a Hopf bifurcation the period is
+found as well. Not possible yet: the orbits with a second period that begin on a
+branch of periodic orbits.
 
 ### 5.3 Example: the roll branch down to the onset
 
@@ -1477,7 +1532,8 @@ Case B has the wavenumber of Clever & Busse (1974).
   times the unstable mode, scaled to a temperature amplitude of 1, to the
   conduction state. Of the two phases of the mode it takes the
   mirror-symmetric one (§6). Newton with `symmetry=R` then converges to the
-  roll.
+  roll. The script does this step by hand; `ecs.switch_branch` does it in one
+  call.
 - *Roll branch.* `ecs.continuation` upward in Ra with `ds_max = 0.05`,
   `symmetry=R`, `compute_stability=True`, `project_neutral=True`.
 - *Reference points.* Newton at the Rayleigh numbers of the reference, each
@@ -1653,6 +1709,29 @@ arbitrary phase is the average of two shifted patterns, and Newton from it
 strongly unstable state (leading multiplier 2.97). (Before the fix of §9
 its mass also drifted, by −0.47.)
 
+**Finding the symmetries of a state.** `ecs.find_symmetries` does this search
+for you. It tries every combination of mirrors, each with the shift that brings
+the mirrored state closest to $x$, and the shifts by half a period. It lists
+those that change $x$ by less than 10⁻⁶, most exact first:
+
+```python
+found = ecs.find_symmetries(fmap, first.x)   # the first rolls of §5.2
+print(found)
+# for example [Symmetry(mirror x, shift x by 31.8139 cells)]
+again = ecs.newton(fmap, first.x, steps, symmetry=found, **newton)
+```
+
+The roll stays where it is, and Newton uses the mirror plane of the roll. Each
+entry is a function like $R$ above. `symmetry` of `newton`, `stability` and
+`continuation` takes one of them or a list, and then all of them are imposed.
+Symmetries that change the sign of a scalar (hot and cold exchanged) are not
+among them. On a refined grid only shifts by 0 and by half the length are tried.
+
+**Is it a new solution?** Two searches often end in the same solution, once
+mirrored or at another place. `ecs.symmetry_distance(fmap, x, y)` moves and
+mirrors $y$ until it lies closest to $x$ and returns the distance that is left,
+relative to $\lVert x\rVert$: about 0 for a copy.
+
 ---
 
 ## 7. Validation summary
@@ -1668,6 +1747,7 @@ its mass also drifted, by −0.47.)
 | Ra_c from the roll branch | `continuation_rbc.py` | 1717.9 vs 1718.6 (Arnoldi, same grid) |
 | Rayleigh–Bénard onset, Pr 1, $k = \pi$, $H = 16$ / 32 / 64 | `rbc_bifurcation.py` | Ra_c 1718.39 / 1710.59 / 1708.61 vs linear theory 1707.92 (+0.61 % / +0.16 % / +0.040 %, second order) |
 | Rayleigh–Bénard onset, Pr 0.71, $k = 3.117$, $H = 63$ / 126 | `rbc_bifurcation.py` | Ra_c 1708.32 / 1707.92 vs linear theory 1707.76 (+0.033 % / +0.010 %) |
+| The same onset with `ecs.bifurcations`, Pr 1, $H = 16$ | `find_bifurcations.py` | Ra_c 1718.37 vs 1718.39 in §5.4 |
 | Roll branch from the onset, Nu vs Dedalus (§5.4) | `rbc_bifurcation.py` | finest grids: within 0.049 % (Pr 1, Ra 1750 to 5000) and 0.006 % (Pr 0.71, Ra 2000 to $10^4$); about second order |
 | Symmetries | `symmetry_rbc.py` | $RF = FR$ to $6\cdot10^{-16}$; parities ±1.000; shift mode removed |
 | Cylinder wake, Hopf ($D = 8$) | `hopf_cylinder.py` | Re_c = 44.8, St = 0.114 (literature ≈ 46–47, 0.12–0.14, from memory) |
@@ -1723,6 +1803,11 @@ branch = ecs.continuation(fmap, set_ra, eq.x, 2500.0, -100.0, steps, n_points=20
                           compute_stability=True, project_neutral=True,
                           tol=1e-11 * nx0, krylov_dim=40, krylov_dim_min=5)
 
+# bifurcations along it, and the first point of the branch that begins there
+for b in ecs.bifurcations(branch):
+    print(b.kind, b.mu)
+p = ecs.switch_branch(fmap, set_ra, b, tol=1e-11 * nx0, krylov_dim=40)
+
 # periodic orbit (period guess T0 in steps, real) and its Floquet multipliers
 po = ecs.newton(fmap, x_on_orbit, T0, search_period=True, tol=1e-9 * nx0)
 fl = ecs.stability(fmap, po.x, po.period, project_neutral=True)
@@ -1732,6 +1817,8 @@ tw = ecs.newton(fmap, x0, steps, search_shift=0, shift=a0)
 R = lambda v: fmap.reflect(v, 0)
 sym = ecs.newton(fmap, x_symmetric, steps, symmetry=R)
 print(ecs.parity(R, st.modes))
+print(ecs.find_symmetries(fmap, sym.x))           # mirrors and shifts, for symmetry=
+print(ecs.symmetry_distance(fmap, eq.x, sym.x))   # about 0: the same solution
 ```
 
 To look at a result, load it into the solver and use the usual outputs:
@@ -1854,9 +1941,10 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
 - **Continuation is natural-parameter with a secant predictor** by default:
   the corrector keeps μ fixed, so folds stop the branch unless
   `arclength=True` is given (§5.1), and past a pitchfork Newton may land on
-  the other branch (§5.3).
-  Bifurcations are not detected or switched automatically (§5.2). The last
-  point may lie beyond `mu_end`.
+  the other branch (§5.3). The last point may lie beyond `mu_end`.
+- **Bifurcations** are found only if the critical mode is among the computed
+  ones, and the orbits with a second period that begin on a branch of periodic
+  orbits cannot be followed (§5.2).
 - **Odd–even filter** (fixed after this guide was written). `drop_odd_even`
   used $|\operatorname{Im}\mu| \le 10^{-10}|\mu|$; Arnoldi returns double
   multipliers −1 as $-1 \pm i\delta$ with $\delta$ up to $\sim 10^{-7}$, which
