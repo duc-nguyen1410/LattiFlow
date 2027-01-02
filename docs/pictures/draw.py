@@ -4396,6 +4396,59 @@ def mrt_moments():
         GREY, 10.5)
 
 
+@picture(5.05)
+def ibm_substeps():
+    """A body on level 2: forced and moved in each of its four small steps, and the factors between the units of the levels (guide on immersed bodies in refined grids)."""
+    band(0.15, 4.90, "A body on level 2 is forced and moved four times in one step of level 0")
+    x0, w, h = 1.50, 5.76, 0.36                            # start and length of one step of level 0, height of a bar
+    parts = (("1", "fill the halos", SLATE), ("2", "force of the body", RED), ("3", "stream and collide", BLUE), ("4", "move the body", GREEN))
+    for level, y, text in ((0, 3.80, "one step"), (1, 3.22, "half a step"), (2, 2.64, None)):
+        say(0.50, y + h / 2, f"level {level}", INK, 11.5, weight="bold" if level == 2 else "normal")
+        n = 2 ** level
+        for k in range(n):
+            xa = x0 + k * w / n
+            if text:
+                ax.add_patch(Rectangle((xa + 0.03, y), w / n - 0.06, h, fc=tint(SLATE, 0.14), ec=tint(SLATE, 0.60), lw=1.0, zorder=3))
+                say(xa + w / n / 2, y + h / 2, text, GREY, 10.5, ha="center", zorder=5)
+                continue
+            for j, (number, _, colour) in enumerate(parts):
+                d = (w / n - 0.06) / 4
+                ax.add_patch(Rectangle((xa + 0.03 + j * d, y), d, h, fc=tint(colour, 0.42), ec="white", lw=1.0, zorder=3))
+                say(xa + 0.03 + (j + 0.5) * d, y + h / 2, number, INK, 10.5, ha="center", zorder=5)
+    say(0.50, 2.12, "the body", INK, 11.5, weight="bold")
+    R, rise = 0.20, 0.11
+    centres = [(x0 + k * w / 4, 1.62 + k * rise) for k in range(5)]
+    ax.plot(*zip(*centres), color=GREEN, lw=1.3, ls=(0, (4, 3)), zorder=3)
+    for k, (xc, yc) in enumerate(centres):
+        ax.plot([xc, xc], [yc + R, 2.60], color=tint(SLATE, 0.40), lw=0.9, ls=(0, (2, 2)), zorder=2)
+        ax.add_patch(matplotlib.patches.Circle((xc, yc), R, fc=tint(SLATE, 0.22), ec=INK, lw=1.2, zorder=4))
+        a = np.arange(12) * np.pi / 6
+        ax.plot(xc + 0.155 * np.cos(a), yc + 0.155 * np.sin(a), "o", color=RED, ms=2.4, zorder=5)
+    say(x0 - 0.10, 1.20, "start", GREY, 10.5)
+    say(x0 + w + 0.10, 1.20, "one step of level 0 later", GREY, 10.5, ha="right")
+    x = 0.50
+    for number, text, colour in parts:
+        ax.add_patch(Rectangle((x, 0.50), 0.24, 0.24, fc=tint(colour, 0.42), ec="white", lw=1.0, zorder=3))
+        say(x + 0.12, 0.62, number, INK, 10.5, ha="center", zorder=5)
+        x += 0.32 + size(say(x + 0.32, 0.62, text, INK, 10.5))[0] + 0.22
+
+    xl, xr = 7.95, 11.45                                   # the factors between the units
+    say(xl, 4.16, "From the units of level 2 to those of level 0", fs=11, weight="bold")
+    say(xl + 2.38, 3.80, "2D", GREY, 10.5, ha="center")
+    say(xl + 3.16, 3.80, "3D", GREY, 10.5, ha="center")
+    y = 3.47
+    for name, two, three in (("velocity", "same", "same"), ("position", "÷ 4", "÷ 4"), ("force", "÷ 4", "÷ 16"), ("torque", "÷ 16", "÷ 64"),
+                             ("angular velocity", "× 4", "× 4")):
+        ax.plot([xl, xr], [y + 0.17, y + 0.17], color=tint(SLATE, 0.35), lw=0.8, zorder=2)
+        say(xl, y, name, INK, 11)
+        say(xl + 2.38, y, two, INK, 11, ha="center")
+        say(xl + 3.16, y, three, INK, 11, ha="center")
+        y -= 0.34
+    say(xl, 1.52, "All calls use the units of level 0;\\nthe solver converts.".replace("\\n", "\n"), INK, 10.5, linespacing=1.35)
+    t = say(xl, 0.98, "boundary_force()", SLATE, 10.5, **MONO)
+    say(xl, 0.72, "is the mean over the four small steps.", GREY, 10.5)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]
