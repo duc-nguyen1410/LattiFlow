@@ -24,9 +24,9 @@ This module puts a front end over it::
 A refined grid is the same set-up plus ``refine=[(lower, upper, level), ...]``
 (boxes in metres), or ``refine="adaptive"`` for levels that follow the flow.
 
-Not covered: the adjoint and exact coherent structures.
-Reach them through ``Simulation.solver``, the ordinary
-:class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
+Not covered: exact coherent structures (:mod:`lattiflow.ecs`). They take
+``Simulation.solver``, the ordinary :class:`Solver`, in lattice units;
+``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
 """
 
@@ -3332,8 +3332,13 @@ class Simulation:
         values = field if field is None or callable(field) \
             else self._pad(field, "source field") * dt
 
+        sent = []  # not empty: the solver has the velocity term and the field, only the rate changes
+
         def update(step, k):
             t, f = (step + k / 2) * dt, values  # the middle of the steps
+            if sent and step > 0 and callable(rate) and not callable(f) and self.solver._sources.get(i):
+                self.solver._set_source_rate(i, float(rate(t)) * dt)
+                return
             if callable(f):
                 f = self._cell_function(
                     (lambda *x: field(*x, t)) if self._takes_time(field, "source field") else field, dt)
@@ -3343,6 +3348,7 @@ class Simulation:
                                           velocity=[float(c) * dx for c in g], field=f)
             if formula is not None:
                 self.solver._set_source_formula(i, *formula)
+            sent.append(True)
 
         if timed:
             self._set_timed(("source", i), every, update)
@@ -4076,6 +4082,96 @@ class Simulation:
     # A `field` argument below is the name of a field ("velocity", "pressure", "density", "phase",
     # a scalar, "vorticity" and the other names of _FIELD_UNITS, "avg:<name>" and "rms:<name>" of an
     # average), the number of a scalar, or an array on the fluid cells, in any unit.
+    def gradient(self, objective, time: float | None = None, *, final=None, average: bool = True,
+                 average_from: float = 0.0, max_steps: int = 200000, tolerance: float = 1e-10,
+                 checkpoints: int = 20) -> dict:
+        """Gradient of one number J (drag, flow rate, losses, mean temperature, ...) with respect to
+        many inputs at once, by the discrete adjoint of the time step.
+
+        Without ``time``: J of a steady flow. Run to the steady state first. With ``time``: J of the
+        next ``time`` seconds from the present state::
+
+            J = 1/(T - t0) * integral of j(t) from t0 to T  +  final(T)
+
+        Parameters
+        ----------
+        objective : lattiflow.adjoint.Objective or None
+            J, or j(t) with ``time``, in the units of the simulation: the builders of
+            :mod:`lattiflow.adjoint` with the simulation in place of the solver.
+        time : float, optional
+            T (s), rounded to whole time steps. The state does not change.
+        final : lattiflow.adjoint.Objective, optional
+            An objective of the state at T alone.
+        average : bool
+            False: the integral itself, not divided by T - t0.
+        average_from : float
+            t0 (s), counted from now.
+        max_steps, tolerance : int, float
+            Steady: the end of the iteration, as :meth:`Solver.adjoint`.
+        checkpoints : int
+            With ``time``: states kept in memory, as :meth:`Solver.unsteady_adjoint`.
+
+        Returns
+        -------
+        dict
+            ``objective``: J. ``gradient``: dJ/d(rate) per cell, shape ``shape``, for a drag
+            ``-rate * u`` with the rate in 1/s (``sim.solver.set_brinkman(rate * sim.units.dt)``).
+            ``boundary_gradient``: shape (256, 4), for the boundary with the number i
+            ``[i, :3]`` dJ/d(velocity, m/s) and ``[i, 3]`` dJ/d(pressure, Pa). Steady with scalars
+            also ``diffusivity_gradient``, dJ/d(diffusivity, m²/s) per cell, shape
+            ``(scalars, *shape)``, and ``scalar_boundary_gradient``, shape (256, 4): dJ/d(value of scalar s
+            at boundary i). Steady: ``converged``, ``steps``, ``residual``, ``mass_mode``; with
+            ``time``: ``forward_steps``, ``checkpoints``.
+
+        Notes
+        -----
+        J takes the density and velocity that the next time step uses: with ``time`` these are the values
+        that the outputs show one time step later. In a steady flow there is no difference.
+
+        The gradient is exact for the time step as it is, not an approximation by differences. What
+        the adjoint does not know raises an error (docs/adjoint-guide.md): refined grids, immersed
+        bodies, and with ``time`` the scalars, among others. The gradient with respect to the initial
+        populations is in lattice units only: :meth:`Solver.unsteady_adjoint`.
+
+        Examples
+        --------
+        ::
+
+            from lattiflow import adjoint
+
+            losses = sim.gradient(adjoint.dissipation())
+            print(losses["objective"], "W/m")
+            best = losses["gradient"].argmin()       # the cell where a little drag helps most
+        """
+        if self._refined:
+            raise NotImplementedError("Simulation.gradient: the adjoint does not work on a refined grid yet")
+        from .adjoint import Objective, _to_lattice  # noqa: PLC0415
+        u = self.units
+        j, constant = _to_lattice(objective or Objective(), self)
+        if time is None:
+            if final is not None or average_from or not average:
+                raise ValueError("Simulation.gradient: final, average and average_from need time")
+            r = self.solver.adjoint(j, max_steps=max_steps, tolerance=tolerance)
+        else:
+            steps, first = u.steps(time), u.steps(average_from) + 1
+            if not 1 <= first <= steps:
+                raise ValueError(f"Simulation.gradient: time must be at least one time step ({u.dt:.6g} s) "
+                                 f"after average_from, got time = {time}, average_from = {average_from}")
+            if not average:  # the integral: the sum over the steps times dt
+                j, constant = j.scaled(u.dt), constant * u.dt * (steps - first + 1)
+            end, rest = _to_lattice(final or Objective(), self)
+            constant += rest
+            r = self.solver.unsteady_adjoint(j, steps, average_from=first, average=average, final=end,
+                                             checkpoints=checkpoints)
+            del r["initial"]
+        r["objective"] += constant
+        r["gradient"] = r["gradient"][self._inner] * u.dt
+        r["boundary_gradient"][:, :3] /= u.factor("velocity")
+        r["boundary_gradient"][:, 3] /= _CS2 * u.factor("pressure")
+        if "diffusivity_gradient" in r:
+            r["diffusivity_gradient"] = r["diffusivity_gradient"][(...,) + self._inner] / u.factor("viscosity")
+        return r
+
     def _unit(self, name):
         """The factor of a field of _FIELD_UNITS from lattice to SI units."""
         a, b, c = _FIELD_UNITS[name]

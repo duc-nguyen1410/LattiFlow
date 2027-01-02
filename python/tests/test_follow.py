@@ -106,6 +106,17 @@ def test_an_outlet_keeps_its_level(outlet, end, fine):
         s.run(20)
 
 
+def test_a_boundary_that_becomes_an_outlet_keeps_its_level():
+    """As above, but the boundary gets its kind after the blocks were made."""
+    s, (_, _, outlet) = channel(outlet="pressure")
+    s.set_fields(1.0, lambda x, y: vortex(x, y, centre=(60.0, 32.0)))
+    s.run(1)
+    s.update_boundary(outlet, "pressure_extrapolated")
+    for _ in range(12):
+        s.run(40)
+        assert (s.level_map(2)[4 * (NX - 1) - 4:4 * (NX - 1)] == 0).all()
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_the_vorticity_beside_a_side(device):
     """A flow only in the first row of fluid cells: its velocity changes by U to the next row, the

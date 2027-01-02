@@ -13,7 +13,7 @@ from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _NO_VESSEL, _VTK_DEFAULT, _behind_opening, _check_finer, _check_porous_shape, _check_vessel, _check_wetted,
                      _damping_parts, _drag_rates, _experimental, _forchheimer, _grain, _check_grains, _check_ice, _inside_mesh, _level0_cell, _load_checkpoint, _start_points,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
-                     _run_steps, _set_boundary, _free_body, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
+                     _finite, _run_steps, _set_boundary, _free_body, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
                      initialize, load_stl)
 
 
@@ -34,6 +34,10 @@ def _copied(a):
     if type(a) is dict:
         return {k: _copied(v) for k, v in a.items()}
     return a
+
+
+# the blocks beside boundaries of these kinds keep their level with adaptive refinement
+_LEVEL_STAYS = ("pressure_extrapolated", "outflow", "zero_gradient")
 
 
 def _setup(state: bool = False, replaces: bool = False):
@@ -365,7 +369,9 @@ class RefinedSolver:
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
                       amplitude, scalar_transfer, (0.0, 0.0, 0.0) if stress is None else stress,
                       contact_angle)
-        self._kinds[int(id)] = kind.lower()
+        before, self._kinds[int(id)] = self._kinds.get(int(id)), kind.lower()
+        if self._follow and self._c.num_levels and (before in _LEVEL_STAYS) != (kind.lower() in _LEVEL_STAYS):
+            self._c.set_adaptive_refinement(*self._follow, self._level_stays(self._geometry_fn), self._shape_levels)
 
     def _set_profile(self, id, profile):
         dim = self.dim
@@ -873,25 +879,8 @@ class RefinedSolver:
             lo = [float(v) for v in lo] + [0.0] * (3 - len(lo))
             hi = [float(v) for v in hi] + [0.0] * (3 - len(hi))
             boxes.append((lo[:3], hi[:3], int(level)))
-        keep = []
-        if self._follow and fn is not None:
-            # those with fluid beside an outlet of these kinds keep the level that they have now: a
-            # box for each finest block there
-            outlets = [i for i, kind in self._kinds.items()
-                       if kind in ("pressure_extrapolated", "outflow", "zero_gradient")]
-            points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
-            ids = fn(*points, *[0 * points[0]] * (3 - self.dim)).reshape(self.shape)
-            beside = _np.isin(ids, outlets)
-            # a porous zone of the geometry function stays on the level of the start, its blocks and those
-            # beside them too (a porous shape of add_geometry has its level like every shape: _levels)
-            zone = (ids >= 128) & ~_np.isin(ids, list(self._levels))
-            for axis in range(self.dim):
-                beside = beside | _np.roll(beside, 1, axis) | _np.roll(beside, -1, axis)
-                zone = zone | _np.roll(zone, 1, axis) | _np.roll(zone, -1, axis)
-            edge = max(1, self.block_size >> self._follow[3])
-            for lo in _np.unique(_np.argwhere(((ids == 0) & beside) | zone) // edge, axis=0) * edge:
-                lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
-                keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
+        keep = self._level_stays(fn) if self._follow else []
+        self._shape_levels = levels
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         given = {id: level for id, level in levels if level >= 0}
         finest = self._follow[3] if self._follow else max([b[2] for b in boxes] + [v for _, v in near], default=0)
@@ -927,6 +916,29 @@ class RefinedSolver:
             if self._refine is not None:
                 self._regrid("particles")
             raise
+
+    def _level_stays(self, fn) -> list:
+        """Boxes ``(lo, hi, 0)`` whose blocks adaptive refinement leaves as they are; ``fn``: the cell ids at points."""
+        keep = []
+        if fn is not None:
+            # those with fluid beside an outlet of these kinds keep the level that they have now: a
+            # box for each finest block there
+            outlets = [i for i, kind in self._kinds.items()
+                       if kind in _LEVEL_STAYS]
+            points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
+            ids = fn(*points, *[0 * points[0]] * (3 - self.dim)).reshape(self.shape)
+            beside = _np.isin(ids, outlets)
+            # a porous zone of the geometry function stays on the level of the start, its blocks and those
+            # beside them too (a porous shape of add_geometry has its level like every shape: _levels)
+            zone = (ids >= 128) & ~_np.isin(ids, list(self._levels))
+            for axis in range(self.dim):
+                beside = beside | _np.roll(beside, 1, axis) | _np.roll(beside, -1, axis)
+                zone = zone | _np.roll(zone, 1, axis) | _np.roll(zone, -1, axis)
+            edge = max(1, self.block_size >> self._follow[3])
+            for lo in _np.unique(_np.argwhere(((ids == 0) & beside) | zone) // edge, axis=0) * edge:
+                lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
+                keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
+        return keep
 
     def set_adaptive_refinement(self, vorticity: float | None = None, velocity: float | None = None,
                                 max_level: int = 2, every: int = 32, scalars: dict | None = None) -> None:
@@ -1074,7 +1086,7 @@ class RefinedSolver:
 
     @_setup(state=True)
     def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
-        self._c.set_uniform(float(rho), *_vec3(u, self.dim))
+        self._c.set_uniform(_finite(rho, "the density"), *_vec3(u, self.dim))
 
     @_setup(state=True)
     def set_fields(self, rho, u) -> None:
@@ -1571,7 +1583,8 @@ class RefinedSolver:
 
     @_setup()
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
-        self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        self._c.set_buoyancy(int(i), _finite(expansion, "the expansion coefficient"),
+                             _finite(reference, "the reference value"))
         self._references = {**getattr(self, "_references", {}), int(i): float(reference)}  # for lf.check
         if self.dim == 3 and expansion != 0.0:
             _experimental("Buoyant convection in 3D")
@@ -1602,7 +1615,7 @@ class RefinedSolver:
         function for a field that is smooth on the fine levels. A scalar with
         ``finer`` takes the function at its finer cells."""
         if not callable(values) and _np.ndim(values) == 0:
-            self._c.set_scalar_uniform(float(values), int(i))
+            self._c.set_scalar_uniform(_finite(values, "the value of a scalar"), int(i))
             return
         self._c.set_scalar(self._on_cells(values), int(i))
 
@@ -1748,10 +1761,12 @@ class RefinedSolver:
         a checkpoint: set it again before :meth:`load_checkpoint`.
         """
         f = self._field(field, "the source field")
-        self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
+        self._c.set_scalar_source(int(i), _finite(rate, "the source rate"), _vec3(velocity, self.dim), f)
         self._sources[int(i)] = (bool(rate) or any(_vec3(velocity, self.dim)) or callable(f)
                                  or (f is not None and bool(f.any())))
         Solver._note_source(self, int(i))
+
+    _set_source_rate = Solver._set_source_rate
 
     @_setup(state=True)
     def set_sponge(self, rate, velocity=(0.0, 0.0, 0.0), scalars=None) -> None:

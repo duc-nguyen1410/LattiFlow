@@ -329,6 +329,16 @@ def test_npz_series_on_a_simulation_and_a_refined_solver(tmp_path):
     np.testing.assert_array_equal(data["y"], (np.arange(64) + 0.5) / 2 - 0.5)
 
 
+def test_npz_series_takes_the_names_of_scalars(tmp_path):
+    sim = physical()
+    sim.add_scalar(0.01, name="T")
+    sim.set_scalar(lambda x, y: x, "T")
+    runner.NpzSeries(tmp_path / "s", ["T", "density"]).write(sim)
+    np.testing.assert_array_equal(runner.load_npz(tmp_path / "s")["T"][0], sim.scalar("T"))
+    with pytest.raises(AttributeError, match="salt"):
+        runner.NpzSeries(tmp_path / "s", ["salt"]).write(sim)
+
+
 # ---- checkpoints and pickup ------------------------------------------------------------
 def names(run):
     return [os.path.basename(p) for p in run.checkpoints()]

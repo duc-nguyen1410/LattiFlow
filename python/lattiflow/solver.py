@@ -215,7 +215,30 @@ def _vec3(v, dim: int) -> list[float]:
         raise ValueError(f"expected {dim} components, got {len(v)}")
     if dim == 2 and len(v) == 3 and v[2] != 0.0:
         raise ValueError(f"in 2D a vector has the components x and y, got {tuple(v)}")
+    if not _np.isfinite(v).all():
+        raise ValueError(f"a vector must have finite components, got {tuple(v)}")
     return (v + [0.0, 0.0, 0.0])[:3]
+
+
+def _finite(value, what: str) -> float:
+    """``value`` as a number; an error if it is NaN or infinite."""
+    if not _np.isfinite(float(value)):
+        raise ValueError(f"{what} must be a finite number, got {value}")
+    return float(value)
+
+
+def _finite_in_fluid(sim, values, what: str) -> None:
+    """An error if ``values``, an array whose last axes are the grid, is NaN or infinite in a fluid cell.
+    Inside walls and bodies it may be: there the value is not used."""
+    bad = ~_np.isfinite(values)
+    if not bad.any():
+        return
+    bad = bad.reshape((-1,) + values.shape[-sim.dim:]).any(axis=0)
+    if bad.shape == sim.shape:  # not a scalar on a finer grid
+        bad &= (sim.geometry == 0) | (sim.geometry >= 128)
+    if bad.any():
+        raise ValueError(f"{what} is NaN or infinite in {int(bad.sum())} fluid cells, "
+                         f"the first is {tuple(int(k) for k in _np.argwhere(bad)[0])}")
 
 
 def _warn_fast(u, what, stacklevel=3):
@@ -914,7 +937,7 @@ class Solver:
     def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
         """Set every cell to equilibrium at density ``rho`` and velocity ``u``."""
         _warn_fast(u, "the initial velocity")
-        self._c.set_uniform(float(rho), *_vec3(u, self.dim))
+        self._c.set_uniform(_finite(rho, "the density"), *_vec3(u, self.dim))
 
     def set_fields(self, rho, u) -> None:
         """Set equilibrium from fields: ``rho`` of shape ``shape`` (or a scalar),
@@ -924,6 +947,8 @@ class Solver:
         if u.shape == (self.dim,):
             u = u.reshape((self.dim,) + (1,) * self.dim)
         u = _np.broadcast_to(u, (self.dim,) + self.shape)
+        _finite_in_fluid(self, rho, "the initial density")
+        _finite_in_fluid(self, u, "the initial velocity")
         _warn_fast(u, "the initial velocity")
         self._c.set_fields(_np.ascontiguousarray(rho).ravel(), _np.ascontiguousarray(u).ravel())
 
@@ -1483,7 +1508,8 @@ class Solver:
 
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         """Change how scalar ``i`` acts on the flow (see :meth:`add_scalar`)."""
-        self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        self._c.set_buoyancy(int(i), _finite(expansion, "the expansion coefficient"),
+                             _finite(reference, "the reference value"))
         self._reference_runs = {}
         self._references = {**getattr(self, "_references", {}), int(i): float(reference)}  # for lf.check
         if self.dim == 3 and expansion != 0.0:
@@ -1499,11 +1525,12 @@ class Solver:
         also one with ``finer`` times as many values along each axis."""
         def change():
             if _np.isscalar(values):
-                self._c.set_scalar_uniform(float(values), int(i))
+                self._c.set_scalar_uniform(_finite(values, "the value of a scalar"), int(i))
                 return
             v = _np.asarray(values, dtype=_np.float64)
             if v.shape not in (self.shape, self._finer_shape(i)):
                 raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
+            _finite_in_fluid(self, v, "the scalar field")
             self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
         if self._force_formula is not None or self._buoyancy_fields:  # a force that can read the scalar
             self._keep_start(change)
@@ -1598,12 +1625,17 @@ class Solver:
             f = _np.asarray(field, dtype=_np.float64)
             if f.shape != self.shape:
                 raise ValueError(f"source field must have shape {self.shape}, got {f.shape}")
+            _finite_in_fluid(self, f, "the source field")
             f = _np.ascontiguousarray(f).ravel()
         on = bool(rate) or any(_vec3(velocity, self.dim)) or bool(f.any())
         _combinations.adding(self, *["source"] * on)
-        self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
+        self._c.set_scalar_source(int(i), _finite(rate, "the source rate"), _vec3(velocity, self.dim), f)
         self._sources[int(i)] = on
         self._note_source(int(i))
+
+    def _set_source_rate(self, i: int, rate: float) -> None:
+        """Change ``rate`` of the source of scalar ``i`` alone; its velocity term and its field stay."""
+        self._c.set_scalar_source_rate(int(i), _finite(rate, "the source rate"))
 
     def set_reaction(self, i: int, reaction) -> None:
         """Reaction of scalar ``i``: a source that follows from the scalars in each cell,

@@ -149,7 +149,7 @@ def _snapshot(sim, fields: dict, index=None):
         if callable(f):
             data[name] = np.asarray(f(sim))
             continue
-        a = getattr(sim, f)()
+        a = sim.scalar(f) if not hasattr(sim, f) and f in getattr(sim, "_names", ()) else getattr(sim, f)()
         if index is not None:
             dim = len(sim.shape)
             a = a[(Ellipsis,) + index + (slice(None),) * (dim - len(index))]
@@ -168,9 +168,10 @@ class NpzSeries:
     """Snapshots as NumPy files ``prefix_<step>.npz``, one per snapshot.
 
     fields: names of solver methods without arguments that return an array
-        (``"density"``, ``"velocity"``, ``"scalar"``, ``"vorticity"``, ...), or a
+        (``"density"``, ``"velocity"``, ``"scalar"``, ``"vorticity"``, ...) or of
+        scalars (the ``name`` of :meth:`Simulation.add_scalar`), or a
         dict ``{name: f}`` of functions ``f(sim) -> array or number`` (a dict
-        value may also be a method name).
+        value may also be one of these names).
     index: optional index into the grid, applied to the fields given by name:
         ``(i,)`` the plane (in 2D the line) x = i, ``(slice(None), j)`` y = j,
         ``(i, j)`` a point in 2D (a line in 3D). It acts on the last axes, so

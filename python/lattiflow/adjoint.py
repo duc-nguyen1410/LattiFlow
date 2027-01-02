@@ -14,6 +14,24 @@ boundary ``flux_id`` into the fluid per step (docs/adjoint-guide.md §14).
 
 Use it with :meth:`lattiflow.Solver.objective` and :meth:`lattiflow.Solver.adjoint`.
 The builders below give the common ones (lattice units throughout).
+
+With a :class:`lattiflow.Simulation`, :meth:`lattiflow.Simulation.gradient` takes the same
+objectives. Give the builders the simulation in place of the solver, and every length, diffusivity
+and target in its units: the arrays have the shape of ``coordinates()``, a plane is the
+number of a cell along the axis, a scalar its name or number. The terms of J are then
+
+==================== ======================================================== =================
+term                 what is summed over the fluid cells                      unit (2D)
+==================== ======================================================== =================
+``a``                3 a p, with p of ``Simulation.pressure()``               Pa
+``b``                b . u times the face of a cell (:func:`flow_rate`)       m³/s (m²/s)
+``c``                c/2 \|u - u_target\|², no cell volume                    m²/s²
+``dissipation``      viscous and Brinkman losses                              W (W/m)
+``force_direction``  the force as ``Simulation.force()``                      N (N/m)
+``scalar``           scalar C                                                 that of C
+``scalar_flux``      scalar_flux . F times the face of a cell                 C m³/s (C m²/s)
+``flux_scale``       flux_scale times the flux from a boundary                C m³/s (C m²/s)
+==================== ======================================================== =================
 """
 
 from __future__ import annotations
@@ -120,6 +138,46 @@ class Objective:
                 int(self.flux_id), int(self.flux_scalar), float(self.flux_scale))
 
 
+def _to_lattice(objective: Objective, sim) -> tuple[Objective, float]:
+    """An objective in the units of the Simulation ``sim`` as one of its solver: ``(o, constant)``
+    with J (units of sim) = J of ``o`` (lattice) + constant."""
+    u, dim = sim.units, sim.dim
+    speed, pressure = u.factor("velocity"), u.factor("pressure")
+    face_flux = u.dx**dim / u.dt  # of a cell face: speed times area
+
+    def on_solver(v, scale, name, lead=()):  # 0 in the boundary layers
+        if v is None:
+            return None
+        v = np.asarray(v, dtype=np.float64)
+        if v.shape != lead + sim.shape:
+            raise ValueError(f"Objective.{name} must have shape {lead + sim.shape}, got {v.shape}")
+        out = np.zeros(lead + tuple(sim.solver.shape))
+        out[(...,) + sim._inner] = scale * v
+        return out
+
+    ns = sim.solver.num_scalars
+    lattice = Objective(
+        a=on_solver(objective.a, pressure, "a"), b=on_solver(objective.b, face_flux, "b", (dim,)),
+        c=on_solver(objective.c, speed**2, "c"),
+        u_target=on_solver(objective.u_target, 1.0 / speed, "u_target", (dim,)),
+        dissipation=objective.dissipation * u.rho0 * speed**2 / u.dt * u.dx**dim,
+        force_id=objective.force_id,
+        force_direction=tuple(u.factor(sim._force_unit) * float(v) for v in objective.force_direction),
+        scalar=on_solver(objective.scalar, 1.0, "scalar", (ns,)),
+        scalar_flux=on_solver(objective.scalar_flux, face_flux, "scalar_flux", (ns, dim)),
+        flux_id=objective.flux_id, flux_scalar=objective.flux_scalar,
+        flux_scale=objective.flux_scale * face_flux)
+    if objective.a is None:
+        return lattice, 0.0
+    ids = sim.solver.geometry
+    return lattice, -float(lattice.a[(ids == 0) | (ids >= 128)].sum())  # p = 0 at the density 1
+
+
+def _fluid(solver) -> np.ndarray:
+    """True in the fluid cells of a solver or a Simulation."""
+    return (solver.geometry() if hasattr(solver, "solver") else solver.geometry) == 0
+
+
 def _plane(shape, axis: int, index: int) -> np.ndarray:
     m = np.zeros(shape)
     sl = [slice(None)] * len(shape)
@@ -139,7 +197,7 @@ def flow_rate(solver, axis: int, index: int) -> Objective:
 def mean_pressure(solver, axis: int, index: int) -> Objective:
     """Mean pressure rho/3 over the fluid cells of a plane normal to ``axis``."""
     shape = tuple(solver.shape)
-    m = _plane(shape, axis, index) * (solver.geometry == 0)
+    m = _plane(shape, axis, index) * _fluid(solver)
     return Objective(a=m / (3.0 * m.sum()))
 
 
@@ -165,8 +223,16 @@ def velocity_target(target, weight) -> Objective:
 
 
 # ---- scalar objectives (solvers with scalars; docs/adjoint-guide.md §14) ----
+def _scalar(solver, s) -> tuple[int, int]:
+    """How many scalars there are, and the number of ``s`` (with a Simulation also its name)."""
+    if hasattr(solver, "solver"):
+        return solver.solver.num_scalars, solver._scalar_index(s)
+    return solver.num_scalars, s
+
+
 def _scalar_weight(solver, s: int, w) -> np.ndarray:
-    out = np.zeros((solver.num_scalars,) + tuple(solver.shape))
+    ns, s = _scalar(solver, s)
+    out = np.zeros((ns,) + tuple(solver.shape))
     out[s] = w
     return out
 
@@ -174,7 +240,7 @@ def _scalar_weight(solver, s: int, w) -> np.ndarray:
 def mean_scalar(solver, mask=None, s: int = 0) -> Objective:
     """Mean of scalar ``s`` (e.g. temperature) over the fluid cells where
     ``mask`` is True (default: all fluid cells)."""
-    m = (solver.geometry == 0) if mask is None else (np.asarray(mask, bool) & (solver.geometry == 0))
+    m = _fluid(solver) if mask is None else (np.asarray(mask, bool) & _fluid(solver))
     return Objective(scalar=_scalar_weight(solver, s, m / m.sum()))
 
 
@@ -190,8 +256,9 @@ def scalar_flux(solver, axis: int, index: int, s: int = 0) -> Objective:
     """Flux of scalar ``s`` (advective + diffusive) summed over the fluid cells
     of the plane ``index`` normal to ``axis``, in the +axis direction."""
     shape = tuple(solver.shape)
-    q = np.zeros((solver.num_scalars, solver.dim) + shape)
-    q[s, axis] = _plane(shape, axis, index) * (solver.geometry == 0)
+    ns, s = _scalar(solver, s)
+    q = np.zeros((ns, solver.dim) + shape)
+    q[s, axis] = _plane(shape, axis, index) * _fluid(solver)
     return Objective(scalar_flux=q)
 
 

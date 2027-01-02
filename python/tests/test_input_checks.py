@@ -217,3 +217,90 @@ def test_the_two_solvers_take_the_arguments_of_a_shape_in_one_order():
     import inspect
     names = [list(inspect.signature(c.add_geometry).parameters) for c in (lf.Solver, lf.RefinedSolver)]
     assert names[0] == names[1]
+
+
+BAD = [np.nan, np.inf]
+
+
+@pytest.mark.parametrize("bad", BAD)
+@pytest.mark.parametrize("refine", GRIDS)
+@pytest.mark.parametrize("call", [
+    lambda s, v: s.set_uniform(v, (0.0, 0.0)), lambda s, v: s.set_uniform(1.0, (0.0, v)),
+    lambda s, v: s.set_scalar(v), lambda s, v: s.set_buoyancy(0, v), lambda s, v: s.set_buoyancy(0, 1.0, v),
+    lambda s, v: s.set_scalar_source(0, rate=v), lambda s, v: s.set_scalar_source(0, velocity=(v, 0.0)),
+    lambda s, v: setattr(s, "body_force", (v, 0.0)), lambda s, v: setattr(s, "gravity", (0.0, v)),
+    lambda s, v: s.add_boundary("velocity", velocity=(v, 0.0))])
+def test_numbers_that_are_not_finite(refine, call, bad):
+    s = solver(refine)
+    s.add_scalar(0.1)
+    with pytest.raises(ValueError, match="finite"):
+        call(s, bad)
+        s.run(1)  # refined: the blocks are made now, and the initial values are set
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_fields_that_are_not_finite(bad):
+    """An error in a fluid cell; in a wall the value is not used and may be anything."""
+    s = solver()
+    s.add_scalar(0.1)
+    wall = s.add_boundary("wall")
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, 0] = wall
+    s.geometry = ids
+
+    def field(j):
+        a = np.ones(s.shape)
+        a[5, j] = bad
+        return a
+    calls = [lambda a: s.set_fields(a, (0.0, 0.0)), lambda a: s.set_fields(1.0, np.stack([0 * s.density(), a / 20])),
+             lambda a: s.set_scalar(a), lambda a: s.set_scalar_source(0, field=a)]
+    for call in calls:
+        with pytest.raises(ValueError, match=r"fluid cells, the first is \(5, 3\)"):
+            call(field(3))
+        call(field(0))
+    s.run(3)
+    assert np.isfinite(s.velocity()[:, :, 1:]).all() and np.isfinite(s.scalar()[:, 1:]).all()
+
+
+@pytest.mark.parametrize("bad", BAD)
+def test_simulation_inputs_that_are_not_finite(bad):
+    sim = simulation()
+    sim.add_scalar(0.01, name="T")
+    for call in (lambda: sim.set_velocity((bad, 0.0)), lambda: sim.set_scalar(bad, "T"),
+                 lambda: sim.set_scalar(np.full(sim.shape, bad), "T"), lambda: sim.set_scalar_source("T", rate=bad),
+                 lambda: sim.set_body_force((bad, 0.0)), lambda: sim.set_gravity((0.0, bad))):
+        with pytest.raises(ValueError, match="finite|NaN"):
+            call()
+
+
+@pytest.mark.parametrize("refine", GRIDS)
+def test_an_unstable_body_stops_the_run(refine):
+    """A body much lighter than the fluid it displaces: the run ends with a message, not with NaN."""
+    s = lf.Solver((64, 48), tau=0.55, device="cpu", **({} if refine is None else {"refine": refine}))
+    s.add_geometry(lf.circle((20.0, 24.0), 5.0, 40), method="ibm", spring=dict(mass=0.1, stiffness=50.0, dof="xy"))
+    s.set_uniform(1.0, (0.05, 0.02))
+    with pytest.raises(RuntimeError, match="is not finite any more"):
+        s.run(200)
+
+
+@pytest.mark.parametrize("refine", [None, [((0.25, 0.25), (0.75, 0.75), 1)]])
+@pytest.mark.parametrize("field", [False, True])
+def test_a_rate_that_changes_in_every_step(refine, field):
+    """The rate alone is sent after the first step; the result is that of sending the whole source."""
+    runs = []
+    for whole in (False, True):
+        sim = simulation(**({} if refine is None else {"refine": refine}))
+        sim.add_scalar(0.01, name="T")
+        sim.set_velocity((0.3, 0.1))
+        sim.set_scalar(lambda x, y: np.sin(2 * np.pi * x), "T")
+        q = (lambda x, y: np.cos(2 * np.pi * y)) if field else None
+        sim.set_scalar_source("T", rate=lambda t: 0.5 * np.sin(40.0 * t), field=q)
+        sent, last = [], {}
+        alone, source = sim.solver._set_source_rate, sim.solver.set_scalar_source
+        sim.solver.set_scalar_source = lambda i, **kw: last.update(kw) or source(i, **kw)
+        sim.solver._set_source_rate = lambda i, r: sent.append(r) or (
+            source(i, **{**last, "rate": r}) if whole else alone(i, r))
+        sim.run(steps=30)
+        assert len(sent) == 29
+        runs.append(sim.scalar("T"))
+    np.testing.assert_allclose(runs[0], runs[1], rtol=0, atol=1e-13)
