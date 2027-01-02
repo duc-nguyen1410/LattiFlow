@@ -58,8 +58,37 @@ flowchart TD
 | `neutral_basis(fmap, x, steps, project)` | orthonormal neutral directions of x (DECS `neutral_basis`): ∂x/∂s along each periodic axis with a uniform geometry, and dx/dt if `steps` is not an integer (an orbit's period); `stability(..., project_neutral=True)` runs Arnoldi on P DF P with P = I − U Uᵀ, which removes their multiplier-1 modes and leaves the other eigenvalues unchanged |
 | `density_fraction(fmap, x, modes)` | share of each mode's energy in density, cs²\|δρ\|² / (cs²\|δρ\|² + \|δu\|²): ≈ 1/2 for acoustic (non-hydrodynamic) LB modes, O(Ma²) for vortical ones; labels `Stability.modes` |
 | `continuation(fmap, set_param, x0, mu0, dmu, steps, ..., search_period=False, search_shift=None, shift=0.0, symmetry=None, compute_stability=False, project_neutral=False, stability_kw=None)` | branch of equilibria, travelling waves or (relative) periodic orbits in a parameter (DECS `Continuation`): the searched period and shift are predicted along the secant with x and mu; `symmetry` as in `newton`; `compute_stability` runs `stability()` at each point (full, no symmetry constraint, as DECS) with `project_neutral` and `stability_kw`; list of `BranchPoint(mu, x, residual, period, shift, stability)` |
+| `bifurcations(branch, refine=True, tol=1e-4, max_iter=8)` | list of `Bifurcation` (`kind`, `mu`, `x`, `mode`, `growth_rate`, `bracket`, `period`) along a branch of `continuation` |
+| `switch_branch(fmap, set_param, bifurcation, steps, amplitude=1e-3, change=0.01, search_shift)` | first `BranchPoint` of the branch that begins at a pitchfork, transcritical or Hopf bifurcation |
+| `find_symmetries(fmap, x, tol=1e-6)` | list of `Symmetry` (mirrors and shifts) with R x = x, most exact first |
+| `symmetry_distance(fmap, x, y)` | \|R y − x\| / \|x\| for the mirrors and shifts R that bring y closest to x: 0 for copies of one solution |
 
 Parameter names and defaults (`krylov_dim`, `trust_radius`, …) follow DECS.
+
+## Bifurcations
+
+`bifurcations` goes through the points of a branch in two passes.
+
+1. **Folds.** Where the parameter turns back, the three points around the turn give a parabola μ(s) in the
+   distance s along the branch. Newton with the arclength condition adds a point at its lowest (highest) place, and the
+   three nearest points give the next parabola, until μ changes by less than `tol`.
+2. **Modes.** For each mode v of the point q, the growth rate at the point p before it is the mean over the modes w of
+   p, weighted with \|⟨w, v⟩\|². So a mode is followed by its shape, also when its place in the list changes
+   and when two equal modes turn in their plane. Where the real part changes its sign, a line gives μ; Newton and Arnoldi
+   (started from v) at that μ give the next line. Rates below 10⁻⁶ per flow map do not count: shifts, and the phase of an
+   orbit. A real mode next to a fold belongs to the fold.
+
+A complex pair is a Hopf bifurcation with the period 2π / \|Im λ\|. A real mode is a pitchfork if it breaks one of the
+symmetries of the state (`find_symmetries`; a state that is uniform along a periodic axis has all shifts), else a
+transcritical bifurcation.
+
+`switch_branch` starts from x_c + a \|x_c\| v, as `branch_guesses` of DECS. Newton runs with the arclength condition
+⟨v, x − x_p⟩ = 0 and the parameter as an unknown: the distance to the old branch is kept, and the side to which the new
+branch goes does not have to be known. Each next guess raises the change of the state by a factor of at most 2, and that
+of μ by its square, as on a pitchfork, until μ has changed by `change`.
+
+`find_symmetries` takes every combination of mirrors and finds the shift a along the mirrored periodic axes as the
+largest value of Σ x(s) y(s + a): first on whole cells (FFT), then between them (Newton's method on the Fourier sum).
 
 ## Memory
 
@@ -70,6 +99,11 @@ Arnoldi with `n = 80` 6.7 GB. Only one basis exists at a time; CuPy's cache is
 emptied after Newton and after Arnoldi.
 
 ## Checks
+
+`python/tests/test_ecs_branches.py`: a pitchfork, a transcritical and a Hopf bifurcation of two-cell models at a
+known μ, and the exact new branches on both sides of it; a fold; the onset of convection and the steady rolls
+behind it, which time stepping keeps; the symmetries of a field with a known mirror plane.
+
 
 `python/tests/test_ecs.py`: GMRES and hookstep on small linear systems (numpy
 and CuPy), Arnoldi on maps with known eigenvalues (with and without odd-even

@@ -8,6 +8,14 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Added
 
+- **Gradients from `Simulation`**: `sim.gradient(objective)` gives the derivative of an objective with respect to the
+  resistance of every cell, the inlet and outlet values and the diffusivity, in the units of the simulation; with `time=` it is the
+  gradient over a time of an unsteady flow. The builders of `lattiflow.adjoint` take the simulation in place of the solver.
+- **Bifurcations**: `ecs.bifurcations(branch)` finds folds, pitchforks, transcritical and Hopf bifurcations along a branch of
+  `ecs.continuation` and computes more points until the place is known; `ecs.switch_branch` gives the first point of the branch that begins there.
+- `ecs.find_symmetries` lists the mirrors and shifts of a solution, `ecs.symmetry_distance` tells whether two solutions are copies of each
+  other, and `symmetry=` of `newton`, `stability` and `continuation` takes a list of symmetries.
+- The writers of `lattiflow.runner` (`.npz` and HDF5) take the names of scalars: `fields=["T"]`.
 - Pictures on pages that had only text: the words of the method at their places on the grid (glossary); the first run of the quick start for
   students with its computed profile (`docs/pictures/first_channel_run.py`); and on the Methods pages one step of the ice, of a grain, of two
   fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid;
@@ -36,6 +44,11 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- Adaptive refinement: a boundary that becomes an outlet during a run keeps its level beside it, as one made before the run does.
+- An immersed body whose position is no longer finite stops the run with an error that names the body. Before, the run went on with NaN.
+- Inputs that are NaN or infinite are refused with an error that names the input: velocities, density, scalars, sources, buoyancy.
+- A source whose strength changes in time (`set_scalar_source` with a function of time) sends only its rate after the first step, not the
+  whole field, and clearing the force field of bodies no longer waits for the GPU.
 - A formula that is wider than the text goes on in a new line (`mathjax4_config` in `docs/conf.py`). Before, 90 formulas on 33 pages were cut
   off at the edge of the text, and 315 on a phone. The systems of equations on the example pages have one
   equation in each row.

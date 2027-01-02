@@ -248,7 +248,9 @@ The C++ interface gives no notice.
 | Arnoldi stability of steady states, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; scripts `docs/ecs/onset_rbc.py`, `examples/ecs_cylinder.py` | |
 | Periodic orbits, 2D | uniform | Python | `test_ecs.py`; script `examples/ecs_cylinder_orbit.py` | |
 | Travelling waves and symmetries (shift, reflection), 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py` | Refined grids: only where the refinement has the symmetry; the operators are tested, no travelling wave was computed. |
-| Continuation in a parameter, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; scripts `docs/ecs/cylinder_branches.py`, `docs/ecs/rbc_bifurcation.py` | A branch stops at a fold, with `arclength=True` it goes around it. Bifurcations are not detected. |
+| Continuation in a parameter, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; scripts `docs/ecs/cylinder_branches.py`, `docs/ecs/rbc_bifurcation.py` | A branch stops at a fold, with `arclength=True` it goes around it. |
+| Bifurcations along a branch (`bifurcations`: fold, pitchfork, transcritical, Hopf) and the first point of the new branch (`switch_branch`), 2D | uniform, refined | Python | `test_ecs_branches.py` | The critical mode must be among the modes that `continuation` computes (`stability_kw`). Not: orbits with a second period, which begin on a branch of orbits. |
+| Symmetries of a state (`find_symmetries`, `symmetry_distance`), several imposed at once (`symmetry=[R1, R2]`), 2D | uniform, refined | Python | `test_ecs_branches.py` | Mirrors and shifts; not those that change the sign of a scalar. Refined grids: shifts by half the length only. |
 | Finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of `lf.FiniteVolume`) in the state of `FlowMap`, 2D: steady states, stability, travelling waves, continuation, period search | uniform | Python | `test_ecs_weno.py`, `test_weno_scalar.py` | `"weno5"` is the recommended scheme: the limiters of `"fv"` and `"fv-minmod"` are not smooth, so a multiplier can be wrong by 10⁻³ and Newton stops at a larger residual for some orbits ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)). The window of the scalar is fixed when the `FlowMap` is made and does not follow the flow afterwards; a flow too fast for the bounds of `"fv"`, `"fv-minmod"` and `"fv-upwind1"`, or of any scheme with `bounds` or `turbulent_prandtl`, is an error. Not on refined grids, not for `tangent`, `vector_jacobian` and `optimal_perturbation`. A shift by a part of a cell is not an exact symmetry: use `symmetry=` to fix the position of a steady structure. Period search: only a travelling wave seen from the box as a periodic orbit. |
 
 ### Adjoint
@@ -258,6 +260,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
+| Gradient from `Simulation`, in its units (`Simulation.gradient`): steady, and over a time of an unsteady flow | uniform | Python | `test_simulation_gradient.py` (finite differences) | Those of the steady and the unsteady adjoint below. |
 | Steady adjoint of the flow | uniform | C++, Python | `test_adjoint.cpp`, `test_adjoint.py` | BGK and TRT. |
 | Unsteady adjoint, optimal perturbations | uniform | C++, Python | `test_unsteady_adjoint.cpp`, `test_unsteady_adjoint.py` | No scalars. |
 | Scalar adjoint (heat, buoyancy) | uniform | C++, Python | `test_scalar_adjoint.cpp`, `test_scalar_adjoint.py` | Steady only. |
@@ -292,10 +295,8 @@ and by dot-product tests ([decision 18](decisions.md)).
 | HRR collision together with LES | BGK, TRT or MRT. |
 | MRT collision on D3Q27 | D3Q19, or TRT. |
 | Adaptive refinement with time averages | Boxes that stay during the run (`refine=`). |
-| Free rotation of a body | Prescribed rotation. |
 | On the refined solver: `device=True`, `method="moments"`, averages of a derived field | The default method, NumPy results. |
 | Adjoint with MRT, HRR, LES, a phase field or convective outflow; unsteady adjoint with scalars | BGK or TRT; the steady adjoint for scalars. |
-| Detection of bifurcations and branch switching in `lattiflow.ecs` | Continuation of a known branch, around folds with `arclength=True`; bifurcations are read from the stability of the points. |
 | Zou–He and regularized boundaries; a velocity inlet by non-equilibrium extrapolation; non-reflecting boundaries; slip on curved walls | The boundaries of the [boundary catalogue](boundaries/boundary-guide.md). |
 | For `add_geometry`: primitives other than circle and sphere; boolean operations; signed-distance input | A polygon, an STL mesh, or the cell masks of `lattiflow.geometry`. |
 | Rotation of an STL mesh on input; repair of its holes | Prepare the mesh in another program. With `fluid="inside"`, a hole that is not flat is an error. |

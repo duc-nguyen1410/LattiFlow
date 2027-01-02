@@ -69,7 +69,23 @@ unknown: a travelling wave (a relative periodic orbit with search_period too),
 a = c T for a wave of speed c. ``FlowMap.reflect(x, axis)`` mirrors a state
 (grid and lattice directions); with ``symmetry=R`` newton and stability stay in
 the subspace R x = x, and ``parity(R, modes)`` classifies modes as symmetric
-(+1) or antisymmetric (-1).
+(+1) or antisymmetric (-1). ``find_symmetries(fmap, x)`` lists the mirrors and
+shifts that a state has; ``symmetry=[R1, R2]`` imposes several at once.
+
+Bifurcations
+------------
+``bifurcations(branch)`` finds them along a branch of ``continuation``: folds,
+where the parameter turns back, and with ``compute_stability=True`` the places
+where the growth rate of a mode is zero: a pitchfork or a transcritical
+bifurcation (real mode, with or without a broken symmetry) and a Hopf
+bifurcation (pair of complex modes). The mode is followed by its shape, and more
+points are computed until the place is known. ``switch_branch`` gives the first
+point of the branch that begins there::
+
+    branch = ecs.continuation(fmap, set_ra, x0, 1600.0, 50.0, steps, mu_end=1900.0, compute_stability=True)
+    for b in ecs.bifurcations(branch):
+        print(b.kind, b.mu)
+    p = ecs.switch_branch(fmap, set_ra, b)     # p.mu, p.x; at a Hopf bifurcation p.period too
 
 Mass conservation
 -----------------
@@ -105,6 +121,7 @@ Example
 """
 from __future__ import annotations
 
+import itertools as _itertools
 import logging
 from dataclasses import dataclass, field
 
@@ -645,6 +662,28 @@ def _record_signs(dim, columns, axis):
     return _np.array(flow + scalar * ((columns - len(flow)) // len(scalar)))
 
 
+def _onto(symmetry, fmap):
+    """The projection v -> (v + R v) / 2 on the states that the symmetry R keeps; with a list of
+    symmetries on those that every one of them keeps."""
+    if symmetry is None:
+        return lambda v: v
+    each = list(symmetry) if isinstance(symmetry, (list, tuple)) else [symmetry]
+
+    def project(v):
+        for R in each:
+            v = (v + R(v)) / 2
+        return v
+    if len(each) > 1:  # they must commute, otherwise this is no projection
+        v = _np.random.default_rng(0).standard_normal(fmap.size())
+        for axis in _periodic_axes(fmap, v) if hasattr(fmap, "_geometry") else ():
+            v = v + fmap.shift(v, 1, axis)  # no wave of two cells: a shift by a part of a cell damps it
+        v = project(v)
+        if _np.linalg.norm(project(v) - v) > 1e-10 * max(_np.linalg.norm(v), 1e-300):
+            raise ValueError("symmetry: these symmetries cannot be used together, each must be its own "
+                             "inverse and they must commute")
+    return project
+
+
 def parity(symmetry, modes) -> _np.ndarray:
     """Re <v, R v> / <v, v> for each column v of modes (e.g. Stability.modes),
     R = symmetry: +1 symmetric, -1 antisymmetric (about an R-symmetric state)."""
@@ -983,7 +1022,8 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
 
     symmetry: R (state -> state, R R = I, commuting with the flow map), e.g.
     ``lambda v: fmap.reflect(v, 0)``: x0, residuals and Krylov vectors are
-    projected by v -> (v + R v) / 2, so the search stays in R x = x.
+    projected by v -> (v + R v) / 2, so the search stays in R x = x. A list [R1, R2, ...] uses
+    several at once (:func:`find_symmetries` finds those of a state).
 
     arclength: (set_param, mu, scale, tx, tmu), used by continuation(arclength=True):
     the parameter mu, set by set_param(mu), is an unknown too, starting from mu.
@@ -1015,7 +1055,7 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
     the later solves then stop after fewer vectors."""
     trust_radius_max = trust_radius if trust_radius_max is None else trust_radius_max
     xp = getattr(fmap, "xp", _np)
-    sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
+    sym = _onto(symmetry, fmap)
     project = lambda v: sym(fmap.project(v))
     x = sym(xp.array(_host(x0), dtype=float))
     n = x.size
@@ -1269,7 +1309,7 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
     xp = getattr(fmap, "xp", _np)
     x = xp.asarray(_host(x), dtype=float)
     flow = fmap if shift_axis is None else (lambda y, T: fmap.shift(fmap(y, T), shift, shift_axis))
-    sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
+    sym = _onto(symmetry, fmap)
     project = lambda v: sym(fmap.project(v))
     if project_neutral:
         basis = neutral_basis(fmap, x, steps, project)
@@ -1340,6 +1380,23 @@ class BranchPoint:
     stability: Stability | None = None   # compute_stability: Floquet / eigenvalues
 
 
+class Branch(list):
+    """The points of :func:`continuation`, a list of :class:`BranchPoint` that also knows how they
+    were computed, so that :func:`bifurcations` can compute points between them."""
+    solve = None  # solve(x, mu, T, a, tangent, guess): one more point, None if Newton fails
+
+    def __reduce__(self):  # saved with pickle: the points alone
+        return Branch, (list(self),)
+
+
+def _secant(a, b, x, mu_ref):
+    """(scale, tx, tmu) of newton(arclength=): the direction from point a to point b."""
+    scale = max(abs(b.mu), abs(mu_ref))
+    dmu = (b.mu - a.mu) * float(_np.linalg.norm(x)) / scale
+    norm = float(_np.sqrt(_np.linalg.norm(b.x - a.x) ** 2 + dmu ** 2))
+    return scale, (b.x - a.x) / norm, dmu / norm
+
+
 def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
                  ds_min=1e-4, ds_max=0.05, guess_error_min=0.1, guess_error_max=10.0,
                  ndsadjust=5, mu_ref=1.0, search_period=False, search_shift=None, shift=0.0,
@@ -1370,11 +1427,12 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
     compute_stability: stability() at each point (DECS computeStability), of
     D(S(shift) F^T) with no symmetry constraint (full stability, as DECS),
     with project_neutral and the keywords in stability_kw.
-    Other keywords go to newton(). Returns the list of BranchPoint."""
-    sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
+    Other keywords go to newton(). Returns the list of BranchPoint; :func:`bifurcations` finds
+    the bifurcations along it."""
+    sym = _onto(symmetry, fmap)
     stability_kw = dict(stability_kw or {})
 
-    def solve(x, mu, T, a, tangent=None):
+    def solve(x, mu, T, a, tangent=None, guess=None):
         set_param(mu)
         r = newton(fmap, x, T, search_period=search_period, search_shift=search_shift,
                    shift=a, symmetry=symmetry, arclength=tangent and (set_param, mu) + tangent,
@@ -1390,8 +1448,8 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
             return None
         st = None
         if compute_stability:
-            st = stability(fmap, r.x, T, shift_axis=search_shift, shift=a,
-                           project_neutral=project_neutral, **stability_kw)
+            kw = stability_kw if guess is None else {**stability_kw, "guess": guess}
+            st = stability(fmap, r.x, T, shift_axis=search_shift, shift=a, project_neutral=project_neutral, **kw)
         return BranchPoint(mu, r.x, r.residual, r.period, r.shift, st)
 
     def residual(x, mu, T, a):
@@ -1411,7 +1469,9 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
             out.append((p.shift, max(abs(p.shift), 1.0)))
         return out
 
-    branch = []
+    branch = Branch()
+    branch.fmap, branch.set_param, branch.solve = fmap, set_param, solve
+    branch.steps, branch.mu_ref = steps, mu_ref
     x, T, a = x0, steps, shift
     for mu in (mu0, mu0 + dmu):
         p = solve(x, mu, T, a)
@@ -1461,10 +1521,7 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
         # the secant in the unknowns (x, c_mu mu) of newton, c_mu = |x_p| / scale; along the state 0
         # (a base flow that is the reference state) there is none: mu is fixed, as without arclength
         if arclength and _np.linalg.norm(x_p) > 0:
-            scale = max(abs(b_.mu), abs(mu_ref))
-            dmu_ = (b_.mu - a_.mu) * float(_np.linalg.norm(x_p)) / scale
-            norm = float(_np.sqrt(_np.linalg.norm(b_.x - a_.x) ** 2 + dmu_ ** 2))
-            tangent = (scale, (b_.x - a_.x) / norm, dmu_ / norm)
+            tangent = _secant(a_, b_, x_p, mu_ref)
         try:
             p = solve(x_p, mu_p, T_p, s_p, tangent)
         except WindowTooLong as e:
@@ -1481,3 +1538,431 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
     set_param(branch[-1].mu)
     fmap.set_state(branch[-1].x)
     return branch
+
+
+# ----------------------------------------------------------------------
+# Symmetries of a state (as find_symmetries of DECS tools/symmetry_search.py)
+# ----------------------------------------------------------------------
+class Symmetry:
+    """A symmetry R of the states of ``fmap`` (:class:`FlowMap`): mirror about the centre planes of the axes
+    ``mirrors``, then shift by ``shifts[axis]`` cells. Call it on a state; give it to newton, stability and
+    continuation as ``symmetry``. ``distance``: how far R changes the state for which it was found."""
+
+    def __init__(self, fmap, mirrors=(), shifts=None, distance: float = 0.0):
+        self.fmap, self.mirrors, self.shifts = fmap, tuple(mirrors), dict(shifts or {})
+        self.distance = distance
+
+    def __call__(self, x):
+        for axis in self.mirrors:
+            x = self.fmap.reflect(x, axis, same_boundaries=len(self.mirrors) < 2)
+        for axis, a in self.shifts.items():
+            if a:
+                x = self.fmap.shift(x, a, axis)
+        return x
+
+    def __repr__(self):
+        does = [f"mirror {'xyz'[a]}" for a in self.mirrors]
+        does += [f"shift {'xyz'[axis]} by {a:g} cells" for axis, a in self.shifts.items() if a]
+        return f"Symmetry({', '.join(does)})"
+
+
+def _varying_size(fmap, x) -> float:
+    """|x| without the mean of every population over the cells: 0 for a uniform state."""
+    if isinstance(fmap, _RefinedFlowMap):
+        parts = [x[p.slice].reshape(-1, p.columns) for p in fmap._parts]
+    else:
+        parts = [p.reshape(-1, fmap._full[f].shape[-1])
+                 for f, p in zip(fmap.fields, _np.split(x, _np.cumsum(fmap._sizes)[:-1]))]
+    rest = sum(float(((p - p.mean(axis=0)) ** 2).sum()) for p in parts)
+    return float(_np.sqrt(rest)) or float(_np.linalg.norm(x))
+
+
+def _periodic_axes(fmap, x):
+    """The axes along which states can be shifted, and the number of cells along each."""
+    out = {}
+    for axis in range(fmap._geometry.ndim):
+        try:
+            fmap.shift(x, 1, axis)
+            out[axis] = fmap._geometry.shape[axis]
+        except ValueError:
+            pass
+    return out
+
+
+def _half_shifts(axes):
+    """No shift, and the shifts by half the length of every choice of the periodic axes."""
+    return [{a: axes[a] / 2 for a in some}
+            for k in range(len(axes) + 1) for some in _itertools.combinations(axes, k)]
+
+
+def _best_shift(fmap, x, y, axes):
+    """The shifts a (cells, one per axis of ``axes``) for which S(a) y is closest to x: the largest
+    value of sum_s x(s) y(s + a), from the Fourier modes along these axes."""
+    along, n = tuple(axes), list(axes.values())
+    spectrum = 0.0
+
+    def add(values):
+        nonlocal spectrum
+        other = tuple(a for a in range(values[0].ndim) if a not in along)
+        X, Y = (_np.fft.fftn(v, axes=along) for v in values)
+        spectrum = spectrum + (X.conj() * Y).sum(axis=other)
+    fields = []
+    fmap._per_field(x, lambda p, f: fields.append(p) or p)
+    fmap._per_field(y, lambda p, f: add((fields.pop(0), p)) or p)
+    spectrum[(0,) * len(n)] = 0  # the mean does not depend on a
+    waves = 2 * _np.pi * _np.array(_np.meshgrid(*[_np.fft.fftfreq(m) for m in n], indexing="ij")).reshape(len(n), -1)
+    on_cells = _np.fft.ifftn(spectrum).real
+    start = _np.unravel_index(int(on_cells.argmax()), on_cells.shape)
+    if on_cells.flat[0] >= on_cells[start] * (1 - 1e-12):  # no shift is better: a uniform direction
+        return dict.fromkeys(axes, 0.0)
+    best = _np.array(start, dtype=float)
+    for _ in range(20):  # Newton's method for the largest value, from the best whole cell
+        terms = spectrum.ravel() * _np.exp(1j * (best @ waves))
+        slope, curvature = -(waves * terms.imag).sum(axis=1), -(waves * terms.real) @ waves.T
+        step = _np.linalg.lstsq(curvature, slope, rcond=1e-10)[0]
+        best -= _np.clip(step, -0.5, 0.5)
+        if abs(step).max() < 1e-12:
+            break
+    best %= n
+    nearest = _np.round(2 * best) / 2  # a mirror plane on or between two cells
+    return {a: float(v) for a, v in zip(axes, _np.where(abs(best - nearest) < 1e-6, nearest, best) % n)}
+
+
+def find_symmetries(fmap, x, tol=1e-6):
+    """The symmetries of the state x, most exact first: a list of :class:`Symmetry`.
+
+    Every combination of mirrors of the axes is tried, each with the shift along the periodic axes
+    that brings the mirrored state closest to x, and the shifts by half the length of periodic axes.
+    One is listed if |R x - x| is below ``tol`` times |x| (x without its mean over the cells), and if
+    it is a symmetry of the flow too: one step from a mirrored state is the mirrored step. On a
+    refined grid only shifts by 0 and by half the length are tried. Symmetries that change the sign of a
+    scalar (hot and cold exchanged in convection) are not among them. The solver is left at the state x.
+
+    Example: a solution that was found without symmetries, converged again with them::
+
+        R = ecs.find_symmetries(fmap, eq.x)
+        eq = ecs.newton(fmap, eq.x, steps, symmetry=R[:2])
+    """
+    x = _np.asarray(_host(x), dtype=float)
+    size, axes = _varying_size(fmap, x), _periodic_axes(fmap, x)
+    halves = _half_shifts(axes)
+    noise = x + 1e-3 * size / _np.sqrt(x.size) * _np.random.default_rng(0).standard_normal(x.size)
+    after = fmap(noise, 1)
+    found = []
+    for k in range(fmap._geometry.ndim + 1):
+        for mirrors in _itertools.combinations(range(fmap._geometry.ndim), k):
+            try:
+                y = Symmetry(fmap, mirrors)(x)
+            except ValueError:  # the geometry has no such symmetry
+                continue
+            # along a mirrored axis any shift gives R R = 1, along the others only half the length
+            free = {} if isinstance(fmap, _RefinedFlowMap) else {a: n for a, n in axes.items() if a in mirrors}
+            for a in halves if mirrors else halves[1:]:
+                if free and any(b in free for b in a):
+                    continue
+                if free:
+                    a = {**a, **_best_shift(fmap, x, Symmetry(fmap, (), a)(y), free)}
+                R = Symmetry(fmap, mirrors, a)
+                R.distance = float(_np.linalg.norm(R(x) - x)) / size
+                # the flow: with whole cells, a shift by a part of a cell is exact for smooth states only
+                whole = Symmetry(fmap, mirrors, {b: round(v) for b, v in a.items()})
+                if R.distance < tol and _np.linalg.norm(fmap(whole(noise), 1) - whole(after)) < 1e-9 * _np.linalg.norm(x):
+                    found.append(R)
+    fmap.set_state(x)
+    return sorted(found, key=lambda R: R.distance)
+
+
+def symmetry_distance(fmap, x, y) -> float:
+    """How far the states x and y of ``fmap`` are apart: |R y - x| / |x| (x without its mean over the cells) for the
+    mirrors and shifts R that bring y closest to x: about 0 if y is a copy of x, so no new solution.
+    On a refined grid only shifts by 0 and by half the length are tried."""
+    x, y = (_np.asarray(_host(v), dtype=float) for v in (x, y))
+    axes, best = _periodic_axes(fmap, x), _np.inf
+    for k in range(fmap._geometry.ndim + 1):
+        for mirrors in _itertools.combinations(range(fmap._geometry.ndim), k):
+            try:
+                z = Symmetry(fmap, mirrors)(y)
+            except ValueError:
+                continue
+            refined = isinstance(fmap, _RefinedFlowMap)
+            for a in _half_shifts(axes) if refined or not axes else [_best_shift(fmap, x, z, axes)]:
+                best = min(best, float(_np.linalg.norm(Symmetry(fmap, (), a)(z) - x)))
+    return best / _varying_size(fmap, x)
+
+
+# ----------------------------------------------------------------------
+# Bifurcations along a branch, and the step to the new branch
+# ----------------------------------------------------------------------
+@dataclass
+class Bifurcation:
+    """A bifurcation on a branch, found by :func:`bifurcations`.
+
+    kind: ``"fold"`` (the branch turns back in the parameter), ``"pitchfork"`` (a steady mode that breaks
+    a symmetry of the state), ``"transcritical"`` (a steady mode that breaks none), ``"hopf"`` (a pair
+    of complex modes: a periodic orbit begins; on a branch of periodic orbits an orbit with a second
+    period) or ``"steady"`` (a steady mode, and no flow map to look for the symmetries)."""
+    kind: str
+    mu: float                    # the parameter there
+    x: _np.ndarray               # the state there
+    mode: _np.ndarray            # the critical mode, |mode| = 1; fold: the direction of the branch
+    growth_rate: complex         # of the mode at mu, per time step: real part about 0
+    bracket: tuple               # the parameters of the two points around it
+    steps: float                 # time of the flow map (orbits: their period)
+    period: float | None = None  # hopf: 2 pi / |Im growth_rate|, in time steps
+    shift: float | None = None   # travelling waves: the shift at mu
+
+
+def _overlaps(V, v):
+    """|<v_i, v>| of the columns v_i of V with v."""
+    return abs(V.conj().T @ v) / _np.maximum(_np.linalg.norm(V, axis=0) * _np.linalg.norm(v), 1e-300)
+
+
+def _rate_before(stability, mode):
+    """Growth rate that the modes of ``stability`` give for ``mode`` of a neighbouring point: the mean
+    over those that overlap with it, weighted with the overlap squared. None if nearly none does."""
+    w = _overlaps(stability.modes, mode) ** 2
+    k = len(w)
+    return None if w.sum() < 0.25 else complex((w * stability.growth_rate[:k]).sum() / w.sum())
+
+
+def _crossings(p, q, steps):
+    """Modes whose growth rate changes its sign between the points p and q of a branch:
+    [(rate at p, rate at q, mode at q)]; a pair of complex modes, or equal real modes, once."""
+    found = []
+    for k in range(q.stability.modes.shape[1]):
+        rate, mode = complex(q.stability.growth_rate[k]), q.stability.modes[:, k]
+        if rate.imag < 0 or q.stability.residual[k] > 1e-3:
+            continue
+        before = _rate_before(p.stability, mode)
+        if before is None or before.real * rate.real >= 0:
+            continue
+        if max(abs(before.real), abs(rate.real)) * steps < 1e-6:  # neutral: a shift, the phase of an orbit
+            continue
+        if any(abs(rate - r) * steps < 1e-4 for _, r, _ in found):
+            continue
+        found.append((before, rate, mode))
+    return found
+
+
+def _between(p, q, f):
+    """State, parameter, period and shift at the fraction f of the way from point p to q."""
+    line = lambda a, b: None if a is None else a + f * (b - a)
+    return line(p.x, q.x), line(p.mu, q.mu), line(p.period, q.period), line(p.shift, q.shift)
+
+
+def _steady_kind(fmap, x, mode):
+    """"pitchfork" if the real mode breaks a symmetry of x, else "transcritical"."""
+    if not hasattr(fmap, "_geometry"):
+        return "steady"
+    size = _np.linalg.norm(mode)
+    symmetries = find_symmetries(fmap, x)
+    for axis, n in _periodic_axes(fmap, x).items():  # x uniform along an axis: any shift is a symmetry
+        if _np.linalg.norm(fmap.shift(x, 1, axis) - x) < 1e-6 * _varying_size(fmap, x):
+            symmetries += [Symmetry(fmap, (), {axis: n / k}) for k in (2, 3)]
+    broken = any(_np.linalg.norm(R(mode) - mode) > 1e-3 * size for R in symmetries)
+    return "pitchfork" if broken else "transcritical"
+
+
+def _refine_crossing(branch, p, q, crossing, tol, max_iter):
+    """Points between p and q until the parameter of the crossing is known to ``tol``."""
+    before, rate, mode = crossing
+    ends = [(p, before), (q, rate)]
+    f = before.real / (before.real - rate.real)
+    mu_last = None
+    for _ in range(max_iter):
+        (a, ra), (b, rb) = ends
+        x, mu, T, s = _between(a, b, f)
+        if mu_last is not None and abs(mu - mu_last) <= tol * abs(mu):
+            break
+        mu_last = mu
+        new = branch.solve(x, mu, branch.steps if T is None else T, 0.0 if s is None else s, None, [mode])
+        if new is None or new.stability is None:
+            logger.warning(f"bifurcations: Newton failed at mu = {mu:.6g}; the place is that of the line "
+                           "between the neighbouring points")
+            break
+        w = _overlaps(new.stability.modes, mode)
+        k = int(w.argmax())
+        if w[k] < 0.5:  # equal modes turn in their plane: the one with the nearest rate
+            line = ra + f * (rb - ra)
+            k = int(abs(new.stability.growth_rate[:len(w)] - line).argmin())
+        r, mode = complex(new.stability.growth_rate[k]), new.stability.modes[:, k]
+        side = 0 if r.real * ra.real > 0 else 1
+        ends[side] = (new, r)
+        (_, ra), (_, rb) = ends
+        f = min(max(ra.real / (ra.real - rb.real), 0.0), 1.0)
+    return ends, f, mode
+
+
+def _parabola(points, mu_ref):
+    """The turning point of the parabola mu(s) through three points of a branch, s their distance along
+    it: (x, mu, period, shift, dx/ds)."""
+    d = [_np.hypot(_np.linalg.norm(b.x - a.x) / max(_np.linalg.norm(a.x), 1e-12),
+                   (b.mu - a.mu) / max(abs(b.mu), abs(mu_ref))) for a, b in zip(points, points[1:])]
+    s = _np.array([0.0, d[0], d[0] + d[1]])
+    c = _np.polyfit(s, [p.mu for p in points], 2)
+    at = -c[1] / (2 * c[0])
+    weight = lambda t: [_np.prod([(t - s[j]) / (s[i] - s[j]) for j in range(3) if j != i]) for i in range(3)]
+    slope = [sum(_np.prod([(at - s[m]) for m in range(3) if m not in (i, j)]) for j in range(3) if j != i)
+             / _np.prod([s[i] - s[j] for j in range(3) if j != i]) for i in range(3)]
+    mix = lambda w, v: None if v[0] is None else sum(a * b for a, b in zip(w, v))
+    w = weight(at)
+    return (mix(w, [p.x for p in points]), float(_np.polyval(c, at)), mix(w, [p.period for p in points]),
+            mix(w, [p.shift for p in points]), mix(slope, [p.x for p in points]), at, s)
+
+
+def _refine_fold(branch, points, tol, max_iter):
+    """Points beside the turning point until its parameter is known to ``tol``; the three nearest."""
+    mu_last = None
+    for _ in range(max_iter):
+        x, mu, T, a, _, at, s = _parabola(points, branch.mu_ref)
+        if mu_last is not None and abs(mu - mu_last) <= tol * abs(mu):
+            break
+        mu_last = mu
+        new = branch.solve(x, mu, branch.steps if T is None else T, 0.0 if a is None else a,
+                           _secant(points[0], points[2], x, branch.mu_ref))
+        if new is None:
+            logger.warning(f"bifurcations: Newton failed at the fold near mu = {mu:.6g}; its place is that "
+                           "of the parabola through three points")
+            break
+        four = points[:1] + ([new, points[1]] if at < s[1] else [points[1], new]) + points[2:]
+        turn = [(four[1].mu - four[0].mu) * (four[2].mu - four[1].mu) < 0,
+                (four[2].mu - four[1].mu) * (four[3].mu - four[2].mu) < 0]
+        if not any(turn) or _np.linalg.norm(new.x - points[1].x) < 1e-9 * _np.linalg.norm(new.x):
+            break
+        points = four[:3] if turn[0] else four[1:]
+    return points
+
+
+def bifurcations(branch, refine=True, tol=1e-4, max_iter=8) -> list:
+    """Bifurcations along a branch of :func:`continuation`, a list of :class:`Bifurcation`.
+
+    A fold is where the parameter turns back (``arclength=True``). The others are where the growth rate
+    of a mode changes its sign, so the branch needs ``compute_stability=True``. A mode is followed from
+    point to point by its shape, not by its place in the list. The stability must contain the critical
+    mode at both points: give ``stability_kw`` enough ``nmodes`` and ``nconv``, or a ``symmetry`` that leaves
+    only the modes looked for.
+
+    refine: compute more points, each with Newton and Arnoldi, until the parameter of the bifurcation
+    changes by less than ``tol`` times its value, at most ``max_iter``. False, or for a plain list of
+    points: the straight line (fold: the parabola) between the points that are there.
+
+    Growth rates of shifts and of the phase of an orbit are zero along the whole branch and are not
+    reported; the smallest growth that counts is 1e-6 per flow map.
+
+    Example::
+
+        branch = ecs.continuation(fmap, set_ra, x0, 1600.0, 50.0, steps, mu_end=1900.0, compute_stability=True)
+        for b in ecs.bifurcations(branch):
+            print(b.kind, b.mu)
+    """
+    refine = refine and getattr(branch, "solve", None) is not None
+    fmap, steps = getattr(branch, "fmap", None), getattr(branch, "steps", 1)
+    mu_ref = getattr(branch, "mu_ref", 1.0)
+    points, out, folds = list(branch), [], set()
+    for i in range(1, len(points) - 1):
+        three = points[i - 1:i + 2]
+        if (three[1].mu - three[0].mu) * (three[2].mu - three[1].mu) >= 0:
+            continue
+        folds |= {i - 1, i}
+        bracket = (three[0].mu, three[2].mu)
+        if refine:
+            three = _refine_fold(branch, three, tol, max_iter)
+        x, mu, T, a, along, _, _ = _parabola(three, mu_ref)
+        out.append((i - 0.5, Bifurcation("fold", mu, x, along / _np.linalg.norm(along), 0j, bracket,
+                                         steps if T is None else T, shift=a)))
+    for i, (p, q) in enumerate(zip(points, points[1:])):
+        if p.stability is None or q.stability is None:
+            continue
+        T = steps if p.period is None else p.period
+        crossings = _crossings(p, q, T)
+        changed = [int((s.growth_rate.real * T > 1e-6).sum()) for s in (p.stability, q.stability)]
+        if changed[0] != changed[1] and not crossings:
+            logger.warning(f"bifurcations: {changed[0]} unstable modes at mu = {p.mu:.6g} and {changed[1]} at "
+                           f"{q.mu:.6g}, but no mode that belongs to both: smaller steps of the branch, or "
+                           "more nmodes in stability_kw")
+        steady = [c for c in crossings if abs(c[1].imag) * T < 1e-3]
+        if i in folds and steady:  # the mode of the fold itself is not a second bifurcation
+            crossings.remove(steady[0])
+        for c in crossings:
+            ends, f, mode = ((p, c[0]), (q, c[1])), c[0].real / (c[0].real - c[1].real), c[2]
+            if refine:
+                ends, f, mode = _refine_crossing(branch, p, q, c, tol, max_iter)
+            x, mu, period, a = _between(ends[0][0], ends[1][0], f)
+            rate = ends[0][1] + f * (ends[1][1] - ends[0][1])
+            real = abs(c[1].imag) * T < 1e-3
+            mode = mode / _np.linalg.norm(mode)
+            if real:  # real up to a factor
+                mode = (mode * _np.exp(-1j * _np.angle(mode[abs(mode).argmax()]))).real
+            kind = "hopf" if not real else "steady" if fmap is None else _steady_kind(fmap, x, mode)
+            out.append((i, Bifurcation(kind, mu, x, mode, rate, (p.mu, q.mu), steps if period is None else period,
+                                       None if real else 2 * _np.pi / abs(rate.imag), a)))
+    if refine:  # leave the solver where the branch ended, as continuation() does
+        branch.set_param(points[-1].mu)
+        fmap.set_state(points[-1].x)
+    return [b for _, b in sorted(out, key=lambda b: b[0])]
+
+
+def switch_branch(fmap, set_param, bifurcation, steps=None, amplitude=1e-3, change=0.01, search_shift=None,
+                  **newton_kw) -> BranchPoint:
+    """First point of the branch that begins at a pitchfork, transcritical or Hopf bifurcation.
+
+    The search starts at the state of the bifurcation plus a small step along its critical mode, as
+    ``branch_guesses`` of DECS. Newton then keeps the size of this step and finds the parameter
+    together with the state, so it cannot fall back to the old branch, and it does not matter to which side
+    the new branch goes. The step is raised, at most doubled each time, until the parameter has changed by
+    ``change`` times its value.
+
+    fmap, set_param: as for :func:`continuation`. bifurcation: one of :func:`bifurcations`. steps: time of the flow map, default that of the
+    bifurcation; at a Hopf bifurcation the period is found too, from ``bifurcation.period``.
+    amplitude: the first step, relative to |x|; negative: to the other side, which for a pitchfork
+    gives the mirrored solution. search_shift: the axis along which the new state travels, its shift is then
+    found too (see :func:`newton`). Other keywords go to :func:`newton`; a ``symmetry`` that the mode
+    keeps removes the free place of the new pattern along a periodic axis.
+
+    Returns the :class:`BranchPoint`. Go on from it with :func:`continuation`, away from the bifurcation::
+
+        p = ecs.switch_branch(fmap, set_ra, b)
+        new = ecs.continuation(fmap, set_ra, p.x, p.mu, p.mu - b.mu, steps)
+    """
+    b = bifurcation
+    if b.kind == "fold":
+        raise ValueError("switch_branch: no other branch begins at a fold; continuation(..., arclength=True) "
+                         "follows this one around it")
+    hopf = b.kind == "hopf"
+    if hopf and b.steps != int(b.steps):
+        raise NotImplementedError("switch_branch: the branch is one of periodic orbits; the orbits with a second "
+                                  "period that begin here are not searched")
+    w = _onto(newton_kw.get("symmetry"), fmap)(_np.real(b.mode))
+    if _np.linalg.norm(w) < 1e-3 * _np.linalg.norm(_np.real(b.mode)):
+        raise ValueError("switch_branch: the critical mode breaks the symmetry given, the new branch does not have it")
+    w = w / _np.linalg.norm(w)
+    size, scale = float(_np.linalg.norm(b.x)), max(abs(b.mu), 1e-300)
+    T, a = (b.period if hopf else b.steps if steps is None else steps), b.shift or 0.0
+    last = None
+    while abs(amplitude) < 0.5:
+        if last is None:
+            x, mu = b.x + amplitude * size * w, b.mu
+        else:  # the change of the state grows with the step, that of the parameter with its square
+            x, mu = b.x + factor * (last.x - b.x), b.mu + factor**2 * (last.mu - b.mu)
+        r = newton(fmap, x, T, search_period=hopf, search_shift=search_shift, shift=a,
+                   arclength=(set_param, mu, scale, w, 0.0), **newton_kw)
+        logger.info(f"switch_branch: step {amplitude:.1e} |x|, mu = {r.param:.6g}, residual {r.residual:.2e}, "
+                    f"{'converged' if r.success else 'failed'}")
+        if not r.success:
+            if last is not None:
+                logger.warning(f"switch_branch: Newton failed for the step {amplitude:.1e} |x|; the point returned is at "
+                               f"mu = {last.mu:.6g}, closer to the bifurcation than asked for")
+            break
+        last = BranchPoint(r.param, r.x, r.residual, r.period, r.shift)
+        T, a = (r.period if hopf else T), r.shift or 0.0
+        done = abs(last.mu - b.mu) / (change * scale)
+        if done >= 1:
+            break
+        factor = min(2.0, (1.2 / max(done, 1e-300)) ** 0.5)
+        amplitude *= factor
+    if last is None:
+        raise RuntimeError(f"switch_branch: Newton failed beside the bifurcation at mu = {b.mu:.6g}, residual "
+                           f"{r.residual:.2e}; try another amplitude")
+    set_param(last.mu)
+    fmap.set_state(last.x)
+    return last
