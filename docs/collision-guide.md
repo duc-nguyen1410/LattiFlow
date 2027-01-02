@@ -383,6 +383,16 @@ $m = M f$ and relaxes each moment at its own rate. LattiFlow uses the
 orthogonal bases of Lallemand & Luo (2000) for D2Q9 and d'Humières et al.
 (2002) for D3Q19.
 
+```{image} pictures/mrt_moments.png
+:alt: Nine small squares, one for each moment of D2Q9, with the weight of each of the nine directions. They form four groups: density and momentum, shear stress, energy flux, energy. A table below gives the rate of each group: BGK uses 1/tau for all, TRT takes the rate of the energy flux from Lambda, and MRT also has fixed rates of 1.64 and 1.54 for the energy.
+:width: 100%
+:target: _images/mrt_moments.png
+```
+
+*Above: the nine moments of D2Q9. Each square shows the nine directions of a cell, the population at rest in the middle, and the
+number with which a population counts in this moment. Below: the rate of each group in the three models. MRT differs from TRT only
+in the last column (§4.4). Click the picture to enlarge it.*
+
 ### 4.1 The matrices
 
 Row $k$ of $M$ is a polynomial $m_k(\mathbf c_i)$ (`MrtBasis<S>::m(k, i)`)

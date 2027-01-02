@@ -4358,6 +4358,44 @@ def drop_pressure():
     say(px + size(t)[0] + 0.12, 0.52, "is the input σ; the solver computes the force in the layer from it.", GREY, 10.5)
 
 
+@picture(5.25)
+def mrt_moments():
+    """MRT: the nine moments of D2Q9 as weights on the nine directions, and the rate of each group in BGK, TRT and MRT (collision guide)."""
+    band(0.15, 5.10, "MRT: nine numbers become nine moments, and each group of moments has its own rate")
+    cx, cy = np.meshgrid((-1, 0, 1), (-1, 0, 1), indexing="ij")
+    c2 = cx ** 2 + cy ** 2
+    groups = (("density and momentum", SLATE, ((r"$\rho$", 1 + 0 * cx), (r"$j_x$", cx), (r"$j_y$", cy)), ("kept", "kept", "kept")),
+              ("shear stress", BLUE, ((r"$p_{xx}$", cx ** 2 - cy ** 2), (r"$p_{xy}$", cx * cy)), ("1/τ", "1/τ", "1/τ")),
+              ("energy flux", AMBER, ((r"$q_x$", (3 * c2 - 5) * cx), (r"$q_y$", (3 * c2 - 5) * cy)), ("1/τ", "from Λ", "from Λ")),
+              ("energy", GREEN, ((r"$e$", 3 * c2 - 4), (r"$\varepsilon$", 4 - 21 * c2 // 2 + 9 * c2 ** 2 // 2)),
+               ("1/τ", "1/τ", "1.64 and 1.54")))
+    d, x, y0 = 0.285, 1.62, 3.10                           # side of a square, left edge, lower edge of the patterns
+    rows = (("BGK", 2.02), ("TRT", 1.62), ("MRT", 1.22))
+    for name, y in rows:
+        say(0.50, y, name, INK, 12, weight="bold")
+        ax.plot([0.50, 11.52], [y + 0.20, y + 0.20], color=tint(SLATE, 0.35), lw=0.8, zorder=2)
+    say(0.50, y0 + 1.5 * d, "weight of each\ndirection", GREY, 10.5, linespacing=1.3)
+    say(0.50, 2.42, "rate", GREY, 10.5)
+    for title, colour, moments, rates in groups:
+        x_start = x
+        for name, m in moments:
+            for a, b in np.ndindex(3, 3):
+                v = int(m[a, b])
+                fill = tint(colour, 0.20 + 0.45 * v / m.max()) if v > 0 else tint(SLATE, 0.16 + 0.22 * v / m.min()) if v < 0 else "white"
+                ax.add_patch(Rectangle((x + a * d, y0 + b * d), d, d, fc=fill, ec="white" if v else tint(SLATE, 0.25), lw=1.0, zorder=3 + (v != 0)))
+                say(x + (a + 0.5) * d, y0 + (b + 0.5) * d, str(v).replace("-", "−"), INK if v else GREY, 10, ha="center", zorder=6)
+            say(x + 1.5 * d, y0 - 0.23, name, fs=14, ha="center")
+            x += 3 * d + 0.14
+        xm = (x_start + x - 0.14) / 2
+        say(xm, y0 + 3 * d + 0.27, title, colour, 11.5, ha="center", weight="bold")
+        for (_, y), rate in zip(rows, rates):
+            other = rate in ("from Λ", "1.64 and 1.54")
+            say(xm, y, rate, colour if other else INK if rate != "kept" else GREY, 11.5, ha="center", weight="bold" if other else "normal")
+        x += 0.36
+    say(0.50, 0.62, "1/τ sets the viscosity, Λ places the wall. In 3D (D3Q19) there are 19 moments in the same four groups, with fixed rates 1.19 and 1.4.",
+        GREY, 10.5)
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]
