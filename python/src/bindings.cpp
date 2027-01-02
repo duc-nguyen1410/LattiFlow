@@ -729,6 +729,7 @@ NB_MODULE(_core, m) {
               const FlatIn<double>& field) {
              p.s().set_scalar_source(s, {rate, velocity, to_vector(field)});
            })
+      .def("set_scalar_source_rate", [](PySolver& p, int s, double rate) { p.s().set_scalar_source_rate(s, rate); })
       .def("set_reaction",
            [](PySolver& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
              p.s().set_reaction(s, {op, value});
@@ -1612,6 +1613,7 @@ NB_MODULE(_core, m) {
                  s, lattiflow::RefinedScalarSource{rate, velocity, refined_field(p.s(), field)});
            },
            "s"_a, "rate"_a, "velocity"_a, "field"_a.none())
+      .def("set_scalar_source_rate", [](PyRefined& p, int s, double rate) { p.s().set_scalar_source_rate(s, rate); })
       // velocity_field: None, a function returning dim * n values, or a flat
       // (dim, nx, ny, nz) array. scalar_fields: one entry (as `field`) per scalar.
       .def("set_sponge",

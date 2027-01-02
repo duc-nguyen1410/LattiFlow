@@ -170,13 +170,14 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_adaptive_refinement(const Adapti
           std::to_string(found) + " or make these blocks coarser");
     levels.push_back(given >= 0 ? given : std::max(r.max_level, found));
   }
-  if (follow_.rule.every == 0) {  // the first call: these blocks stay, those in `keep` as they are
+  const bool first = follow_.rule.every == 0;
+  {  // the first call: these blocks stay; every call: those in `keep` stay as they are now
     std::vector<BlockKey> keep;
     shapes_at_rest(r, keep);
     for (int L = 0; L < num_levels(); ++L)
       for (const auto& c : levels_[L].coords) {
         const BlockKey k = {L, c[0], c[1], c[2]};
-        if (L > 0) follow_.base.push_back(k);
+        if (first && L > 0) follow_.base.push_back(k);
         const double size = std::ldexp(double(B), -L);
         for (const RefineBox& box : r.keep) {
           bool over = true;

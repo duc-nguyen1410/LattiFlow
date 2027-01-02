@@ -505,8 +505,8 @@ void KokkosSolver<S, Exec, Real>::ibm_forcing(const ForcingT& F) {
     }
   }
   Kokkos::deep_copy(ib_state_, ib_state_host_);
-  for (auto& f : ib_field_) Kokkos::deep_copy(f, Real(0));
-  Kokkos::deep_copy(ib_force_, 0.0);
+  for (auto& f : ib_field_) Kokkos::deep_copy(Exec(), f, Real(0));  // with Exec(): no fence
+  Kokkos::deep_copy(Exec(), ib_force_, 0.0);
   // moments without the IBM force in a box around each body
   ForcingT other = F;
   other.ibm = false;
@@ -545,7 +545,14 @@ void KokkosSolver<S, Exec, Real>::ibm_move() {
   Kokkos::parallel_for("lattiflow::ibm_move", Kokkos::RangePolicy<Exec>(0, int(ib_pos_.extent(0))),
                        IbmMove<MView, IView, BView>{ib_pos_, ib_body_, ib_state_});
   for (auto& b : ibm_)
-    for (int a = 0; a < 3; ++a) b.s.c[a] += b.s.V[a];
+    for (int a = 0; a < 3; ++a) {
+      b.s.c[a] += b.s.V[a];
+      if (!(std::abs(b.s.c[a]) < 1e8))  // also NaN
+        throw std::runtime_error("lattiflow::Solver::run: the position of the immersed body " +
+                                 std::to_string(int(b.id)) +
+                                 " is not finite any more: the run or the motion of the body is "
+                                 "unstable (light spring-mounted bodies: docs/methods.md 13.1)");
+    }
   for (auto& b : ibm_)
     if (b.spring) own_velocity(b);
 }
@@ -555,7 +562,7 @@ void KokkosSolver<S, Exec, Real>::spring_step() {
   if (ib_unit_[0].extent(0) == 0)
     for (auto& f : ib_unit_) f = CView("lattiflow::ibm_unit_field", cfg_.nx, cfg_.ny, cfg_.nz);
   const auto clear = [&] {
-    for (auto& f : ib_unit_) Kokkos::deep_copy(f, Real(0));
+    for (auto& f : ib_unit_) Kokkos::deep_copy(Exec(), f, Real(0));
   };
   std::vector<SpringInStep<MView>> springs;
   for (std::size_t b = 0; b < ibm_.size(); ++b)

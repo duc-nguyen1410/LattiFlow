@@ -879,6 +879,11 @@ class Solver {
   // (docs/algorithms/scalar.md). The value does not jump when the source
   // changes. Not part of a checkpoint: set it again before load_checkpoint().
   virtual void set_scalar_source(int s, const ScalarSource& source) = 0;
+  // Changes ScalarSource::rate alone; the velocity term and the field stay as they are and are not
+  // sent again. For a rate that changes in every step.
+  virtual void set_scalar_source_rate(int /*s*/, double /*rate*/) {
+    throw std::logic_error("lattiflow::set_scalar_source_rate: needs the Solver on one device");
+  }
   // Reaction of scalar s: the source R(C_0, C_1, ..., x, y, z) per time step (Formula above), added to
   // set_scalar_source(); an empty Formula removes it. Second order in time, evaluated with the values of
   // the step itself (docs/algorithms/scalar.md), so a run holds no history of it. The value does not

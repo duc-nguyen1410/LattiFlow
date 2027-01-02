@@ -315,6 +315,7 @@ class RefinedSolver {
   // set them again before load_checkpoint(). A sponge cannot be combined with
   // immersed (IBM) bodies yet: run() throws.
   virtual void set_scalar_source(int s, const RefinedScalarSource& source) = 0;
+  virtual void set_scalar_source_rate(int s, double rate) = 0;  // as Solver::set_scalar_source_rate
   virtual void set_sponge(const RefinedSponge& sponge) = 0;
   // Solver::set_rotation_profile on every level, after build(): a Coriolis parameter that
   // differs from plane to plane of the z axis, F = -rho Omega(z) x u, with or without a sponge

@@ -333,6 +333,7 @@ class KokkosSolver final
 
   // ---- scalar source terms and sponge layers ----------------------------------
   void set_scalar_source(int s, const ScalarSource& src) override;
+  void set_scalar_source_rate(int s, double rate) override;
 
   void set_scalar_source_formula(int s, const Formula& source) override;
 

@@ -457,6 +457,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // the fields are evaluated at the cell centres of every level, the rates
   // stored times 2^-L.
   void set_scalar_source(int s, const RefinedScalarSource& src) override;
+  void set_scalar_source_rate(int s, double rate) override;
 
   void set_scalar_source_formula(int s, const Formula& source) override;
 

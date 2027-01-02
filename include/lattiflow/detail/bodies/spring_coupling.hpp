@@ -287,7 +287,7 @@ void spring_coupling(const MomView& mom, const CView (&f)[3], const CView (&unit
     if (!any) continue;
     MView& F_m = unit_force[way];
     if (F_m.extent(0) != pos.extent(0)) F_m = MView("lattiflow::spring_unit_force", pos.extent(0));
-    Kokkos::deep_copy(F_m, 0.0);
+    Kokkos::deep_copy(Exec(), F_m, 0.0);
     clear_unit();
     Kokkos::deep_copy(state, state_host);
     for (int it = 0; it < kIbmIterations; ++it) {

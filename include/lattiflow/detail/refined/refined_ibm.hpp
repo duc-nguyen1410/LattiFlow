@@ -414,7 +414,7 @@ class RefinedIbm {
   void clear_field() {
     for (LevelData& l : lev_)
       for (auto& f : l.field)
-        if (f.data() != nullptr) Kokkos::deep_copy(f, 0);
+        if (f.data() != nullptr) Kokkos::deep_copy(Exec(), f, 0);  // with Exec(): no fence
   }
 
   void set_motion(CellId id, std::array<double, 3> v, std::array<double, 3> w) {
@@ -650,7 +650,7 @@ class RefinedIbm {
       l.state_host(b.local) = b.s;
     }
     Kokkos::deep_copy(l.state, l.state_host);
-    Kokkos::deep_copy(l.force, 0.0);
+    Kokkos::deep_copy(Exec(), l.force, 0.0);
     const Loc loc = locator(L);
     using Moments =
         BlockIbmMoments<S, B, FView, FlagView, NbrView, ScalarsT, Loc, FView, CView, Real, Src>;
@@ -799,7 +799,7 @@ class RefinedIbm {
     if (int(l.unit[0].extent(1)) != l.nblocks + 1)
       for (auto& f : l.unit) f = CView("lattiflow::refined_ibm_unit_field", Shape::cells, l.nblocks + 1);
     const auto clear = [&] {
-      for (auto& f : l.unit) Kokkos::deep_copy(f, Real(0));
+      for (auto& f : l.unit) Kokkos::deep_copy(Exec(), f, Real(0));
     };
     std::vector<SpringInStep<MView>> springs;
     std::vector<int> who;

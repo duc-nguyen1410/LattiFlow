@@ -49,6 +49,17 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_source(int s, const Refin
 }
 
 template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_source_rate(int s, double rate) {
+  info(s, "set_scalar_source_rate");
+  require_built("set_scalar_source_rate");
+  std::vector<SrcT> before;
+  for (int L = 0; L < num_levels(); ++L) before.push_back(sources(L));
+  scalars_[s].rate = rate;
+  for (int L = 0; L < num_levels(); ++L) shift_source(L, s, before[L], sources(L));
+  Kokkos::fence();
+}
+
+template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_source_formula(int s, const Formula& source) {
   if (info(s, "set_scalar_source_formula").fv)
     throw std::logic_error("lattiflow::set_scalar_source_formula: finite-volume scalars "

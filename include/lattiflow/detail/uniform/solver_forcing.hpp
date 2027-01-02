@@ -51,6 +51,16 @@ void KokkosSolver<S, Exec, Real>::set_scalar_source(int s, const ScalarSource& s
 }
 
 template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::set_scalar_source_rate(int s, double rate) {
+  ScalarField& sc = field(s, "set_scalar_source_rate");
+  const ScalarSourcesT before = sources();
+  if (!before.on[s]) refresh_value(s);
+  sc.rate = rate;
+  shift_source(s, before, sources());
+  Kokkos::fence();
+}
+
+template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_scalar_source_formula(int s, const Formula& source) {
   ScalarField& sc = field(s, "set_scalar_source_formula");
   if (sc.fv)
