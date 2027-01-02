@@ -296,8 +296,8 @@ def test_a_flow_that_is_not_finite_stops_with_a_message():
     s = box()
     z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=0.5, permeability=4.0, velocity=(0.01, 0.0))
     s.run(2)
-    rho = np.ones(s.shape)
-    rho[28:33, 30:35] = np.nan
-    s.set_fields(rho, np.zeros((2,) + s.shape))
+    u = np.zeros((2,) + s.shape)
+    u[0, 28:33, 30:35] = 1e200  # its square is infinite; NaN itself is refused by set_fields()
+    s.set_fields(np.ones(s.shape), u)
     with pytest.raises(RuntimeError, match="is not finite any more"):
         s.run(2)
