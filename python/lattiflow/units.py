@@ -3321,7 +3321,8 @@ class Simulation:
                 raise ValueError("a formula is evaluated in every step: every= is for a function without it")
             formula, field = record(formula, None, None, [], self._formula_inputs()[1], dt, "source",
                                     {"t": ("Time", dt)}), None
-        timed = callable(rate) or callable(field) and self._takes_time(field, "source field")
+        changes = callable(field) and self._takes_time(field, "source field")  # the field, with time
+        timed = callable(rate) or changes
         parts = (["uniform rate, a function of time"] if callable(rate)
                  else [f"uniform rate {float(rate):g}"] if rate else []) \
             + ([f"velocity term {tuple(float(c) for c in g)}"] if _np.any(g) else []) \
@@ -3336,12 +3337,12 @@ class Simulation:
 
         def update(step, k):
             t, f = (step + k / 2) * dt, values  # the middle of the steps
-            if sent and step > 0 and callable(rate) and not callable(f) and self.solver._sources.get(i):
+            if sent and step > 0 and callable(rate) and not changes and self.solver._sources.get(i):
                 self.solver._set_source_rate(i, float(rate(t)) * dt)
                 return
             if callable(f):
                 f = self._cell_function(
-                    (lambda *x: field(*x, t)) if self._takes_time(field, "source field") else field, dt)
+                    (lambda *x: field(*x, t)) if changes else field, dt)
                 f = f if self._refined else self._on_solver_cells(f)
             # g . u: u in lattice units is u dt/dx, and the term is per step (times dt)
             self.solver.set_scalar_source(i, rate=float(rate(t) if callable(rate) else rate) * dt,
@@ -4115,7 +4116,9 @@ class Simulation:
         -------
         dict
             ``objective``: J. ``gradient``: dJ/d(rate) per cell, shape ``shape``, for a drag
-            ``-rate * u`` with the rate in 1/s (``sim.solver.set_brinkman(rate * sim.units.dt)``).
+            ``-rate * u`` with the rate in 1/s. :meth:`Solver.set_brinkman` takes ``rate * sim.units.dt`` on the
+            grid of the solver, which has one more cell at each side that is not periodic: with
+            boundaries on all sides ``sim.solver.set_brinkman(np.pad(rate * sim.units.dt, 1))``.
             ``boundary_gradient``: shape (256, 4), for the boundary with the number i
             ``[i, :3]`` dJ/d(velocity, m/s) and ``[i, 3]`` dJ/d(pressure, Pa). Steady with scalars
             also ``diffusivity_gradient``, dJ/d(diffusivity, m²/s) per cell, shape

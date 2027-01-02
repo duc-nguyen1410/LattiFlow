@@ -152,6 +152,8 @@ def test_run_stops_near_a_wall_and_near_a_body():
     with pytest.raises(RuntimeError, match="within about two cells of a wall"):
         sim.run(time=10.0)
     assert 0.5 < sim.body_position(ball)[1] < 0.8  # the surface about two cells of 0.1 above the wall
+    times = sim.body_history(ball)["time"]          # the steps before the error count
+    assert times[0] == pytest.approx(sim.units.dt) and times[-1] == pytest.approx(sim.time)
 
     sim = lf.Simulation(periodic=(True, True), **kw)
     sim.set_gravity((0, -3.0))

@@ -1,4 +1,4 @@
-"""Objectives for the discrete adjoint (docs/algorithms/adjoint.md).
+r"""Objectives for the discrete adjoint (docs/algorithms/adjoint.md).
 
 An :class:`Objective` is a sum of optional terms over the fluid cells, with
 rho and u the density and velocity the collision uses::

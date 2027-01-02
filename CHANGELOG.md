@@ -46,6 +46,8 @@ All notable changes to LattiFlow are listed here. The format follows
 
 - Adaptive refinement: a boundary that becomes an outlet during a run keeps its level beside it, as one made before the run does.
 - An immersed body whose position is no longer finite stops the run with an error that names the body. Before, the run went on with NaN.
+- A run that stops with an error, for example because a body nears a wall, counts the steps before it: `sim.time` and the times of
+  `body_history` are right afterwards (known issue 69).
 - Inputs that are NaN or infinite are refused with an error that names the input: velocities, density, scalars, sources, buoyancy.
 - A source whose strength changes in time (`set_scalar_source` with a function of time) sends only its rate after the first step, not the
   whole field, and clearing the force field of bodies no longer waits for the GPU.

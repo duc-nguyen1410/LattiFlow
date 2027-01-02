@@ -973,12 +973,17 @@ class KokkosSolver final
     if (steps > 0) find_area_flux();
     if (steps > 0 && !flat_ice_.empty()) check_flat_ice("run"), find_flat_ice();
     run_end_ = flow_step_ + steps;
-    if (ice_.on)
-      advance_ice(steps);
-    else if (any_fv())
-      advance_fv(steps);
-    else
-      advance_flow(steps);
+    try {
+      if (ice_.on)
+        advance_ice(steps);
+      else if (any_fv())
+        advance_fv(steps);
+      else
+        advance_flow(steps);
+    } catch (...) {  // a body at a wall, for example: the steps before it count
+      time_step_ = flow_step_;
+      throw;
+    }
     fluxes_.on[0] = false;
   }
 

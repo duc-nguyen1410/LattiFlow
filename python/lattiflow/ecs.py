@@ -1613,8 +1613,6 @@ def _best_shift(fmap, x, y, axes):
     waves = 2 * _np.pi * _np.array(_np.meshgrid(*[_np.fft.fftfreq(m) for m in n], indexing="ij")).reshape(len(n), -1)
     on_cells = _np.fft.ifftn(spectrum).real
     start = _np.unravel_index(int(on_cells.argmax()), on_cells.shape)
-    if on_cells.flat[0] >= on_cells[start] * (1 - 1e-12):  # no shift is better: a uniform direction
-        return dict.fromkeys(axes, 0.0)
     best = _np.array(start, dtype=float)
     for _ in range(20):  # Newton's method for the largest value, from the best whole cell
         terms = spectrum.ravel() * _np.exp(1j * (best @ waves))
@@ -1623,6 +1621,9 @@ def _best_shift(fmap, x, y, axes):
         best -= _np.clip(step, -0.5, 0.5)
         if abs(step).max() < 1e-12:
             break
+    value = lambda a: float((spectrum.ravel() * _np.exp(1j * (a @ waves))).real.sum())
+    if value(_np.zeros(len(n))) >= value(best) * (1 - 1e-12):  # no shift is better: a uniform direction
+        return dict.fromkeys(axes, 0.0)
     best %= n
     nearest = _np.round(2 * best) / 2  # a mirror plane on or between two cells
     return {a: float(v) for a, v in zip(axes, _np.where(abs(best - nearest) < 1e-6, nearest, best) % n)}

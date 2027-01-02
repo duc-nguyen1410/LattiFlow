@@ -189,8 +189,13 @@ def test_symmetries_of_a_state():
     R = next(R for R in found if R.mirrors == (0,))
     assert R.shifts[0] == pytest.approx(16 - 2 * 5.25, abs=1e-6)    # the mirror of the grid is at x = 8
     assert "mirror x" in repr(R) and R.distance < 1e-6
-    shifted = fmap.shift(fmap.state(), 3.3, 0)
-    assert ecs.symmetry_distance(fmap, fmap.state(), shifted) < 1e-6
+    for a in (0.1, 0.3, 0.49, 3.3):                         # also less than half a cell
+        shifted = fmap.shift(fmap.state(), a, 0)
+        assert ecs.symmetry_distance(fmap, fmap.state(), shifted) < 1e-9
+    for a in (-0.25, -0.2, 0.1):                            # the plane beside the middle of the box, x = 8
+        found = ecs.find_symmetries(fmap, fmap.shift(fmap.state(), 5.25 - 8 + a, 0))
+        assert {R.mirrors for R in found} == {(), (0,), (1,), (0, 1)}
+        s.set_fields(rho, (0.0, 0.0))
     s.set_fields(rho + 1e-4 * np.sin(3 * k * x + 0.3) * (np.sin(m * y) + np.cos(2 * m * y + 1)), (0.0, 0.0))
     assert not ecs.find_symmetries(fmap, fmap.state())
 
