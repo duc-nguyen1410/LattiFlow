@@ -4449,6 +4449,67 @@ def ibm_substeps():
     say(xl, 0.72, "is the mean over the four small steps.", GREY, 10.5)
 
 
+@picture(6.35)
+def bifurcation_kinds():
+    """Fold, pitchfork, transcritical and Hopf bifurcation: the states against the parameter, and what the leading
+    growth rate does (section 5.2 of ecs-guide.md). Each curve is the exact solution of the equation under it."""
+    band(2.42, 6.20, "Four kinds of bifurcations: states A against a parameter")
+    band(0.15, 2.27, "How to tell them apart: the leading growth rate and its mode")
+    for x, words, style in ((8.15, "stable", "-"), (9.75, "unstable", (0, (2.2, 1.5)))):
+        ax.plot((x, x + 0.55), (5.97, 5.97), color=INK, lw=2.6, ls=style)
+        say(x + 0.66, 5.97, words, fs=11.5)
+    m = np.linspace(0, 1, 120)
+    root = np.sqrt(m)
+    kinds = (("Fold", "the parameter turns back", "two states meet and end:\nno state on the other side", r"$\dot A=\mu-A^2$"),
+             ("Pitchfork", "the mode breaks a symmetry", "two new states begin, each\nthe mirror image of the other", r"$\dot A=\mu A-A^3$"),
+             ("Transcritical", "the mode breaks no symmetry", "two states meet and\nexchange their stability", r"$\dot A=\mu A-A^2$"),
+             ("Hopf", "a pair with a frequency", "a periodic orbit begins", r"$\dot A=(\mu+i\omega)A-|A|^2A$"))
+    for k, (name, sign, words, equation) in enumerate(kinds):
+        x0 = 1.72 + 2.86 * k                                       # the place of the bifurcation
+        y0 = 4.42
+        at = lambda mu, a: (x0 + 1.02 * np.asarray(mu), y0 + 0.66 * np.asarray(a))
+        stable, unstable = dict(lw=2.8, zorder=5), dict(lw=2.2, ls=(0, (2.2, 1.5)), zorder=5)
+        arrow((x0 - 1.14, y0 - 0.88), (x0 + 1.16, y0 - 0.88), GREY, lw=1.2, mutation_scale=11)
+        arrow((x0 - 1.14, y0 - 0.88), (x0 - 1.14, y0 + 0.88), GREY, lw=1.2, mutation_scale=11)
+        say(x0 - 1.27, y0 + 0.74, "A", GREY, 11, ha="center")
+        say(x0 + 1.08, y0 - 0.72, r"$\mu$", GREY, 13, ha="center")
+        if k == 0:
+            ax.plot(*at(m, root), color=BLUE, **stable)
+            ax.plot(*at(m, -root), color=AMBER, **unstable)
+        else:
+            ax.plot(*at(-m, 0 * m), color=BLUE, **stable)
+            ax.plot(*at(m, 0 * m), color=BLUE, **unstable)
+        if k == 1:
+            ax.plot(*at(m, root), color=AMBER, **stable)
+            ax.plot(*at(m, -root), color=AMBER, **stable)
+        if k == 2:
+            ax.plot(*at(m, m), color=AMBER, **stable)
+            ax.plot(*at(-m, -m), color=AMBER, **unstable)
+        if k == 3:
+            turn = np.linspace(0, 2 * np.pi, 90)
+            ax.plot(*at(m, root), color=AMBER, lw=1.2, zorder=4)
+            ax.plot(*at(m, -root), color=AMBER, lw=1.2, zorder=4)
+            for mu in (0.22, 0.52, 0.86):
+                ax.plot(*at(mu + 0.13 * mu ** 0.5 * np.cos(turn), mu ** 0.5 * np.sin(turn)), color=AMBER, lw=2.4, zorder=6)
+        ax.plot(*at(0, 0), "o", color=RED, ms=9, zorder=8)
+        say(x0, 5.58, name, fs=13.5, weight="bold", ha="center")
+        say(x0, 3.20, words, fs=10.8, ha="center")
+        say(x0, 2.69, equation, fs=14.5, ha="center")
+
+        y1, h = 1.04, 0.52                                         # the plane of the growth rates
+        ax.add_patch(Rectangle((x0 - 1.14, y1 - h), 1.14, 2 * h, fc=tint(GREEN, 0.13), ec="none", zorder=1))
+        ax.add_patch(Rectangle((x0, y1 - h), 1.14, 2 * h, fc=tint(RED, 0.13), ec="none", zorder=1))
+        ax.plot((x0, x0), (y1 - h, y1 + h), color=INK, lw=1.3, zorder=2)
+        ax.plot((x0 - 1.14, x0 + 1.14), (y1, y1), color=GREY, lw=0.9, zorder=2)
+        for side in ((0.30, -0.30) if k == 3 else (0.0,)):
+            ax.plot(x0 - 0.55, y1 + side, "o", mfc="white", mec=INK, mew=1.8, ms=9, zorder=6)
+            arrow((x0 - 0.42, y1 + side), (x0 + 0.42, y1 + side), INK, lw=1.8, mutation_scale=14)
+            ax.plot(x0 + 0.55, y1 + side, "o", color=INK, ms=9.5, zorder=6)
+        say(x0 - 1.12, y1 + h + 0.13, "decays", GREEN, 10.8, weight="bold")
+        say(x0 + 1.12, y1 + h + 0.13, "grows", RED, 10.8, weight="bold", ha="right")
+        say(x0, 0.33, sign, fs=10.8, ha="center")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

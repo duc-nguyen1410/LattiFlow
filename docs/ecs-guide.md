@@ -1388,12 +1388,29 @@ if `symmetry` constrains Newton, as DECS does. `symmetry`, `search_period`,
 
 ### 5.2 Detecting bifurcations
 
+At a **bifurcation** the number of solutions changes, or their stability.
+Four kinds are common.
+
+```{image} pictures/bifurcation_kinds.png
+:alt: Four small diagrams of states against a parameter, for a fold, a pitchfork, a transcritical and a Hopf bifurcation, each with its simplest equation, and below them the way of the leading growth rate from decay to growth
+:width: 100%
+:target: _images/bifurcation_kinds.png
+```
+
+*Each curve shows the steady states of the equation below it, for Hopf the
+size of the orbit. In the lower row a growth rate is a point: left of the
+black line its mode decays, right of it the mode grows, and the height is the
+frequency. A new branch can also begin towards the other side of the
+parameter; it is then unstable (a subcritical bifurcation). Click the picture
+to enlarge it.*
+
 The code does not flag bifurcations; you read them from the stability along
 the branch:
 
 - a real eigenvalue crossing zero (multiplier crossing +1): a
-  **pitchfork** (with a symmetry) or a **saddle-node**; the branch of
-  rolls from the conduction state is the former;
+  **pitchfork** (the mode breaks a symmetry), a **transcritical** bifurcation
+  (it breaks none) or a **fold**, also called saddle-node (the parameter turns
+  back); the branch of rolls from the conduction state begins at a pitchfork;
 - a complex pair crossing the imaginary axis (multipliers leaving the unit
   circle away from ±1): a **Hopf** bifurcation, the birth of a periodic orbit
   with frequency $|\operatorname{Im}\lambda|$; the cylinder wake;

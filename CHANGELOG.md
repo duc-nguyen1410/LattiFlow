@@ -12,7 +12,7 @@ All notable changes to LattiFlow are listed here. The format follows
   students with its computed profile (`docs/pictures/first_channel_run.py`); and on the Methods pages one step of the ice, of a grain, of two
   fluids and of Newton's method, two fluids on a refined grid, a restart, the stored populations, and the four ways to read a refined grid;
   the window of a finite-volume scalar, and what a block gets when the grid changes during a run; in the longer tutorials TRT and its wall, the moments of MRT and their rates, the small
-  steps of an immersed body on a fine level, the
+  steps of an immersed body on a fine level, the four kinds of bifurcations, the
   eddy viscosity of a cell, and the bytes that a cell update moves; the adjoint of a time step; a scalar about a background gradient; the
   balance of a finite-volume scalar at the edge between two levels; wind and waves on a flat surface; a pulse of pressure that meets
   an outlet; what the collision HRR keeps and drops; why the interface between two fluids keeps its
